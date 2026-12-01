@@ -59,6 +59,7 @@ export function CustomerCombobox({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
+            type="button"
             variant="outline"
             role="combobox"
             aria-expanded={open}
@@ -92,6 +93,7 @@ export function CustomerCombobox({
                   </span>
                   {onAddCustomer && (
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => {
@@ -141,6 +143,7 @@ export function CustomerCombobox({
       
       {onAddCustomer && (
         <Button
+          type="button"
           variant="outline"
           size="icon"
           onClick={onAddCustomer}
