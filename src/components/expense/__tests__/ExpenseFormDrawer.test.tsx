@@ -78,6 +78,91 @@ describe('ExpenseFormDrawer', () => {
     expect(screen.getByLabelText(/^amount \*$/i)).toBeInTheDocument();
   });
 
+  it('shows the new expense status beside the amount without opening payment details', () => {
+    render(<ExpenseFormDrawer {...defaultProps} />);
+
+    const status = screen.getByRole('combobox', { name: /^status$/i });
+    const amount = screen.getByLabelText(/^amount \*$/i);
+    const paymentDetails = screen.getByRole('button', { name: /payment details/i });
+
+    expect(status.closest('[class*="max-h-0"]')).toBeNull();
+    expect(amount.closest('.grid')).toContainElement(status);
+    expect(paymentDetails.nextElementSibling).not.toContainElement(status);
+    expect(status.querySelector('span')).toHaveTextContent(/^Pending$/);
+  });
+
+  it('explains that only approved expenses are included in GST and profit', () => {
+    render(<ExpenseFormDrawer {...defaultProps} />);
+
+    expect(screen.getByText('Only approved expenses are included in GST and profit.')).toBeInTheDocument();
+  });
+
+  it('submits a new expense as pending unless the status is changed to approved', async () => {
+    const { unmount } = render(<ExpenseFormDrawer {...defaultProps} />);
+
+    fireEvent.change(screen.getByLabelText(/description/i), { target: { value: 'Office paper' } });
+    fireEvent.change(screen.getByLabelText(/^amount \*$/i), { target: { value: '115' } });
+    fireEvent.click(screen.getByRole('button', { name: /create expense/i }));
+
+    await waitFor(() => {
+      expect(mockOnSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        description: 'Office paper',
+        amount: 115,
+        status: 'pending',
+      }));
+    });
+
+    unmount();
+    mockOnSubmit.mockClear();
+    render(<ExpenseFormDrawer {...defaultProps} />);
+
+    fireEvent.change(screen.getByLabelText(/description/i), { target: { value: 'Approved paper' } });
+    fireEvent.change(screen.getByLabelText(/^amount \*$/i), { target: { value: '115' } });
+    fireEvent.click(screen.getByRole('combobox', { name: /^status$/i }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Approved' }));
+    fireEvent.click(screen.getByRole('button', { name: /create expense/i }));
+
+    await waitFor(() => {
+      expect(mockOnSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        description: 'Approved paper',
+        amount: 115,
+        status: 'approved',
+      }));
+    });
+  });
+
+  it('keeps an already approved expense approved when it is edited', async () => {
+    render(<ExpenseFormDrawer {...defaultProps} initialValues={{
+      id: 'approved-1',
+      description: 'Fuel',
+      amount: 115,
+      expenseDate: '2026-05-05',
+      status: 'approved',
+      isBillable: false,
+      taxAmount: 15,
+      currency: 'NZD',
+      userId: 'user-1',
+      createdAt: '2026-05-05T00:00:00Z',
+      updatedAt: '2026-05-05T00:00:00Z',
+    }} />);
+
+    const status = screen.getByRole('combobox', { name: /^status$/i });
+    expect(status.closest('[class*="max-h-0"]')).toBeNull();
+    expect(status.querySelector('span')).toHaveTextContent(/^Approved$/);
+    expect(screen.getByText('Only approved expenses are included in GST and profit.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /update expense/i }));
+
+    await waitFor(() => {
+      expect(mockOnSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        description: 'Fuel',
+        amount: 115,
+        status: 'approved',
+        taxAmount: 15,
+      }));
+    });
+  });
+
   it('offers only active settlement accounts for paying an expense', async () => {
     vi.mocked(useAppData).mockReturnValue({ ...mockContextValue, accounts: [
       ...mockContextValue.accounts,
