@@ -39,6 +39,14 @@ it('keeps recording a filing unavailable on the period end date when that date i
   expect(gstSettingsApi.file).not.toHaveBeenCalled();
 });
 
+it('uses the Auckland day when the organisation timezone cannot be read', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T11:30:00.000Z'));
+  render(<GstSavedReturn value={{ ...value, periodStart: '2026-12-01', periodEnd: '2027-01-31' } as never} onFiled={vi.fn()} timeZone="Not/AZone" />);
+  expect(screen.getByText(/Today in the organisation's timezone is 2026-12-02/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Record existing myIR filing' })).toBeDisabled();
+});
+
 it('allows recording a filing once the period end is before the organisation today, even before 1pm NZDT', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   // 00:30 NZDT on 2026-12-02. UTC is still the period end date, 2026-12-01.
