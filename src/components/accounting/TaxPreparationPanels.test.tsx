@@ -101,7 +101,7 @@ describe('exact tax preparation', () => {
     fireEvent.click(screen.getByLabelText('I have reviewed the adjustment sources and tax treatment'));
     fireEvent.click(screen.getByRole('button', { name: 'Prepare GST worksheet' }));
     await screen.findByText('NZD 126.00');
-    expect(calls[1].body).toMatchObject({ reviewConfirmed: true, adjustments: [] });
+    expect(calls.filter((call) => call.path.includes('gst-preparation'))[1].body).toMatchObject({ reviewConfirmed: true, adjustments: [] });
   });
   it('explains an invalid period without exposing schema implementation details', async () => {
     render(<GstPreparationPanel />);

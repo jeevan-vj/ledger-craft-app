@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ContentPanel } from '@/components/ui/ContentPanel';
 import { usePreparedDraft } from '@/features/accounting-completion/usePreparedDraft';
 import { accountingCompletionApi } from '@/features/accounting-completion/api';
+import { bankApi } from '@/features/bank/api/bankApi';
 import { exactMoney, PreparationCheck, PreparationField, PreparationValue, today } from './PreparationFields';
 
 const adjustmentLabels: Record<string, string> = {
@@ -19,6 +20,26 @@ const typesFor = (kind: GstAdjustment['kind']) => (kind === 'output' ? gstOutput
 const negativeComponents = (value: GstPreparationResponse) => [value.totalSales, value.totalPurchases, value.gstOnSales, value.gstOnPurchases].some((amount) => amount.startsWith('-') && /[1-9]/.test(amount));
 const needsReview = (value: GstPreparationResponse) => negativeComponents(value) || value.requiresReview === true;
 const signature = (value: GstPreparationResponse) => JSON.stringify([value.basis, value.from, value.to, value.totalSales, value.totalPurchases, value.gstOnSales, value.gstOnPurchases, value.netGstPosition, value.review?.adjustments, value.requiresReview, value.warnings, value.calculation?.fingerprint]);
+const figuresReviewCopy = 'I have reviewed these figures.';
+const bankReviewCopy = 'I have reviewed the worksheet and bank reconciliation';
+
+async function bankReconciliationApplies(): Promise<boolean> {
+  const accounts = await bankApi.listAccounts();
+  if (accounts.length > 0) return true;
+  const response = await fetch('/api/bank-transactions?status=unreconciled&pageSize=1', { credentials: 'include' });
+  if (!response.ok) throw new Error('Unreconciled bank transactions are unavailable.');
+  const body = await response.json() as { transactions?: unknown };
+  if (!Array.isArray(body.transactions)) throw new Error('Unreconciled bank transactions are unavailable.');
+  return body.transactions.length > 0;
+}
+
+async function confirmBankReconciliationRequired(): Promise<boolean> {
+  try {
+    return await bankReconciliationApplies();
+  } catch {
+    return true;
+  }
+}
 
 type GstBasis = 'invoice' | 'payments' | 'hybrid';
 export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite = true }: { onSaved?: (record: TaxReturnDto) => void; canWrite?: boolean; registeredBasis?: GstBasis; period?: { periodStart: string; periodEnd: string; dueDate: string } } = {}) {
@@ -33,6 +54,7 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
   const [adjustments, setAdjustments] = useState<GstAdjustment[]>([]);
   const [adjustmentReview, setAdjustmentReview] = useState(false);
   const [bookReview, setBookReview] = useState(false);
+  const [confirmBankReconciliation, setConfirmBankReconciliation] = useState(true);
   const [figures, setFigures] = useState<GstPreparationResponse>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +78,11 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
   }
   async function prepare() {
     setBusy(true); setError(''); setFigures(undefined); setSaved(false); setBookReview(false);
-    try { setFigures(await load()); } catch (caught) { setError(preparationError(caught, 'GST worksheet unavailable. Try again.')); }
+    try {
+      const next = await load();
+      setConfirmBankReconciliation(await confirmBankReconciliationRequired());
+      setFigures(next);
+    } catch (caught) { setError(preparationError(caught, 'GST worksheet unavailable. Try again.')); }
     finally { setBusy(false); }
   }
   async function save() {
@@ -64,14 +90,17 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
     setBusy(true); setError('');
     try {
       const current = await load();
-      if (signature(current) !== signature(figures)) { setFigures(current); setBookReview(false); setError('The books changed. Review the refreshed worksheet before saving.'); return; }
+      if (signature(current) !== signature(figures)) {
+        setConfirmBankReconciliation(await confirmBankReconciliationRequired());
+        setFigures(current); setBookReview(false); setError('The books changed. Review the refreshed worksheet before saving.'); return;
+      }
       const savedDraft = await draftSave.save({ periodStart: current.from, periodEnd: current.to, returnType: 'GST', status: 'draft', totalSales: current.totalSales, totalPurchases: current.totalPurchases, gstOnSales: current.gstOnSales, gstOnPurchases: current.gstOnPurchases, netGst: current.netGstPosition, returnData: { preparation: { basis: current.basis, baseCurrency: 'NZD', dueDate, ...(current.calculation ? { calculationFingerprint: current.calculation.fingerprint } : {}) }, ...(current.review ? { gstReview: current.review } : {}) } }, JSON.stringify([signature(current), dueDate]));
       setSaved(true); onSaved?.(savedDraft);
     } catch (caught) { setError(preparationError(caught, 'GST draft could not be saved.')); }
     finally { setBusy(false); }
   }
   return <ContentPanel><section aria-label="GST worksheet" className="space-y-5">
-    <div><h2 className="text-xl font-semibold">GST worksheet</h2><p className="mt-1 max-w-prose text-sm text-muted-foreground">Choose your registered accounting basis. Figures use posted records and reviewed exchange rates. Confirm adjustments and bank reconciliation before saving a draft.</p></div>
+    <div><h2 className="text-xl font-semibold">GST worksheet</h2><p className="mt-1 max-w-prose text-sm text-muted-foreground">Choose your registered accounting basis. Figures use posted records and reviewed exchange rates. {confirmBankReconciliation ? 'Confirm adjustments and bank reconciliation before saving a draft.' : 'Confirm these figures before saving a draft.'}</p></div>
     {!canWrite && <p className="text-sm text-muted-foreground">Read-only preview: an owner, administrator or accountant must review sources and save or record a filing.</p>}
     {registeredBasis && <p className="text-sm text-muted-foreground">This worksheet uses the saved registered basis and server-generated period. Change registration choices in GST settings, not in an individual return.</p>}
     <div className="grid gap-4 sm:grid-cols-2">
@@ -104,7 +133,7 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
       <GstRoundingLine calculation={figures.calculation} />
       {figures.warnings.map((warning) => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {needsReview(figures) && !figures.review && <p role="alert" className="text-sm text-destructive">These figures require source review. Confirm the adjustment review and prepare again.</p>}
-      <PreparationCheck checked={bookReview} disabled={busy || !canWrite} onChange={setBookReview}>I have reviewed the worksheet and bank reconciliation</PreparationCheck>
+      <PreparationCheck checked={bookReview} disabled={busy || !canWrite} onChange={setBookReview}>{confirmBankReconciliation ? bankReviewCopy : figuresReviewCopy}</PreparationCheck>
       <Button disabled={!canWrite || busy || saved || !bookReview || !dueDate || (needsReview(figures) && !figures.review)} onClick={() => void save()}>Save GST worksheet draft</Button>
       {saved && <p role="status">GST draft saved and reloaded</p>}
     </div>}
