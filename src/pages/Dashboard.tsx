@@ -5,6 +5,8 @@ import { jsPDF } from 'jspdf';
 import { Archive, ArrowDown, ArrowUp, Copy, Download, FileDown, Pin, Plus, Printer, RefreshCw, Save, Settings2 } from 'lucide-react';
 import type { DashboardWidgetKind, DashboardWidgetPreference, ReportFilters, ReportResultDto, SavedReportDefinitionDto } from '@ledgercraft/contracts';
 import { dashboardApi } from '@/features/dashboard/api/dashboardApi';
+import { calendarYearToDate } from '@/features/dashboard/calendarYearToDate';
+import { currencyApi } from '@/features/currency/api/currencyApi';
 import { useAppData } from '@/hooks/useAppData';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ContentPanel } from '@/components/ui/ContentPanel';
@@ -16,11 +18,6 @@ const titles: Record<DashboardWidgetKind, string> = {
   summary: 'Business summary', receivables: 'Receivables', payables: 'Payables',
   cash: 'Cash position', tax: 'Tax estimate', activity: 'Recent activity',
 };
-
-function initialRange(): ReportFilters {
-  const now = new Date();
-  return { from: `${now.getUTCFullYear()}-01-01`, to: now.toISOString().slice(0, 10), comparison: 'previous_period' };
-}
 
 function money(value: string, currency = 'NZD') {
   return new Intl.NumberFormat('en-NZ', { style: 'currency', currency }).format(Number(value));
@@ -117,29 +114,37 @@ export default function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const from = searchParams.get('from');
   const to = searchParams.get('to');
-  const requestedFilters: ReportFilters | undefined = from && to ? { from, to, comparison: (searchParams.get('comparison') as ReportFilters['comparison']) ?? 'previous_period' } : undefined;
+  const urlFilters: ReportFilters | undefined = from && to ? { from, to, comparison: (searchParams.get('comparison') as ReportFilters['comparison']) ?? 'previous_period' } : undefined;
+  const currency = useQuery({ queryKey: ['currency-settings'], queryFn: () => currencyApi.get() });
+  const timeZone = currency.data?.localization.timezone;
+  // A range already in the address bar is the user's choice. The organisation timezone arrives later and must not replace it.
+  const requestedFilters = urlFilters ?? (timeZone ? calendarYearToDate(new Date(), timeZone) : undefined);
   const layoutId = searchParams.get('layout') ?? undefined;
   const [editing, setEditing] = useState(false);
   const [draftWidgets, setDraftWidgets] = useState<DashboardWidgetPreference[]>([]);
-  const dashboard = useQuery({ queryKey: ['dashboard', requestedFilters, layoutId], queryFn: () => dashboardApi.getDashboard({ ...requestedFilters, layoutId }) });
-  const filters = requestedFilters ?? dashboard.data?.layout.filters ?? initialRange();
+  const dashboard = useQuery({
+    queryKey: ['dashboard', requestedFilters, layoutId],
+    queryFn: () => dashboardApi.getDashboard({ ...requestedFilters, layoutId }),
+    enabled: Boolean(requestedFilters),
+  });
+  const filters = requestedFilters;
   const savedReports = useQuery({ queryKey: ['saved-reports'], queryFn: () => dashboardApi.listSavedReports() });
   useEffect(() => { if (dashboard.data) setDraftWidgets(dashboard.data.layout.widgets); }, [dashboard.data]);
   const invalidate = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['dashboard'] }), queryClient.invalidateQueries({ queryKey: ['saved-reports'] })]);
-  const saveLayout = useMutation({ mutationFn: () => dashboardApi.updateLayout(dashboard.data!.layout.id, { name: dashboard.data!.layout.name, isDefault: true, filters, widgets: draftWidgets }), onSuccess: async () => { await invalidate(); setEditing(false); } });
-  const createReport = useMutation({ mutationFn: (type: DashboardWidgetKind) => dashboardApi.createSavedReport({ name: `${titles[type]} · ${filters.from}`, reportType: type, filters, isPinned: false }), onSuccess: invalidate });
+  const saveLayout = useMutation({ mutationFn: () => { if (!filters) throw new Error('Dashboard filters are not ready'); return dashboardApi.updateLayout(dashboard.data!.layout.id, { name: dashboard.data!.layout.name, isDefault: true, filters, widgets: draftWidgets }); }, onSuccess: async () => { await invalidate(); setEditing(false); } });
+  const createReport = useMutation({ mutationFn: (type: DashboardWidgetKind) => { if (!filters) throw new Error('Dashboard filters are not ready'); return dashboardApi.createSavedReport({ name: `${titles[type]} · ${filters.from}`, reportType: type, filters, isPinned: false }); }, onSuccess: invalidate });
   const updateReport = useMutation({ mutationFn: ({ id, patch }: { id: string; patch: Parameters<typeof dashboardApi.updateSavedReport>[1] }) => dashboardApi.updateSavedReport(id, patch), onSuccess: invalidate });
   const duplicateReport = useMutation({ mutationFn: dashboardApi.duplicateSavedReport, onSuccess: invalidate });
   const orderedReports = useMemo(() => !dashboard.data ? [] : dashboard.data.layout.widgets.filter((preference) => preference.visible).sort((a, b) => a.order - b.order).map((preference) => ({ preference, report: dashboard.data.reports.find((item) => item.type === preference.kind)! })), [dashboard.data]);
-  const updateFilters = (patch: Partial<ReportFilters>) => { const next = { ...filters, ...patch }; setSearchParams({ from: next.from, to: next.to, comparison: next.comparison, ...(layoutId ? { layout: layoutId } : {}) }); };
+  const updateFilters = (patch: Partial<ReportFilters>) => { if (!filters) return; const next = { ...filters, ...patch }; setSearchParams({ from: next.from, to: next.to, comparison: next.comparison, ...(layoutId ? { layout: layoutId } : {}) }); };
 
-  if (dashboard.isLoading) return <div role="status" aria-live="polite" className="space-y-6"><div className="h-12 w-52 animate-pulse rounded-xl bg-muted" /><div className="grid gap-6 lg:grid-cols-2"><div className="h-64 animate-pulse rounded-2xl bg-muted" /><div className="h-64 animate-pulse rounded-2xl bg-muted" /></div><span className="sr-only">Loading dashboard</span></div>;
-  if (dashboard.isError || !dashboard.data) return <div className="space-y-8"><FirstInvoiceCard /><ContentPanel><div role="alert"><h1 className="text-xl font-semibold">Dashboard unavailable</h1><p className="mt-2 text-sm text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : 'The dashboard could not be loaded.'}</p><Button className="mt-5" onClick={() => dashboard.refetch()}><RefreshCw className="mr-2 h-4 w-4" />Try again</Button></div></ContentPanel></div>;
+  if ((!urlFilters && currency.isPending) || (requestedFilters && dashboard.isPending)) return <div role="status" aria-live="polite" className="space-y-6"><div className="h-12 w-52 animate-pulse rounded-xl bg-muted" /><div className="grid gap-6 lg:grid-cols-2"><div className="h-64 animate-pulse rounded-2xl bg-muted" /><div className="h-64 animate-pulse rounded-2xl bg-muted" /></div><span className="sr-only">Loading dashboard</span></div>;
+  if (!requestedFilters || !filters || dashboard.isError || !dashboard.data) return <div className="space-y-8"><FirstInvoiceCard /><ContentPanel><div role="alert"><h1 className="text-xl font-semibold">Dashboard unavailable</h1><p className="mt-2 text-sm text-muted-foreground">{dashboard.error instanceof Error ? dashboard.error.message : currency.error instanceof Error ? currency.error.message : 'The dashboard could not be loaded.'}</p><Button className="mt-5" onClick={() => { void currency.refetch(); void dashboard.refetch(); }}><RefreshCw className="mr-2 h-4 w-4" />Try again</Button></div></ContentPanel></div>;
 
   return <div className="space-y-8">
     <PageHeader title="Dashboard" description="Configurable financial insights derived from the posted ledger, with recent operational activity." actions={<><Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button><Button onClick={() => setEditing((value) => !value)}><Settings2 className="mr-2 h-4 w-4" />Configure</Button></>} />
     <FirstInvoiceCard />
-    <ContentPanel className="print:hidden"><div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end"><label className="grid gap-1 text-sm font-medium">From<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.from} max={filters.to} onChange={(event) => updateFilters({ from: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">To<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.to} min={filters.from} onChange={(event) => updateFilters({ to: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">Compare<select className="rounded-xl border border-input bg-background px-3 py-2" value={filters.comparison} onChange={(event) => updateFilters({ comparison: event.target.value as ReportFilters['comparison'] })}><option value="previous_period">Previous period</option><option value="previous_year">Previous year</option><option value="none">No comparison</option></select></label><Button variant="outline" onClick={() => updateFilters(initialRange())}><RefreshCw className="mr-2 h-4 w-4" />Year to date</Button></div></ContentPanel>
+    <ContentPanel className="print:hidden"><div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end"><label className="grid gap-1 text-sm font-medium">From<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.from} max={filters.to} onChange={(event) => updateFilters({ from: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">To<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.to} min={filters.from} onChange={(event) => updateFilters({ to: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">Compare<select className="rounded-xl border border-input bg-background px-3 py-2" value={filters.comparison} onChange={(event) => updateFilters({ comparison: event.target.value as ReportFilters['comparison'] })}><option value="previous_period">Previous period</option><option value="previous_year">Previous year</option><option value="none">No comparison</option></select></label><Button variant="outline" disabled={!timeZone} onClick={() => { if (timeZone) updateFilters(calendarYearToDate(new Date(), timeZone)); }}><RefreshCw className="mr-2 h-4 w-4" />Year to date</Button></div></ContentPanel>
     {editing && <LayoutEditor widgets={draftWidgets} onChange={setDraftWidgets} onCancel={() => setEditing(false)} onSave={() => saveLayout.mutate()} saving={saveLayout.isPending} />}
     <div className="grid gap-6 lg:grid-cols-2">{orderedReports.map(({ report, preference }) => <ReportCard key={report.type} report={report} preference={preference} onSave={(type) => createReport.mutate(type)} />)}</div>
     {!orderedReports.length && <ContentPanel><div className="py-8 text-center"><h2 className="font-semibold">Your dashboard is empty</h2><p className="mt-1 text-sm text-muted-foreground">Turn on at least one widget in dashboard settings.</p><Button className="mt-4" onClick={() => setEditing(true)}><Plus className="mr-2 h-4 w-4" />Choose widgets</Button></div></ContentPanel>}
