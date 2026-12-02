@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GstSavedReturn } from './GstSavedReturn';
 import { gstCorrectionApi } from './gstCorrectionApi';
 import { gstSettingsApi } from './gstSettingsApi';
@@ -8,6 +8,47 @@ vi.mock('./gstCorrectionApi', () => ({ gstCorrectionApi: { list: vi.fn(async () 
 vi.mock('./export/gstReturnPdf', () => ({ downloadGstReturnPdf: vi.fn() }));
 const value = { id: 'return', returnType: 'GST', periodStart: '2026-11-01', periodEnd: '2026-11-30', status: 'draft', totalSales: '1610.00', totalPurchases: '625.00', gstOnSales: '210.00', gstOnPurchases: '75.00', netGst: '135.00', irdReference: null, returnData: { preparation: { basis: 'hybrid', dueDate: '2027-01-15', baseCurrency: 'NZD' }, gstCalculation: { version: 'gst-ledger-v2', fingerprint: 'hash', warnings: [], sourceCounts: {}, myIrBoxes: {} } } };
 beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.useRealTimers());
+
+function openFilingForm() {
+  fireEvent.change(screen.getByLabelText('myIR confirmation reference'), { target: { value: 'MYIR-0123' } });
+  fireEvent.click(screen.getByLabelText('I have already filed this return separately in myIR'));
+}
+
+it('keeps recording a filing unavailable while the period end is after the organisation today, before 1pm NZDT', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // 12:30 NZDT on 2026-12-02. UTC is still 2026-12-01, so a UTC date would be the previous day.
+  vi.setSystemTime(new Date('2026-12-01T23:30:00.000Z'));
+  render(<GstSavedReturn value={{ ...value, periodStart: '2026-12-01', periodEnd: '2027-01-31' } as never} onFiled={vi.fn()} timeZone="Pacific/Auckland" />);
+  openFilingForm();
+  expect(screen.getByRole('button', { name: 'Record existing myIR filing' })).toBeDisabled();
+  expect(screen.getByText(/This period ends on 2027-01-31/)).toBeInTheDocument();
+  expect(screen.getByText(/Today in the organisation's timezone is 2026-12-02/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Record existing myIR filing' }));
+  expect(gstSettingsApi.file).not.toHaveBeenCalled();
+});
+
+it('keeps recording a filing unavailable on the period end date when that date is still today in New Zealand, before 1pm NZDT', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // 00:30 NZDT on 2026-12-02. The UTC calendar date is still 2026-12-01.
+  vi.setSystemTime(new Date('2026-12-01T11:30:00.000Z'));
+  render(<GstSavedReturn value={{ ...value, periodStart: '2026-11-01', periodEnd: '2026-12-02' } as never} onFiled={vi.fn()} timeZone="Pacific/Auckland" />);
+  openFilingForm();
+  expect(screen.getByRole('button', { name: 'Record existing myIR filing' })).toBeDisabled();
+  expect(screen.getByText(/Today in the organisation's timezone is 2026-12-02/)).toBeInTheDocument();
+  expect(gstSettingsApi.file).not.toHaveBeenCalled();
+});
+
+it('allows recording a filing once the period end is before the organisation today, even before 1pm NZDT', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // 00:30 NZDT on 2026-12-02. UTC is still the period end date, 2026-12-01.
+  vi.setSystemTime(new Date('2026-12-01T11:30:00.000Z'));
+  render(<GstSavedReturn value={{ ...value, periodStart: '2026-11-01', periodEnd: '2026-12-01' } as never} onFiled={vi.fn()} timeZone="Pacific/Auckland" />);
+  openFilingForm();
+  expect(screen.getByRole('button', { name: 'Record existing myIR filing' })).toBeEnabled();
+  expect(screen.queryByText(/Today in the organisation's timezone is/)).not.toBeInTheDocument();
+});
+
 it('keeps filing blocked when prior-period corrections cannot be loaded', async () => {
   vi.mocked(gstCorrectionApi.list).mockRejectedValueOnce(new Error('Corrections unavailable'));
   render(<GstSavedReturn value={value as never} onFiled={vi.fn()} />);

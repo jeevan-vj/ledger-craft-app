@@ -83,9 +83,9 @@ async function run(name, viewport) {
     const period = scenario.periods.periods.find(value => value.periodStart === '2026-10-01'); assert.equal(period?.dueDate, '2026-11-30');
     assert.equal(scenario.periods.periods.find(value => value.periodStart === '2026-11-01')?.dueDate, '2027-01-15');
     await page.goto(`${origin}/ird-reports`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Prepare 2026-10-01 to 2026-10-31', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Open worksheet for 2026-10-01 to 2026-10-31', exact: true }).waitFor();
     await shot('02-server-period-overview');
-    await page.getByRole('button', { name: 'Prepare 2026-10-01 to 2026-10-31', exact: true }).click();
+    await page.getByRole('button', { name: 'Open worksheet for 2026-10-01 to 2026-10-31', exact: true }).click();
     const worksheet = page.locator('section[aria-label="GST worksheet"]');
     assert.equal(await worksheet.getByRole('combobox', { name: 'Registered GST basis', exact: true }).isEnabled(), false);
     assert.equal(await worksheet.getByLabel('GST due date (confirm in myIR)', { exact: true }).inputValue(), '2026-11-30');

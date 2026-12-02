@@ -72,6 +72,15 @@ describe('friendly API copy', () => {
     })).toBe('This date falls in the filed GST period 2026-09-01 to 2026-10-31. Record a correction in the next open period, or ask an owner or admin to reopen the period. Ref: req_gst_lock');
   });
 
+  it('keeps the server sentence when an open GST period cannot be recorded as filed', () => {
+    expect(friendlyApiText({
+      status: 422,
+      code: 'GST_PERIOD_NOT_ENDED',
+      message: 'Only a completed taxable period can be recorded as filed. Save this calculation as a draft until the period has ended.',
+      requestId: 'req_1be2459d-ca2e-4664-aff2-bf0becdeb445',
+    })).toBe('Only a completed taxable period can be recorded as filed. Save this calculation as a draft until the period has ended. Ref: req_1be2459d-ca2e-4664-aff2-bf0becdeb445');
+  });
+
   it('keeps the myIR amendment guidance for an over-limit GST correction', () => {
     expect(friendlyApiText({
       status: 422,
