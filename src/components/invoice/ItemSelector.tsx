@@ -183,10 +183,12 @@ const ItemSelector: React.FC<ItemSelectorProps> = ({
       <Drawer open={open} onOpenChange={handleOpenChange}>
         <DrawerTrigger asChild>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             className={buttonClassName}
             disabled={isLoading}
+            aria-label={iconOnly ? "Select item" : undefined}
           >
             {iconOnly ? (
               <Package2 className="h-4 w-4" />
@@ -296,10 +298,12 @@ const ItemSelector: React.FC<ItemSelectorProps> = ({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           size="default"
           className={buttonClassName}
           disabled={isLoading}
+          aria-label={iconOnly ? "Select item" : undefined}
         >
           {iconOnly ? (
             <Package2 className="h-4 w-4" />

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useBlocker } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -200,6 +200,38 @@ const buttonVariants = {
     transition: { duration: 0.1 }
   }
 };
+
+function LineDescriptionField({
+  value,
+  onChange,
+  testId,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  testId: string;
+}) {
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const element = fieldRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    const border = element.offsetHeight - element.clientHeight;
+    element.style.height = `${element.scrollHeight + border}px`;
+  }, [value]);
+
+  return (
+    <Textarea
+      ref={fieldRef}
+      rows={1}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="Item description"
+      className="min-h-11 min-w-0 flex-1 resize-none overflow-hidden whitespace-pre-wrap py-2.5 leading-5"
+      data-testid={testId}
+    />
+  );
+}
 
 const InvoiceForm: React.FC<InvoiceFormProps> = ({
   mode,
@@ -1639,7 +1671,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                     <table className="min-w-full">
                                       <thead>
                                         <tr className="border-b">
-                                          <th className="text-left py-2 text-sm font-medium">Description</th>
+                                          <th className="text-left py-2 text-sm font-medium min-w-[24rem]">Description</th>
                                           <th className="text-right py-2 text-sm font-medium">Qty</th>
                                           <th className="text-left py-2 text-sm font-medium">Unit</th>
                                           <th className="text-right py-2 text-sm font-medium">Rate</th>
@@ -1659,25 +1691,21 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                             layout
                                             className="border-b last:border-b-0"
                                           >
-                                            <td className="py-2 pr-2">
+                                            <td className="py-2 pr-2 min-w-[24rem]">
                                               <div className="flex flex-col space-y-1">
-                                                <div className="flex items-center relative w-full">
-                                                  <Input
+                                                <div className="flex items-start gap-2">
+                                                  <LineDescriptionField
                                                     value={item.description}
-                                                    onChange={e => updateItem(index, "description", e.target.value)}
-                                                    placeholder="Item description"
-                                                    className="w-full"
-                                                    data-testid={`item-description-${index}`}
+                                                    onChange={(value) => updateItem(index, "description", value)}
+                                                    testId={`item-description-${index}`}
                                                   />
-                                                  <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                                                    <ItemSelector
-                                                      onItemSelect={(selectedItem) => handleItemSelect(selectedItem, index)}
-                                                      onCreateNewItem={() => handleCreateNewItem(index)}
-                                                      buttonClassName="h-6 w-6 p-0"
-                                                      iconOnly
-                                                      refetch={() => setRefetchItemsTrigger((value) => value + 1)}
-                                                    />
-                                                  </div>
+                                                  <ItemSelector
+                                                    onItemSelect={(selectedItem) => handleItemSelect(selectedItem, index)}
+                                                    onCreateNewItem={() => handleCreateNewItem(index)}
+                                                    buttonClassName="h-11 w-11 shrink-0 p-0"
+                                                    iconOnly
+                                                    refetch={() => setRefetchItemsTrigger((value) => value + 1)}
+                                                  />
                                                 </div>
                                                 <select aria-label={`GST code for line ${index + 1}`} className="h-8 max-w-xs rounded-md border border-input bg-background px-2 text-sm" value={lineSalesTaxCode(item, isTaxEnabled)} onChange={(event) => setLineTaxCode(index, event.target.value)}>
                                                   {lineSalesTaxCode(item, isTaxEnabled) === '' && <option value="">Choose zero-rated or exempt</option>}
@@ -1738,7 +1766,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                                 onValueChange={value => updateItem(index, "rateUnit", value)}
                                               >
                                                 <FormControl>
-                                                  <SelectTrigger className="h-9">
+                                                  <SelectTrigger className="h-9 min-w-[7.5rem]">
                                                     <SelectValue placeholder="per" />
                                                   </SelectTrigger>
                                                 </FormControl>
