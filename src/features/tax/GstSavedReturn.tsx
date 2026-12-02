@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GstPeriodCorrection, GstReturnRecalculationResponse, TaxReturnDto } from '@ledgercraft/contracts';
+import { reportToday, type GstPeriodCorrection, type GstReturnRecalculationResponse, type TaxReturnDto } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
 import { ContentPanel } from '@/components/ui/ContentPanel';
 import { PreparationCheck, PreparationField, PreparationValue } from '@/components/accounting/PreparationFields';
@@ -9,7 +9,15 @@ import { gstSettingsApi } from './gstSettingsApi';
 import { downloadGstReturnPdf } from './export/gstReturnPdf';
 import { GstRoundingLine } from './GstRoundingLine';
 
-export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, canReopen = false }: { value: TaxReturnDto; onFiled: () => void; onPrepareNew?: () => void; canWrite?: boolean; canReopen?: boolean }) {
+function organisationDay(timeZone: string, now = new Date()) {
+  try {
+    return reportToday(now, timeZone);
+  } catch {
+    return reportToday(now, 'Pacific/Auckland');
+  }
+}
+
+export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, canReopen = false, timeZone = 'Pacific/Auckland' }: { value: TaxReturnDto; onFiled: () => void; onPrepareNew?: () => void; canWrite?: boolean; canReopen?: boolean; timeZone?: string }) {
   const [record, setRecord] = useState(value); const [reference, setReference] = useState(''); const [confirmed, setConfirmed] = useState(false); const [roundingAck, setRoundingAck] = useState(false); const [reopenReason, setReopenReason] = useState('');
   const [preview, setPreview] = useState<GstReturnRecalculationResponse>();
   const [corrections, setCorrections] = useState<GstPeriodCorrection[]>([]);
@@ -23,6 +31,9 @@ export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, 
     gstCorrectionApi.list(record.periodStart, record.periodEnd).then((body) => { if (!cancelled) { setCorrections(body.corrections); setCorrectionsUnavailable(false); } }).catch(() => { if (!cancelled) setCorrectionsUnavailable(true); });
     return () => { cancelled = true; };
   }, [record.id, record.periodStart, record.periodEnd, record.status, correctionRefresh]);
+  const organisationToday = organisationDay(timeZone);
+  // The API rejects filing while periodEnd >= the organisation's today. Compare that calendar date, never a UTC ISO date.
+  const filingClosed = record.status === 'draft' && record.periodEnd >= organisationToday;
   async function reopen() {
     if (!canReopen || !reopenReason.trim() || record.supersededAt) return;
     setBusy(true); setError('');
@@ -31,7 +42,7 @@ export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, 
     finally { setBusy(false); }
   }
   async function file() {
-    if (!confirmed || !reference.trim() || !canWrite || !record.returnData?.gstCalculation) return;
+    if (!confirmed || !reference.trim() || !canWrite || !record.returnData?.gstCalculation || filingClosed) return;
     setBusy(true); setError('');
     try {
       const current = needsRounding ? await gstSettingsApi.file(record.id, reference.trim(), true) : await gstSettingsApi.file(record.id, reference.trim());
@@ -63,7 +74,7 @@ export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, 
     {record.status === 'draft' && canWrite && onPrepareNew && <Button className="h-auto min-h-11 max-w-full whitespace-normal py-3 text-left" variant="outline" onClick={onPrepareNew}>Prepare a new draft from current books</Button>}
     {(record.status === 'submitted' || record.status === 'approved') && !record.supersededAt && canReopen && <div className="space-y-4 border-t border-border pt-4"><h3 className="font-semibold">Reopen filed period</h3><p className="text-sm text-muted-foreground">Reopening keeps this snapshot and marks it superseded. Edits in the period work again. Record a correction in the next open period when you can.</p><PreparationField label="Reason for reopening" value={reopenReason} disabled={busy} onChange={setReopenReason} /><Button disabled={busy || !reopenReason.trim()} onClick={() => void reopen()}>Reopen filed period</Button></div>}
     {record.status === 'draft' && <GstCorrectionReview from={record.periodStart} to={record.periodEnd} corrections={corrections} canWrite={canWrite} onChanged={() => setCorrectionRefresh((value) => value + 1)} />}
-    {record.status === 'draft' && calculation && canWrite ? <div className="space-y-4 border-t border-border pt-4"><h3 className="font-semibold">Record an existing myIR filing</h3><p className="text-sm text-muted-foreground">File separately in myIR first. This action only retains your confirmation reference and makes this saved record read-only.</p><PreparationField label="myIR confirmation reference" value={reference} disabled={busy} onChange={setReference} />{needsRounding && <PreparationCheck checked={roundingAck} disabled={busy} onChange={setRoundingAck}>I have reviewed the rounding difference</PreparationCheck>}<PreparationCheck checked={confirmed} disabled={busy} onChange={setConfirmed}>I have already filed this return separately in myIR</PreparationCheck>{correctionsUnavailable && <p role="alert" className="text-sm text-destructive">Prior-period corrections could not be loaded. Filing stays blocked until they can be reviewed.</p>}{correctionBlocked && !correctionsUnavailable && <p role="alert" className="text-sm text-destructive">Filing is blocked until each over-limit correction is marked for amendment in myIR.</p>}<Button disabled={busy || !confirmed || !reference.trim() || (needsRounding && !roundingAck) || correctionBlocked} onClick={() => void file()}>Record existing myIR filing</Button></div> : record.supersededAt || ((record.status === 'submitted' || record.status === 'approved') && canReopen) ? null : <p className="text-sm text-muted-foreground">This retained record is read-only in this view. Preparing a replacement draft or recording a filing requires the appropriate permission and a verified source snapshot.</p>}
+    {record.status === 'draft' && calculation && canWrite ? <div className="space-y-4 border-t border-border pt-4"><h3 className="font-semibold">Record an existing myIR filing</h3>{filingClosed ? <p className="text-sm text-muted-foreground">This period ends on {record.periodEnd}. Today in the organisation's timezone is {organisationToday}. Recording a filing stays unavailable until the period end date has passed.</p> : <p className="text-sm text-muted-foreground">File separately in myIR first. This action only retains your confirmation reference and makes this saved record read-only.</p>}<PreparationField label="myIR confirmation reference" value={reference} disabled={busy || filingClosed} onChange={setReference} />{needsRounding && <PreparationCheck checked={roundingAck} disabled={busy || filingClosed} onChange={setRoundingAck}>I have reviewed the rounding difference</PreparationCheck>}<PreparationCheck checked={confirmed} disabled={busy || filingClosed} onChange={setConfirmed}>I have already filed this return separately in myIR</PreparationCheck>{correctionsUnavailable && <p role="alert" className="text-sm text-destructive">Prior-period corrections could not be loaded. Filing stays blocked until they can be reviewed.</p>}{correctionBlocked && !correctionsUnavailable && <p role="alert" className="text-sm text-destructive">Filing is blocked until each over-limit correction is marked for amendment in myIR.</p>}<Button disabled={busy || filingClosed || !confirmed || !reference.trim() || (needsRounding && !roundingAck) || correctionBlocked} onClick={() => void file()}>Record existing myIR filing</Button></div> : record.supersededAt || ((record.status === 'submitted' || record.status === 'approved') && canReopen) ? null : <p className="text-sm text-muted-foreground">This retained record is read-only in this view. Preparing a replacement draft or recording a filing requires the appropriate permission and a verified source snapshot.</p>}
     {saved && <p role="status">Existing myIR filing recorded</p>}
   </section></ContentPanel>;
 }

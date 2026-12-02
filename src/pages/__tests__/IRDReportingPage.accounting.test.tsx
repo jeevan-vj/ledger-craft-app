@@ -40,9 +40,53 @@ it('opens an explicit ordinary-company worksheet without calculating personal ta
   expect(screen.getByLabelText('I confirm this is an ordinary NZ company eligible for the 28% rate')).not.toBeChecked();
   expect(writes).toHaveLength(0);
 });
+function trackScroll() {
+  const scrolled: HTMLElement[] = [];
+  const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+    scrolled.push(this);
+  });
+  return { scrolled, spy };
+}
+
+it('names the period action apart from Prepare GST worksheet', async () => {
+  render(<MemoryRouter><IRDReportingPage /></MemoryRouter>);
+  const periodButton = await screen.findByRole('button', { name: /2026-11-01 to 2026-11-30/ });
+  expect(periodButton).toHaveAccessibleName('Open worksheet for 2026-11-01 to 2026-11-30');
+  expect(periodButton).toHaveTextContent('Open worksheet');
+  fireEvent.click(periodButton);
+  expect(screen.getByRole('button', { name: 'Prepare GST worksheet' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Prepare GST worksheet' })).not.toBe(periodButton);
+});
+
+it('brings the GST worksheet into view when the period action is chosen', async () => {
+  const { scrolled, spy } = trackScroll();
+  render(<MemoryRouter><IRDReportingPage /></MemoryRouter>);
+  scrolled.length = 0;
+  fireEvent.click(await screen.findByRole('button', { name: /2026-11-01 to 2026-11-30/ }));
+  const worksheet = screen.getByRole('region', { name: 'GST worksheet' });
+  expect(scrolled.some((node) => node === worksheet || node.contains(worksheet))).toBe(true);
+  spy.mockRestore();
+});
+
+it('selects the saved return and brings it into view after a draft is saved', async () => {
+  const { scrolled, spy } = trackScroll();
+  render(<MemoryRouter><IRDReportingPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /2026-11-01 to 2026-11-30/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare GST worksheet' }));
+  await screen.findByText('NZD 135.00');
+  fireEvent.click(screen.getByLabelText('I have reviewed the worksheet and bank reconciliation'));
+  scrolled.length = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'Save GST worksheet draft' }));
+  const saved = await screen.findByRole('region', { name: 'Saved GST return' });
+  expect(saved).toHaveTextContent('2026-11-01 to 2026-11-30');
+  expect(screen.getByRole('button', { name: 'Prepare a new draft from current books' })).toBeInTheDocument();
+  expect(scrolled.some((node) => node === saved || node.contains(saved))).toBe(true);
+  spy.mockRestore();
+});
+
 it('retains the server-generated November due exception and exact figures in a saved preparation record', async () => {
   render(<MemoryRouter><IRDReportingPage /></MemoryRouter>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Prepare 2026-11-01 to 2026-11-30' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open worksheet for 2026-11-01 to 2026-11-30' }));
   expect(screen.getByLabelText('GST due date (confirm in myIR)')).toHaveValue('2027-01-15');
   expect(screen.getByLabelText('Registered GST basis')).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Prepare GST worksheet' }));

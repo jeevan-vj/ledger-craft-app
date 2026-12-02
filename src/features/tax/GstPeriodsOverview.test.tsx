@@ -11,7 +11,8 @@ it('renders server periods and IRD due exceptions without making a browser quart
   expect(screen.getByText('2026-05-07')).toBeInTheDocument();
   expect(screen.getByText('Overdue')).toBeInTheDocument();
   expect(screen.getByText('MYIR-001')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Prepare 2026-11-01 to 2026-11-30' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open worksheet for 2026-11-01 to 2026-11-30' }));
+  expect(screen.getByRole('button', { name: 'Open worksheet for 2026-11-01 to 2026-11-30' })).toHaveTextContent('Open worksheet');
   expect(prepare).toHaveBeenCalledWith(period);
 });
 it('shows missing registered choices as review required, with no fabricated periods', () => {

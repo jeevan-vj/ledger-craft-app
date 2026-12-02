@@ -1,6 +1,6 @@
 import { preparationError } from '@/features/accounting-completion/preparationError';
 import { useEffect, useState } from 'react';
-import { gstInputAdjustmentTypes, gstOutputAdjustmentTypes, type GstAdjustment, type GstPreparationResponse } from '@ledgercraft/contracts';
+import { gstInputAdjustmentTypes, gstOutputAdjustmentTypes, type GstAdjustment, type GstPreparationResponse, type TaxReturnDto } from '@ledgercraft/contracts';
 import { CustomsGstForm } from '@/features/tax/CustomsGstForm';
 import { GstCorrectionReview } from '@/features/tax/GstCorrectionReview';
 import { GstRoundingLine } from '@/features/tax/GstRoundingLine';
@@ -21,7 +21,7 @@ const needsReview = (value: GstPreparationResponse) => negativeComponents(value)
 const signature = (value: GstPreparationResponse) => JSON.stringify([value.basis, value.from, value.to, value.totalSales, value.totalPurchases, value.gstOnSales, value.gstOnPurchases, value.netGstPosition, value.review?.adjustments, value.requiresReview, value.warnings, value.calculation?.fingerprint]);
 
 type GstBasis = 'invoice' | 'payments' | 'hybrid';
-export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite = true }: { onSaved?: () => void; canWrite?: boolean; registeredBasis?: GstBasis; period?: { periodStart: string; periodEnd: string; dueDate: string } } = {}) {
+export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite = true }: { onSaved?: (record: TaxReturnDto) => void; canWrite?: boolean; registeredBasis?: GstBasis; period?: { periodStart: string; periodEnd: string; dueDate: string } } = {}) {
   const draftSave = usePreparedDraft();
   const [from, setFrom] = useState(period?.periodStart ?? `${today().slice(0, 7)}-01`);
   const [to, setTo] = useState(period?.periodEnd ?? today());
@@ -65,8 +65,8 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
     try {
       const current = await load();
       if (signature(current) !== signature(figures)) { setFigures(current); setBookReview(false); setError('The books changed. Review the refreshed worksheet before saving.'); return; }
-      await draftSave.save({ periodStart: current.from, periodEnd: current.to, returnType: 'GST', status: 'draft', totalSales: current.totalSales, totalPurchases: current.totalPurchases, gstOnSales: current.gstOnSales, gstOnPurchases: current.gstOnPurchases, netGst: current.netGstPosition, returnData: { preparation: { basis: current.basis, baseCurrency: 'NZD', dueDate, ...(current.calculation ? { calculationFingerprint: current.calculation.fingerprint } : {}) }, ...(current.review ? { gstReview: current.review } : {}) } }, JSON.stringify([signature(current), dueDate]));
-      setSaved(true); onSaved?.();
+      const savedDraft = await draftSave.save({ periodStart: current.from, periodEnd: current.to, returnType: 'GST', status: 'draft', totalSales: current.totalSales, totalPurchases: current.totalPurchases, gstOnSales: current.gstOnSales, gstOnPurchases: current.gstOnPurchases, netGst: current.netGstPosition, returnData: { preparation: { basis: current.basis, baseCurrency: 'NZD', dueDate, ...(current.calculation ? { calculationFingerprint: current.calculation.fingerprint } : {}) }, ...(current.review ? { gstReview: current.review } : {}) } }, JSON.stringify([signature(current), dueDate]));
+      setSaved(true); onSaved?.(savedDraft);
     } catch (caught) { setError(preparationError(caught, 'GST draft could not be saved.')); }
     finally { setBusy(false); }
   }
