@@ -41,6 +41,23 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
+/** A sent or overdue invoice can take a payment only while a balance is still due. */
+function canRecordInvoicePayment(invoice: Invoice): boolean {
+  const status = String(invoice.status);
+  if (status !== 'sent' && status !== 'overdue') return false;
+  const balance = Number(invoice.balanceDue ?? invoice.total ?? 0);
+  return Number.isFinite(balance) && balance > 0;
+}
+
+function RecordInvoicePaymentButton({ invoice, onRecord }: { invoice: Invoice; onRecord: (invoice: Invoice) => void }) {
+  if (!canRecordInvoicePayment(invoice)) return null;
+  return (
+    <Button variant="outline" size="sm" onClick={() => onRecord(invoice)}>
+      Record payment
+    </Button>
+  );
+}
+
 const AMOUNT_RANGES = [
   { value: '0-100', label: '$0 - $100', min: 0, max: 100 },
   { value: '100-500', label: '$100 - $500', min: 100, max: 500 },
@@ -169,6 +186,11 @@ const Invoices = () => {
   const handleReminderClick = (invoice: Invoice) => {
     setInvoiceToRemind(invoice);
     setReminderModalOpen(true);
+  };
+
+  const openPaymentCapture = (invoice: Invoice) => {
+    setInvoiceForPayment(invoice);
+    setPaymentCaptureOpen(true);
   };
 
   const handlePaymentRecord = async (paymentData: CreatePaymentRequest) => {
@@ -669,7 +691,7 @@ const Invoices = () => {
                     </div>
                   </div>
                 </CardContent>
-                <CardFooter className="flex gap-2 justify-end pt-2">
+                <CardFooter className="flex flex-wrap gap-2 justify-end pt-2">
                   <Button variant="ghost" className="h-8 px-3 text-xs" asChild>
                     <Link to={`/invoices/${invoice.id}`} className="flex items-center">
                       View
@@ -714,7 +736,7 @@ const Invoices = () => {
                   >
                     <Share2 size={16} />
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => { setInvoiceForPayment(invoice); setPaymentCaptureOpen(true); }}>Recover payment</Button>
+                  <RecordInvoicePaymentButton invoice={invoice} onRecord={openPaymentCapture} />
                   {(invoice.status === 'sent' || invoice.status === 'overdue') && (
                     <Button
                       variant="ghost"
@@ -735,13 +757,13 @@ const Invoices = () => {
       ) : (
         <ContentPanel padded={false} className="overflow-hidden">
           <div className="overflow-x-auto">
-            <Table>
+            <Table className="min-w-full w-max">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Invoice #</TableHead>
-                  <TableHead>Client</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Due Date</TableHead>
+                  <TableHead className="whitespace-nowrap">Invoice #</TableHead>
+                  <TableHead className="whitespace-nowrap">Client</TableHead>
+                  <TableHead className="whitespace-nowrap">Date</TableHead>
+                  <TableHead className="whitespace-nowrap">Due Date</TableHead>
                   <TableHead>Amount</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
@@ -757,10 +779,10 @@ const Invoices = () => {
                 ) : (
                   filteredAndSortedInvoices.map((invoice) => (
                     <TableRow key={invoice.id}>
-                      <TableCell className="font-medium">{invoice.invoiceNumber}</TableCell>
-                      <TableCell>{invoice.customer?.name || invoice.customerId}</TableCell>
-                      <TableCell>{invoice.date}</TableCell>
-                      <TableCell>{invoice.dueDate}</TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">{invoice.invoiceNumber}</TableCell>
+                      <TableCell className="whitespace-nowrap">{invoice.customer?.name || invoice.customerId}</TableCell>
+                      <TableCell className="whitespace-nowrap">{invoice.date}</TableCell>
+                      <TableCell className="whitespace-nowrap">{invoice.dueDate}</TableCell>
                       <TableCell>{formatCurrency(invoice.total)}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
@@ -823,7 +845,7 @@ const Invoices = () => {
                         >
                           <Share2 size={16} />
                         </Button>
-                        <Button variant="outline" size="sm" onClick={() => { setInvoiceForPayment(invoice); setPaymentCaptureOpen(true); }}>Recover payment</Button>
+                        <RecordInvoicePaymentButton invoice={invoice} onRecord={openPaymentCapture} />
                         {(invoice.status === 'sent' || invoice.status === 'overdue') && (
                           <Button
                             variant="ghost"
