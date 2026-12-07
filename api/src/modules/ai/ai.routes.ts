@@ -7,8 +7,10 @@ import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempot
 import { resolveLimits } from './assistant.config';
 import { createWorkersAiAssistantModel } from './assistant.workers';
 import * as assistantService from './assistant.service';
+import { AssistantTurnFailure } from './assistant.service';
 import * as chatService from './chat';
 import * as aiService from './scanner';
+import * as conversationService from '../conversations/conversations.service';
 
 export function aiRoutes() {
   const routes = new Hono<AppEnv>();
@@ -37,9 +39,26 @@ export function aiRoutes() {
       const model = configured?.model ?? (workersAi ? createWorkersAiAssistantModel(workersAi) : undefined);
       const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
       const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant', requestHash: hashIdempotencyPayload(input) } : undefined;
-      return c.json(await assistantService.completeAssistantForUser(
-        db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency,
-      ));
+      try {
+        return c.json(await assistantService.completeAssistantForUser(
+          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency,
+        ));
+      } catch (error) {
+        if (!(error instanceof AssistantTurnFailure)) throw error;
+        return c.json({
+          error: {
+            code: error.code,
+            message: error.message,
+            requestId: c.get('requestId'),
+            conversationId: error.conversationId,
+          },
+        }, error.status);
+      }
+    });
+
+    routes.get(`${prefix}/ai/assistant/conversations`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await conversationService.listAssistantConversationsForUser(db, user.id));
     });
 
     routes.post(`${prefix}/ai/assistant/drafts`, async (c) => {

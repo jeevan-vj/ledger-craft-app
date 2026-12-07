@@ -7,6 +7,15 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { resetServerCapabilitiesForTests } from '@/services/capabilitiesService';
 import { AssistantPage } from './AssistantPage';
 
+vi.mock('@/context/StableAuthContext', () => ({
+  useAuth: () => ({
+    me: {
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: 'org-1', name: 'Kauri Plumbing' },
+    },
+  }),
+}));
+
 vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: () => true }),
 }));
@@ -87,6 +96,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  localStorage.clear();
   resetServerCapabilitiesForTests();
   fetchMock.mockReset();
   fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
@@ -99,6 +109,72 @@ beforeEach(() => {
 });
 
 describe('Assistant page', () => {
+  it('restores the saved transcript, including a prompt that never got a reply', async () => {
+    localStorage.setItem('ledgercraft.assistant.conversation.user-1.org-1', CONVO);
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant/conversations')) {
+        return json({ conversations: [{ id: CONVO, title: 'Assistant', updatedAt: '2026-11-09T01:00:00.000Z', snippet: 'Invoice Sarah after a failed reply' }] });
+      }
+      if (url.endsWith(`/api/conversations/${CONVO}`)) {
+        return json({
+          id: CONVO,
+          title: 'Assistant',
+          status: 'active',
+          context: { kind: 'assistant' },
+          messages: [{
+            id: '66666666-6666-4666-8666-666666666666',
+            role: 'user',
+            content: 'Invoice Sarah after a failed reply',
+            metadata: null,
+            createdAt: '2026-11-09T01:00:00.000Z',
+          }],
+          createdAt: '2026-11-09T01:00:00.000Z',
+          updatedAt: '2026-11-09T01:00:00.000Z',
+        });
+      }
+      return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'Done.' }] });
+    });
+    mount();
+    expect(await screen.findByText('Invoice Sarah after a failed reply')).toBeInTheDocument();
+    expect(screen.queryByText('Done.')).not.toBeInTheDocument();
+  });
+
+  it('starts a second conversation from New chat and deletes the current one', async () => {
+    let asks = 0;
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant/conversations')) return json({ conversations: [] });
+      if (url.includes('/api/conversations/') && init?.method === 'DELETE') {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (url.endsWith('/api/ai/assistant')) {
+        asks += 1;
+        return json({
+          conversationId: asks === 1 ? CONVO : '77777777-7777-4777-8777-777777777777',
+          parts: [{ type: 'text', text: asks === 1 ? 'First reply' : 'Second reply' }],
+        });
+      }
+      return json({ id: CONVO, title: 'Assistant', status: 'active', context: { kind: 'assistant' }, messages: [], createdAt: '2026-11-09T01:00:00.000Z', updatedAt: '2026-11-09T01:00:00.000Z' });
+    });
+    mount();
+    const user = await ask('Invoice Sarah for plumbing');
+    await screen.findByText('First reply');
+    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByText('First reply')).not.toBeInTheDocument();
+    expect(localStorage.getItem('ledgercraft.assistant.conversation.user-1.org-1')).toBeNull();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Who owes me money?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByText('Second reply');
+    const posts = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant'));
+    expect(JSON.parse(String((posts[1][1] as RequestInit).body))).toEqual({ message: 'Who owes me money?' });
+    await user.click(screen.getByRole('button', { name: 'Delete chat' }));
+    await waitFor(() => expect(screen.queryByText('Second reply')).not.toBeInTheDocument());
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/api/conversations/') && (call[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(true);
+  });
+
   it('shows an incomplete invoice card when the parts price is missing', async () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);

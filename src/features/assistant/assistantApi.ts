@@ -1,10 +1,12 @@
 import {
+  assistantConversationListResponseSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
   errorEnvelopeSchema,
   previewAssistantProposalRequestSchema,
   previewAssistantProposalResponseSchema,
   saveAssistantDraftRequestSchema,
+  type AssistantConversationSummary,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
   type PreviewAssistantProposalRequest,
@@ -35,25 +37,37 @@ const PREVIEW_MESSAGES = new Set([
 
 export class AssistantApiError extends Error {
   readonly code?: string;
+  readonly conversationId?: string;
 
-  constructor(message: string, readonly status: number, code?: string) {
+  constructor(message: string, readonly status: number, code?: string, conversationId?: string) {
     super(message);
     this.name = 'AssistantApiError';
     this.code = code;
+    this.conversationId = conversationId;
   }
 }
 
 async function failure(response: Response): Promise<AssistantApiError> {
   let code: string | undefined;
+  let conversationId: string | undefined;
   let message = 'The assistant could not complete that. Nothing was saved.';
   try {
     const body = errorEnvelopeSchema.parse(await response.json());
     code = body.error.code;
+    conversationId = body.error.conversationId;
     if (USER_MESSAGES.has(code)) message = body.error.message;
   } catch {
     // A non-envelope body keeps the generic assistant message.
   }
-  return new AssistantApiError(message, response.status, code);
+  return new AssistantApiError(message, response.status, code, conversationId);
+}
+
+export async function listAssistantConversations(): Promise<AssistantConversationSummary[]> {
+  const response = await fetch('/api/ai/assistant/conversations', { credentials: 'include' });
+  if (!response.ok) throw await failure(response);
+  const parsed = assistantConversationListResponseSchema.safeParse(await response.json());
+  if (!parsed.success) return [];
+  return parsed.data.conversations;
 }
 
 export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<AssistantTurnResponse> {

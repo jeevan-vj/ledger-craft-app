@@ -6,17 +6,20 @@ import { Platform } from 'react-native';
 export class AuthApiError extends Error {
   readonly code?: string;
   readonly requestId?: string;
+  readonly conversationId?: string;
 
   constructor(
     message: string,
     readonly status: number,
     code?: string,
     requestId?: string,
+    conversationId?: string,
   ) {
     super(message);
     this.name = 'AuthApiError';
     this.code = code;
     this.requestId = requestId;
+    this.conversationId = conversationId;
   }
 }
 
@@ -45,20 +48,23 @@ export async function parseError(response: Response): Promise<{
   message: string;
   code?: string;
   requestId?: string;
+  conversationId?: string;
 }> {
   try {
     const body = (await response.json()) as {
-      error?: { message?: string; code?: string; requestId?: string };
+      error?: { message?: string; code?: string; requestId?: string; conversationId?: string };
       message?: string;
       code?: string;
       requestId?: string;
     };
     const requestId = body.error?.requestId ?? body.requestId;
     const code = body.error?.code ?? body.code;
+    const conversationId = body.error?.conversationId;
     return {
       message: body.error?.message ?? body.message ?? friendlyStatus(response.status),
       code: typeof code === 'string' && code.trim() ? code : undefined,
       requestId: typeof requestId === 'string' && requestId.trim() ? requestId.trim() : undefined,
+      conversationId: typeof conversationId === 'string' && conversationId.trim() ? conversationId : undefined,
     };
   } catch {
     return { message: friendlyStatus(response.status) };
@@ -67,7 +73,7 @@ export async function parseError(response: Response): Promise<{
 
 export async function rejectFailedResponse(response: Response): Promise<never> {
   const parsed = await parseError(response);
-  const error = new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
+  const error = new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId, parsed.conversationId);
   if (shouldReportApiStatus(response.status)) {
     captureApiError(error, response.status, parsed.requestId);
   }
