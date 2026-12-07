@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { AssistantConversationSummary, AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
+import type { AssistantConversationSummary, AssistantPart, AssistantProposal, AssistantTurnRequest } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/StableAuthContext';
@@ -113,7 +113,8 @@ export function AssistantPage() {
   const abortRef = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
   const saveKeys = useRef(new Map<string, string>());
-  const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
+  const askInFlight = useRef(false);
+  const askAttempt = useRef<{ message: string; body: AssistantTurnRequest; key: string } | null>(null);
   const sentPrompts = useRef<string[]>([]);
   const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -168,21 +169,25 @@ export function AssistantPage() {
 
   const ask = async () => {
     const text = message.trim();
-    if (!text || pending || savingRef.current) return;
+    if (!text || askInFlight.current || savingRef.current) return;
+    askInFlight.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     const userLineId = crypto.randomUUID();
-    const stamp = JSON.stringify({ conversationId: conversationId ?? null, message: text });
-    const idempotencyKey = askAttempt.current?.stamp === stamp ? askAttempt.current.key : crypto.randomUUID();
-    askAttempt.current = { stamp, key: idempotencyKey };
-    sentPrompts.current.push(text);
+    const replay = askAttempt.current?.message === text ? askAttempt.current : null;
+    const body: AssistantTurnRequest = replay?.body ?? { ...(conversationId ? { conversationId } : {}), message: text };
+    const idempotencyKey = replay?.key ?? crypto.randomUUID();
+    if (!replay) {
+      askAttempt.current = { message: text, body, key: idempotencyKey };
+      sentPrompts.current.push(text);
+    }
     setFailedPrompt(null);
     setPending(true);
     setError(null);
     setMessage('');
     setItems((current) => [...current, { id: userLineId, role: 'user', text }]);
     try {
-      const response = await askAssistant({ conversationId, message: text }, controller.signal, idempotencyKey);
+      const response = await askAssistant(body, controller.signal, idempotencyKey);
       askAttempt.current = null;
       remember(response.conversationId);
       setConversationId(response.conversationId);
@@ -206,13 +211,14 @@ export function AssistantPage() {
       setFailedPrompt(text);
       setError(failure.message);
     } finally {
+      askInFlight.current = false;
       setPending(false);
       abortRef.current = null;
     }
   };
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (pending || event.nativeEvent.isComposing) return;
+    if (askInFlight.current || event.nativeEvent.isComposing) return;
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void ask();
