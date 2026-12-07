@@ -5,6 +5,7 @@ export const ASSISTANT_HISTORY_TURNS = 8;
 export const ASSISTANT_HISTORY_CHARS = 4_000;
 
 export type AssistantHistoryRow = {
+  id?: string;
   role: string;
   content: string;
   metadata: unknown;

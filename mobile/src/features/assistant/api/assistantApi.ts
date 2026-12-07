@@ -17,12 +17,13 @@ const savedDraftSchema = invoiceSchema.pick({ id: true, status: true });
 
 export type SavedAssistantDraft = { id: string; status: string };
 
-export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal): Promise<AssistantTurnResponse> {
+export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<AssistantTurnResponse> {
   const body = assistantTurnRequestSchema.parse(input);
   const response = await apiRequest<unknown>('/api/ai/assistant', {
     method: 'POST',
     body: JSON.stringify(body),
     signal,
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
   });
   return assistantTurnResponseSchema.parse(response);
 }

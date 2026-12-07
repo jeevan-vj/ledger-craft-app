@@ -20,7 +20,7 @@ describe('assistant API', () => {
       parts: [{ type: 'text', text: 'No outstanding invoices.' }],
     });
     const signal = new AbortController().signal;
-    await expect(askAssistant({ message: 'Who owes me money?' }, signal)).resolves.toEqual({
+    await expect(askAssistant({ message: 'Who owes me money?' }, signal, 'ask-1')).resolves.toEqual({
       conversationId,
       parts: [{ type: 'text', text: 'No outstanding invoices.' }],
     });
@@ -28,6 +28,7 @@ describe('assistant API', () => {
       method: 'POST',
       body: JSON.stringify({ message: 'Who owes me money?' }),
       signal,
+      headers: { 'Idempotency-Key': 'ask-1' },
     });
   });
 

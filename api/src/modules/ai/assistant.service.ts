@@ -1,4 +1,5 @@
 import {
+  assistantTurnResponseSchema,
   invoiceSchema,
   previewAssistantProposalResponseSchema,
   type AssistantTurnRequest,
@@ -28,6 +29,7 @@ import {
   ensureAssistantConversation,
   findProposal,
   insertAssistantEvent,
+  insertAssistantPrompt,
   markProposalSaved,
   purgeAssistantRetention,
   storeAssistantTurn,
@@ -186,6 +188,7 @@ export async function completeAssistantForUser(
   runtime: AssistantRuntime | undefined,
   capabilities: AppCapabilities | undefined,
   requestId: string,
+  idempotency?: IdempotencyScope,
 ): Promise<AssistantTurnResponse> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
@@ -193,20 +196,29 @@ export async function completeAssistantForUser(
   const now = runtime.now ?? new Date();
   const retentionDays = runtime.retentionDays ?? ASSISTANT_DEFAULTS.retentionDays;
   const gate = await withOrganisationTx(db, userId, async (tx, ctx) => {
+    if (idempotency) {
+      const existing = await getIdempotencyRecord(tx, ctx, idempotency);
+      if (existing) {
+        assertReplayMatches(existing.requestHash, idempotency.requestHash);
+        return { kind: 'replay' as const, response: assistantTurnResponseSchema.parse(existing.responseBody) };
+      }
+    }
     await purgeAssistantRetention(tx, ctx.organisationId, now, retentionDays);
     const usage = await usageSince(tx, ctx.organisationId, now);
     const reservedCost = decimal(limits.callReserveUsd).toFixed(6);
     if (usage.day >= limits.dailyMessages || usage.minute >= limits.perMinute || usage.cost.add(reservedCost).compare(limits.dailyCostUsd) > 0) {
       await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'limit' });
-      return { blocked: true as const };
+      return { kind: 'blocked' as const };
     }
     const conversationId = await ensureAssistantConversation(tx, ctx, input.conversationId);
-    if (!conversationId) return { blocked: false as const, missing: true as const };
+    if (!conversationId) return { kind: 'missing' as const };
+    const messageId = await insertAssistantPrompt(tx, ctx, conversationId, input.message);
     const eventId = await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'reply', costUsd: reservedCost });
-    return { blocked: false as const, missing: false as const, organisationId: ctx.organisationId, conversationId, eventId, reservedCost };
+    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId };
   });
-  if (gate.blocked) throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
-  if (gate.missing) throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+  if (gate.kind === 'replay') return gate.response;
+  if (gate.kind === 'blocked') throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
+  if (gate.kind === 'missing') throw apiError(404, 'NOT_FOUND', 'Conversation not found');
 
   try {
     const budget = resolveAssistantTurnBudget(runtime);
@@ -214,6 +226,7 @@ export async function completeAssistantForUser(
       db,
       userId,
       conversationId: gate.conversationId,
+      currentMessageId: gate.messageId,
       message: input.message,
       model: runtime.model,
       now,
@@ -221,7 +234,8 @@ export async function completeAssistantForUser(
       timeoutMs: budget.timeoutMs,
     });
     const costUsd = tokenCostUsd(loop.inputTokens, loop.outputTokens, limits);
-    const response = await withOrganisationTx(db, userId, async (tx, ctx) => {
+    const response: AssistantTurnResponse = { conversationId: gate.conversationId, parts: loop.parts };
+    await withOrganisationTx(db, userId, async (tx, ctx) => {
       await updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
         outcome: loop.outcome,
         toolNames: loop.toolNames,
@@ -231,11 +245,10 @@ export async function completeAssistantForUser(
       });
       await storeAssistantTurn(tx, ctx, {
         conversationId: gate.conversationId,
-        prompt: input.message,
         parts: loop.parts,
         proposal: loop.outcome === 'proposal' ? loop.proposal : undefined,
       });
-      return { conversationId: gate.conversationId, parts: loop.parts };
+      if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 200, body: response });
     });
     return response;
   } catch (error) {

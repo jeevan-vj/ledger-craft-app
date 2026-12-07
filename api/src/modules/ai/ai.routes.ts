@@ -35,8 +35,10 @@ export function aiRoutes() {
       const configured = c.get('assistant');
       const workersAi = c.get('workersAi');
       const model = configured?.model ?? (workersAi ? createWorkersAiAssistantModel(workersAi) : undefined);
+      const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
+      const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant', requestHash: hashIdempotencyPayload(input) } : undefined;
       return c.json(await assistantService.completeAssistantForUser(
-        db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'),
+        db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency,
       ));
     });
 

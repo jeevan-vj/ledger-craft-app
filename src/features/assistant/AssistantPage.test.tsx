@@ -296,6 +296,36 @@ describe('Assistant page', () => {
     expect(keyOf(saves()[2])['Idempotency-Key']).not.toBe(keyOf(saves()[0])['Idempotency-Key']);
   });
 
+  it('reuses the idempotency key when the same failed ask is sent again', async () => {
+    let attempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      attempts += 1;
+      if (attempts === 1) {
+        return errorBody('ASSISTANT_TIMEOUT', 'The assistant took too long. Nothing was saved. Use Invoices to continue.', 504);
+      }
+      return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'No outstanding invoices.' }] });
+    });
+    mount();
+    const user = await ask('Invoice Sarah for plumbing');
+    await screen.findByRole('alert');
+    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant'));
+    const keyOf = (call: unknown[]) => (call[1] as RequestInit).headers as Record<string, string>;
+    expect(asks()).toHaveLength(1);
+    const firstKey = keyOf(asks()[0])['Idempotency-Key'];
+    expect(firstKey).toEqual(expect.any(String));
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByText('No outstanding invoices.');
+    expect(asks()).toHaveLength(2);
+    expect(keyOf(asks()[1])['Idempotency-Key']).toBe(firstKey);
+    expect(JSON.parse(String((asks()[1][1] as RequestInit).body))).toEqual(JSON.parse(String((asks()[0][1] as RequestInit).body)));
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Who owes me money?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await waitFor(() => expect(asks()).toHaveLength(3));
+    expect(keyOf(asks()[2])['Idempotency-Key']).not.toBe(firstKey);
+  });
+
   it('keeps the typed message when the assistant limit or capability stops the turn', async () => {
     const cases = [
       { code: 'ASSISTANT_LIMIT', status: 429, message: 'Assistant limit reached for this business. Use Invoices to continue.' },
