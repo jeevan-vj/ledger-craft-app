@@ -7,8 +7,8 @@ import { useAuth } from '@/context/StableAuthContext';
 import { conversationsApi } from '@/features/conversations/api/conversationsApi';
 import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
 import { readAssistantFailure } from './assistantFailure';
-import { canSaveDraft, draftFromProposal, editsForSave, type ProposalDraft } from './assistantDraft';
-import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
+import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type ProposalDraft } from './assistantDraft';
+import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
 import { assistantConversationKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
@@ -116,6 +116,10 @@ export function AssistantPage() {
   const saveKeys = useRef(new Map<string, string>());
   const askInFlight = useRef(false);
   const persistTimer = useRef<number | null>(null);
+  const proposalsRef = useRef<Record<string, AssistantProposal>>({});
+  const draftsRef = useRef(drafts);
+  const savedProposalIds = useRef(new Set<string>());
+  draftsRef.current = drafts;
   const askAttempt = useRef<{ message: string; body: AssistantTurnRequest; key: string } | null>(null);
   const sentPrompts = useRef<string[]>([]);
   const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
@@ -128,22 +132,49 @@ export function AssistantPage() {
     localStorage.setItem(assistantConversationKey(userId, organisationId), id);
   };
 
+  const writeSnapshot = (snapshot: Record<string, ProposalDraft>) => {
+    if (!userId || !organisationId) return;
+    for (const [proposalId, draft] of Object.entries(snapshot)) {
+      if (savedProposalIds.current.has(proposalId)) continue;
+      const proposal = proposalsRef.current[proposalId];
+      if (!proposal || !proposalIsDirty(proposal, draft)) continue;
+      writeProposalEdits(localStorage, { userId, organisationId, proposalId }, draft, proposalLineSignature(proposal.lines));
+    }
+  };
+  const writeSnapshotRef = useRef(writeSnapshot);
+  writeSnapshotRef.current = writeSnapshot;
+
   const draftFor = (proposal: AssistantProposal): ProposalDraft => {
+    proposalsRef.current[proposal.id] = proposal;
     if (!userId || !organisationId) return draftFromProposal(proposal);
-    return readProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id }) ?? draftFromProposal(proposal);
+    return readProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id }, proposalLineSignature(proposal.lines)) ?? draftFromProposal(proposal);
   };
 
   useEffect(() => {
     if (!userId || !organisationId || Object.keys(drafts).length === 0) return;
-    persistTimer.current = window.setTimeout(() => {
-      for (const [proposalId, draft] of Object.entries(drafts)) {
-        writeProposalEdits(localStorage, { userId, organisationId, proposalId }, draft);
-      }
+    let pending = true;
+    const snapshot = drafts;
+    const handle = window.setTimeout(() => {
+      pending = false;
+      persistTimer.current = null;
+      writeSnapshotRef.current(snapshot);
     }, PROPOSAL_EDITS_DEBOUNCE_MS);
+    persistTimer.current = handle;
     return () => {
-      if (persistTimer.current) window.clearTimeout(persistTimer.current);
+      window.clearTimeout(handle);
+      if (pending) writeSnapshotRef.current(snapshot);
     };
   }, [drafts, organisationId, userId]);
+
+  useEffect(() => {
+    const onHide = () => writeSnapshotRef.current(draftsRef.current);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('beforeunload', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('beforeunload', onHide);
+    };
+  }, []);
 
   const applyStored = (id: string, replace = false) => {
     void conversationsApi.get(id).then((conversation) => {
@@ -159,9 +190,14 @@ export function AssistantPage() {
       }
       const transcript = transcriptFromConversation(conversation);
       if (userId && organisationId) {
-        for (const proposalId of Object.keys(transcript.drafts)) {
-          const stored = readProposalEdits(localStorage, { userId, organisationId, proposalId });
-          if (stored) transcript.drafts[proposalId] = stored;
+        for (const item of transcript.items) {
+          if (item.role !== 'assistant') continue;
+          for (const part of item.parts) {
+            if (part.type !== 'proposal') continue;
+            proposalsRef.current[part.proposal.id] = part.proposal;
+            const stored = readProposalEdits(localStorage, { userId, organisationId, proposalId: part.proposal.id }, proposalLineSignature(part.proposal.lines));
+            if (stored) transcript.drafts[part.proposal.id] = stored;
+          }
         }
       }
       setConversationId((current) => (!replace && current && current !== id ? current : id));
@@ -274,6 +310,7 @@ export function AssistantPage() {
     setError(null);
     void saveAssistantDraft(body, idempotencyKey)
       .then((saved) => {
+        savedProposalIds.current.add(proposal.id);
         if (persistTimer.current) window.clearTimeout(persistTimer.current);
         if (userId && organisationId) clearProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id });
         navigate(`/invoices/${saved.id}`);

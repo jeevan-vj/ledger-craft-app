@@ -496,6 +496,85 @@ describe('Assistant page', () => {
     expect(await screen.findByLabelText('Rate for Plumbing')).toHaveValue('80.00');
   });
 
+  it('stores an edited rate when the assistant closes before the debounce', async () => {
+    const key = `ledgercraft.assistant.proposal-edits.v1.user-1.org-1.${PROPOSAL}`;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+          { type: 'proposal', proposal: proposal() },
+        ],
+      });
+    });
+    const user = userEvent.setup();
+    const view = mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    view.unmount();
+    expect(localStorage.getItem(key)).toContain('80.00');
+  });
+
+  it('stores an edited rate when the page hides before the debounce', async () => {
+    const key = `ledgercraft.assistant.proposal-edits.v1.user-1.org-1.${PROPOSAL}`;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      return json({
+        conversationId: CONVO,
+        parts: [{ type: 'proposal', proposal: proposal() }],
+      });
+    });
+    const user = userEvent.setup();
+    mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    fireEvent(window, new Event('pagehide'));
+    expect(localStorage.getItem(key)).toContain('80.00');
+  });
+
+  it('stores an edited rate when the page unloads before the debounce', async () => {
+    const key = `ledgercraft.assistant.proposal-edits.v1.user-1.org-1.${PROPOSAL}`;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      return json({
+        conversationId: CONVO,
+        parts: [{ type: 'proposal', proposal: proposal() }],
+      });
+    });
+    const user = userEvent.setup();
+    mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    fireEvent(window, new Event('beforeunload'));
+    expect(localStorage.getItem(key)).toContain('80.00');
+  });
+
+  it('does not store a proposal the user has not edited', async () => {
+    const key = `ledgercraft.assistant.proposal-edits.v1.user-1.org-1.${PROPOSAL}`;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      return json({
+        conversationId: CONVO,
+        parts: [{ type: 'proposal', proposal: proposal() }],
+      });
+    });
+    const user = userEvent.setup();
+    const view = mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByLabelText('Rate for Plumbing');
+    view.unmount();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('deletes stored proposal edits after Save draft succeeds and keeps them when save is refused', async () => {
     const key = 'ledgercraft.assistant.proposal-edits.v1.user-1.org-1.' + PROPOSAL;
     let saveStatus = 409;

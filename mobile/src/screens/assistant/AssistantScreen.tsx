@@ -34,9 +34,10 @@ import {
   applyCustomerPick,
   buildSaveBody,
   draftFromProposal,
+  draftHasEdits,
   type ProposalDraft,
 } from '@/features/assistant/model/proposalDraft';
-import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, readProposalEdits, writeProposalEdits } from '@/features/assistant/model/proposalEditsStorage';
+import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from '@/features/assistant/model/proposalEditsStorage';
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { useTheme } from '@/theme';
@@ -123,6 +124,10 @@ export default function AssistantScreen() {
   const [scope, setScope] = useState<{ userId: string; organisationId: string } | null>(null);
   const savingRef = useRef<string | null>(null);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proposalsRef = useRef<Record<string, AssistantProposal>>({});
+  const draftsRef = useRef(drafts);
+  const savedProposalIds = useRef(new Set<string>());
+  draftsRef.current = drafts;
   const saveKeys = useRef(new Map<string, string>());
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -133,11 +138,25 @@ export default function AssistantScreen() {
   itemsRef.current = items;
 
   const draftFor = async (proposal: AssistantProposal): Promise<ProposalDraft> => {
+    proposalsRef.current[proposal.id] = proposal;
     const current = scopeRef.current;
     if (!current) return draftFromProposal(proposal);
-    const stored = await readProposalEdits({ ...current, proposalId: proposal.id });
+    const stored = await readProposalEdits({ ...current, proposalId: proposal.id }, proposalLineSignature(proposal.lines));
     return stored ?? draftFromProposal(proposal);
   };
+
+  const writeSnapshot = (snapshot: Record<string, ProposalDraft>) => {
+    const current = scopeRef.current;
+    if (!current) return;
+    for (const [proposalId, draft] of Object.entries(snapshot)) {
+      if (savedProposalIds.current.has(proposalId)) continue;
+      const proposal = proposalsRef.current[proposalId];
+      if (!proposal || !draftHasEdits(proposal, draft)) continue;
+      void writeProposalEdits({ ...current, proposalId }, draft, proposalLineSignature(proposal.lines));
+    }
+  };
+  const writeSnapshotRef = useRef(writeSnapshot);
+  writeSnapshotRef.current = writeSnapshot;
 
   const hydrate = async (conversation: ConversationDto) => {
     if ((conversation.context as { kind?: string } | null)?.kind !== 'assistant') return;
@@ -188,13 +207,17 @@ export default function AssistantScreen() {
 
   useEffect(() => {
     if (!scope || Object.keys(drafts).length === 0) return;
-    persistTimer.current = setTimeout(() => {
-      for (const [proposalId, draft] of Object.entries(drafts)) {
-        void writeProposalEdits({ ...scope, proposalId }, draft);
-      }
+    let pending = true;
+    const snapshot = drafts;
+    const handle = setTimeout(() => {
+      pending = false;
+      persistTimer.current = null;
+      writeSnapshotRef.current(snapshot);
     }, PROPOSAL_EDITS_DEBOUNCE_MS);
+    persistTimer.current = handle;
     return () => {
-      if (persistTimer.current) clearTimeout(persistTimer.current);
+      clearTimeout(handle);
+      if (pending) writeSnapshotRef.current(snapshot);
     };
   }, [drafts, scope]);
 
@@ -304,6 +327,7 @@ export default function AssistantScreen() {
     setFailure(null);
     try {
       const saved = await saveAssistantDraft(body, key);
+      savedProposalIds.current.add(proposal.id);
       if (persistTimer.current) clearTimeout(persistTimer.current);
       if (scopeRef.current) await clearProposalEdits({ ...scopeRef.current, proposalId: proposal.id });
       navigation.navigate('Invoices', assistantScreenLink(`/invoices/${saved.id.toLowerCase()}`).params);

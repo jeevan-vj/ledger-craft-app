@@ -43,9 +43,16 @@ describe('proposal edit storage', () => {
     expect(proposalEditsKey(scope.userId, scope.organisationId, proposalId)).toContain('org-1');
   });
 
-  it('does not apply edits stored for another organisation', () => {
-    const encoded = encodeProposalEdits(scope, draft());
-    expect(decodeProposalEdits(encoded, { ...scope, organisationId: 'org-2' })).toBeNull();
+  it('does not apply edits stored for another organisation or another user', () => {
+    const encoded = encodeProposalEdits(scope, draft(), '1:Plumbing');
+    expect(decodeProposalEdits(encoded, { ...scope, organisationId: 'org-2' }, '1:Plumbing')).toBeNull();
+    expect(decodeProposalEdits(encoded, { ...scope, userId: 'user-2' }, '1:Plumbing')).toBeNull();
+  });
+
+  it('drops stored lines when the proposal line list changed', () => {
+    const encoded = encodeProposalEdits(scope, draft(), '1:Plumbing');
+    expect(decodeProposalEdits(encoded, scope, '2:Plumbing\u001fParts')).toBeNull();
+    expect(decodeProposalEdits(encoded, scope, '1:Plumbing')?.lines[0]?.rate).toBe('80.00');
   });
 
   it('ignores an unknown version and corrupt JSON', () => {

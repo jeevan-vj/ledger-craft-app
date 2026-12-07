@@ -38,17 +38,22 @@ function isDraft(value: unknown): value is ProposalDraft {
     && draft.lines.every(isLine);
 }
 
-export function encodeProposalEdits(scope: ProposalEditsScope, draft: ProposalDraft): string {
+export function proposalLineSignature(lines: { description: string }[]): string {
+  return `${lines.length}:${lines.map((line) => line.description).join('\u001f')}`;
+}
+
+export function encodeProposalEdits(scope: ProposalEditsScope, draft: ProposalDraft, lineSignature?: string): string {
   return JSON.stringify({
     version: PROPOSAL_EDITS_VERSION,
     userId: scope.userId,
     organisationId: scope.organisationId,
     proposalId: scope.proposalId,
+    lineSignature,
     draft,
   });
 }
 
-export function decodeProposalEdits(raw: string | null, scope: ProposalEditsScope): ProposalDraft | null {
+export function decodeProposalEdits(raw: string | null, scope: ProposalEditsScope, expectedLineSignature?: string): ProposalDraft | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as {
@@ -56,23 +61,25 @@ export function decodeProposalEdits(raw: string | null, scope: ProposalEditsScop
       userId?: unknown;
       organisationId?: unknown;
       proposalId?: unknown;
+      lineSignature?: unknown;
       draft?: unknown;
     };
     if (parsed.version !== PROPOSAL_EDITS_VERSION) return null;
     if (parsed.userId !== scope.userId || parsed.organisationId !== scope.organisationId || parsed.proposalId !== scope.proposalId) return null;
+    if (expectedLineSignature !== undefined && parsed.lineSignature !== expectedLineSignature) return null;
     return isDraft(parsed.draft) ? parsed.draft : null;
   } catch {
     return null;
   }
 }
 
-export async function readProposalEdits(scope: ProposalEditsScope): Promise<ProposalDraft | null> {
+export async function readProposalEdits(scope: ProposalEditsScope, expectedLineSignature?: string): Promise<ProposalDraft | null> {
   const raw = await AsyncStorage.getItem(proposalEditsKey(scope.userId, scope.organisationId, scope.proposalId));
-  return decodeProposalEdits(raw, scope);
+  return decodeProposalEdits(raw, scope, expectedLineSignature);
 }
 
-export async function writeProposalEdits(scope: ProposalEditsScope, draft: ProposalDraft): Promise<void> {
-  await AsyncStorage.setItem(proposalEditsKey(scope.userId, scope.organisationId, scope.proposalId), encodeProposalEdits(scope, draft));
+export async function writeProposalEdits(scope: ProposalEditsScope, draft: ProposalDraft, lineSignature?: string): Promise<void> {
+  await AsyncStorage.setItem(proposalEditsKey(scope.userId, scope.organisationId, scope.proposalId), encodeProposalEdits(scope, draft, lineSignature));
 }
 
 export async function clearProposalEdits(scope: ProposalEditsScope): Promise<void> {
