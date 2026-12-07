@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
+import type { AssistantConversationSummary, AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { AssistantApiError, askAssistant, saveAssistantDraft } from './assistantApi';
+import { useAuth } from '@/context/StableAuthContext';
+import { conversationsApi } from '@/features/conversations/api/conversationsApi';
+import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
 import { canSaveDraft, draftFromProposal, editsForSave, type ProposalDraft } from './assistantDraft';
+import { assistantConversationKey } from './assistantSession';
+import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { useAssistantCapability } from './useAssistantCapability';
-
-type TranscriptItem =
-  | { id: string; role: 'user'; text: string }
-  | { id: string; role: 'assistant'; parts: AssistantPart[] };
 
 function FormLink() {
   return <Link className="font-medium text-foreground underline underline-offset-4" to="/invoices/new">Open the invoice form</Link>;
@@ -96,12 +96,17 @@ function AssistantParts({
 
 export function AssistantPage() {
   const capability = useAssistantCapability();
+  const { me } = useAuth();
   const navigate = useNavigate();
+  const userId = me?.user.id;
+  const organisationId = me?.organisation.id;
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [items, setItems] = useState<TranscriptItem[]>([]);
+  const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, ProposalDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -111,6 +116,39 @@ export function AssistantPage() {
   const errorRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLDivElement>(null);
   const replyCount = items.filter((item) => item.role === 'assistant').length;
+
+  const remember = (id: string) => {
+    if (!userId || !organisationId) return;
+    localStorage.setItem(assistantConversationKey(userId, organisationId), id);
+  };
+
+  const applyStored = (id: string, replace = false) => {
+    void conversationsApi.get(id).then((conversation) => {
+      const assistant = !!conversation && (conversation.context as { kind?: string } | null)?.kind === 'assistant';
+      if (!assistant || !conversation) {
+        if (userId && organisationId) localStorage.removeItem(assistantConversationKey(userId, organisationId));
+        setConversationId((current) => (current === id ? undefined : current));
+        if (replace) {
+          setItems([]);
+          setDrafts({});
+        }
+        return;
+      }
+      const transcript = transcriptFromConversation(conversation);
+      setConversationId((current) => (!replace && current && current !== id ? current : id));
+      setItems((current) => (!replace && current.length > 0 ? current : transcript.items));
+      setDrafts((current) => (!replace && Object.keys(current).length > 0 ? current : transcript.drafts));
+    }).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    if (!userId || !organisationId) return;
+    const stored = localStorage.getItem(assistantConversationKey(userId, organisationId));
+    if (!stored) return;
+    applyStored(stored);
+    // Restore once per signed-in business. A later send owns the transcript.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, organisationId]);
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -138,6 +176,7 @@ export function AssistantPage() {
     try {
       const response = await askAssistant({ conversationId, message: text }, controller.signal, idempotencyKey);
       askAttempt.current = null;
+      remember(response.conversationId);
       setConversationId(response.conversationId);
       setDrafts((current) => {
         const next = { ...current };
@@ -154,6 +193,10 @@ export function AssistantPage() {
       setMessage('');
     } catch (caught) {
       if (caught instanceof Error && caught.name === 'AbortError') return;
+      if (caught instanceof AssistantApiError && caught.conversationId) {
+        remember(caught.conversationId);
+        setConversationId((current) => current ?? caught.conversationId);
+      }
       setError(caught instanceof AssistantApiError ? caught.message : 'The assistant could not complete that. Nothing was saved.');
     } finally {
       setPending(false);
@@ -185,6 +228,38 @@ export function AssistantPage() {
         savingRef.current = false;
         setSavingId(null);
       });
+  };
+
+  const clearChat = () => {
+    if (userId && organisationId) localStorage.removeItem(assistantConversationKey(userId, organisationId));
+    setConversationId(undefined);
+    setItems([]);
+    setDrafts({});
+    setError(null);
+    setMessage('');
+    setSessionsOpen(false);
+    askAttempt.current = null;
+  };
+
+  const openSessions = () => {
+    setSessionsOpen((open) => !open);
+    void listAssistantConversations().then(setSessions).catch(() => setSessions([]));
+  };
+
+  const chooseSession = (id: string) => {
+    setError(null);
+    setMessage('');
+    setConversationId(id);
+    remember(id);
+    applyStored(id, true);
+    setSessionsOpen(false);
+  };
+
+  const removeChat = () => {
+    if (!conversationId || pending) return;
+    void conversationsApi.remove(conversationId).then(clearChat).catch((caught: unknown) => {
+      setError(caught instanceof Error ? caught.message : 'The chat was not deleted.');
+    });
   };
 
   const onPick = (field: 'customerId' | 'itemId', option: { id: string; label: string }) => {
@@ -224,6 +299,22 @@ export function AssistantPage() {
         description="Ask in plain language. Invoice totals come from the server, and nothing is saved until you tap Save draft."
       />
       <p className="text-sm text-muted-foreground">Prefer a form? <FormLink /></p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={openSessions}>Chats</Button>
+        <Button type="button" variant="outline" onClick={clearChat}>New chat</Button>
+        <Button type="button" variant="outline" disabled={!conversationId || pending} onClick={removeChat}>Delete chat</Button>
+      </div>
+      {sessionsOpen && (
+        <ul className="space-y-2" aria-label="Assistant chats">
+          {sessions.length === 0 ? <li className="text-sm text-muted-foreground">No saved chats yet.</li> : sessions.map((session) => (
+            <li key={session.id}>
+              <button type="button" className="text-left text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => chooseSession(session.id)}>
+                {session.snippet || session.title || 'Assistant'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="space-y-6">
         {items.map((item) => (
           <article

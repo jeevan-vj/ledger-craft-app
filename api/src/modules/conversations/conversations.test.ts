@@ -172,4 +172,54 @@ describe('conversation routes', () => {
       }
     });
   });
+
+  it('lists every conversation message with one query', async () => {
+    await assertLocalDatabaseReachable();
+    await withTestDb(async () => {
+      const { db, sql } = createDb(getDatabaseUrl());
+      try {
+        const auth = createAuth(db);
+        const app = createApp({ auth, db, checkDatabase: async () => true });
+        const owner = await signUp(app, 'Owner');
+        for (const title of ['GST help', 'Invoice notes', 'Bank questions']) {
+          const created = await app.request('/api/conversations', {
+            method: 'POST',
+            headers: { ...originHeaders, Cookie: owner.cookie },
+            body: JSON.stringify({ title }),
+          });
+          expect(created.status).toBe(201);
+          const conversation = conversationSchema.parse(await created.json());
+          const messaged = await app.request(`/api/conversations/${conversation.id}/messages`, {
+            method: 'POST',
+            headers: { ...originHeaders, Cookie: owner.cookie },
+            body: JSON.stringify({ role: 'user', content: `Note for ${title}` }),
+          });
+          expect(messaged.status).toBe(200);
+        }
+        const messageQueries: string[] = [];
+        const prepare = DatabaseSync.prototype.prepare;
+        DatabaseSync.prototype.prepare = function prepareAndWatch(sqlText: string) {
+          if (/from\s+"?conversation_messages"?/i.test(sqlText)) messageQueries.push(sqlText);
+          return prepare.call(this, sqlText);
+        };
+        let listed: Response;
+        try {
+          listed = await app.request('/api/conversations', { headers: { Cookie: owner.cookie } });
+        } finally {
+          DatabaseSync.prototype.prepare = prepare;
+        }
+        expect(listed.status).toBe(200);
+        const body = await listed.json() as { conversations: Array<{ title: string; messages: Array<{ content: string }> }> };
+        expect(body.conversations).toHaveLength(3);
+        expect(body.conversations.flatMap((conversation) => conversation.messages.map((message) => message.content)).sort()).toEqual([
+          'Note for Bank questions',
+          'Note for GST help',
+          'Note for Invoice notes',
+        ]);
+        expect(messageQueries, 'message rows are loaded once for the whole list').toHaveLength(1);
+      } finally {
+        await sql.end();
+      }
+    });
+  });
 });

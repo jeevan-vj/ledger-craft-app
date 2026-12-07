@@ -1,6 +1,8 @@
 import {
+  assistantConversationListResponseSchema,
   conversationListResponseSchema,
   type AddConversationMessageRequest,
+  type AssistantConversationListResponse,
   type ConversationDto,
   type ConversationListResponse,
   type CreateConversationRequest,
@@ -11,6 +13,13 @@ import type { Database } from '../../db/client';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import { deleteProposalsForConversation } from '../ai/assistant.store';
 import * as repo from './conversations.repository';
+
+export async function listAssistantConversationsForUser(db: Database, userId: string): Promise<AssistantConversationListResponse> {
+  return withOrganisationTx(db, userId, async (tx, ctx) => {
+    const conversations = await repo.listAssistantConversationSummaries(tx, ctx.organisationId, ctx.userId);
+    return assistantConversationListResponseSchema.parse({ conversations });
+  });
+}
 
 export async function listConversationsForUser(db: Database, userId: string): Promise<ConversationListResponse> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {

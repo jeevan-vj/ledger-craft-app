@@ -546,11 +546,15 @@ export {
 
 export {
   addConversationMessageRequestSchema,
+  assistantConversationListResponseSchema,
+  assistantConversationSummarySchema,
   conversationListResponseSchema,
   conversationSchema,
   createConversationRequestSchema,
   updateConversationRequestSchema,
   type AddConversationMessageRequest,
+  type AssistantConversationListResponse,
+  type AssistantConversationSummary,
   type ConversationDto,
   type ConversationListResponse,
   type CreateConversationRequest,

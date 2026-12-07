@@ -1,11 +1,12 @@
 import {
   conversationSchema,
   type AddConversationMessageRequest,
+  type AssistantConversationSummary,
   type ConversationDto,
   type CreateConversationRequest,
   type UpdateConversationRequest,
 } from '@ledgercraft/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client';
 import { conversationMessages, conversations } from '../../db/schema/conversations';
 
@@ -44,16 +45,60 @@ export async function listConversations(tx: Database, organisationId: string, us
     .from(conversations)
     .where(eq(conversations.organisationId, organisationId))
     .orderBy(desc(conversations.updatedAt));
-  const result: ConversationDto[] = [];
-  for (const row of rows.filter((row) => visibleToUser(row, userId))) {
-    const messages = await tx
-      .select()
-      .from(conversationMessages)
-      .where(and(eq(conversationMessages.conversationId, row.id), eq(conversationMessages.organisationId, organisationId)))
-      .orderBy(conversationMessages.createdAt);
-    result.push(toDto(row, messages));
+  const visible = rows.filter((row) => visibleToUser(row, userId));
+  if (!visible.length) return [];
+  const messages = await tx
+    .select()
+    .from(conversationMessages)
+    .where(and(
+      eq(conversationMessages.organisationId, organisationId),
+      inArray(conversationMessages.conversationId, visible.map((row) => row.id)),
+    ))
+    .orderBy(conversationMessages.createdAt);
+  const byConversation = new Map<string, Array<typeof conversationMessages.$inferSelect>>();
+  for (const message of messages) {
+    const group = byConversation.get(message.conversationId) ?? [];
+    group.push(message);
+    byConversation.set(message.conversationId, group);
   }
-  return result;
+  return visible.map((row) => toDto(row, byConversation.get(row.id) ?? []));
+}
+
+const SNIPPET_LENGTH = 120;
+
+export async function listAssistantConversationSummaries(
+  tx: Database,
+  organisationId: string,
+  userId: string,
+): Promise<AssistantConversationSummary[]> {
+  const rows = await tx
+    .select()
+    .from(conversations)
+    .where(and(
+      eq(conversations.organisationId, organisationId),
+      eq(conversations.userId, userId),
+      eq(conversations.status, 'active'),
+    ))
+    .orderBy(desc(conversations.updatedAt));
+  const assistantRows = rows.filter((row) => isAssistantContext(row.context)).slice(0, 50);
+  if (!assistantRows.length) return [];
+  const snippets = await tx.execute<{ conversationId: string; content: string }>(sql`
+    select conversation_id as "conversationId", content
+    from conversation_messages
+    where rowid in (
+      select max(rowid) from conversation_messages
+      where organisation_id = ${organisationId}
+        and conversation_id in (${sql.join(assistantRows.map((row) => sql`${row.id}`), sql`, `)})
+      group by conversation_id
+    )
+  `);
+  const byId = new Map(snippets.map((row) => [row.conversationId, row.content]));
+  return assistantRows.map((row) => ({
+    id: row.id,
+    title: row.title ?? null,
+    updatedAt: row.updatedAt.toISOString(),
+    snippet: (byId.get(row.id) ?? '').replace(/\s+/g, ' ').trim().slice(0, SNIPPET_LENGTH),
+  }));
 }
 
 export async function getConversation(

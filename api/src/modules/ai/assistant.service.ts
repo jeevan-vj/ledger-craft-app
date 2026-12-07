@@ -10,7 +10,7 @@ import {
   type SaveAssistantDraftRequest,
 } from '@ledgercraft/contracts';
 import type { Database } from '../../db/client';
-import { apiError } from '../../http-error';
+import { apiError, errorCodeFromCause } from '../../http-error';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import type { AppCapabilities } from '../../types';
 import { getIdempotencyRecord, insertIdempotencyRecord, assertReplayMatches, type IdempotencyScope } from '../invoices/idempotency';
@@ -45,6 +45,20 @@ const LIMITED = 'Assistant limit reached for this business. Use Invoices to cont
 const INCOMPLETE = 'Add the missing invoice details before saving.';
 const MISSING = 'That proposal is not in this business.';
 const DUE_BEFORE = "Due date can't be before the invoice date";
+
+export class AssistantTurnFailure extends Error {
+  readonly status: 500 | 502 | 504;
+  readonly code: string;
+  readonly conversationId: string;
+
+  constructor(status: number, code: string, message: string, conversationId: string) {
+    super(message);
+    this.name = 'AssistantTurnFailure';
+    this.status = status === 504 ? 504 : status === 502 ? 502 : 500;
+    this.code = code;
+    this.conversationId = conversationId;
+  }
+}
 
 function assertEnabled(capabilities?: AppCapabilities) {
   if (!assistantEnabled(capabilities?.assistant)) throw apiError(403, 'ASSISTANT_DISABLED', DISABLED);
@@ -253,12 +267,14 @@ export async function completeAssistantForUser(
     return response;
   } catch (error) {
     const outcome = failureOutcome(error);
-    if (outcome) {
-      await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
-        outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
-      }));
-    }
-    throw error;
+    if (!outcome) throw error;
+    await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
+      outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
+    }));
+    const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
+    const status = outcome === 'timeout' ? 504 : 502;
+    const message = error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.';
+    throw new AssistantTurnFailure(status, code, message, gate.conversationId);
   }
 }
 

@@ -5,7 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { AssistantProposal } from '@ledgercraft/contracts';
 import { AuthApiError } from '@/features/auth/api/http';
-import { askAssistant, previewAssistantProposal, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
+import { getMe } from '@/features/auth/api/authApi';
+import { askAssistant, deleteAssistantConversation, getAssistantConversation, listAssistantConversations, previewAssistantProposal, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
+import { assistantConversationKey } from '@/features/assistant/model/assistantSession';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { darkPalette } from '@/theme/tokens';
 import AssistantScreen from './AssistantScreen';
@@ -14,7 +17,27 @@ jest.mock('@/features/assistant/api/assistantApi', () => ({
   askAssistant: jest.fn(),
   saveAssistantDraft: jest.fn(),
   previewAssistantProposal: jest.fn(),
+  listAssistantConversations: jest.fn(async () => []),
+  getAssistantConversation: jest.fn(async () => null),
+  deleteAssistantConversation: jest.fn(async () => undefined),
+  partsFromMetadata: jest.fn((metadata: { parts?: unknown } | null, fallback: string) => (
+    Array.isArray(metadata?.parts) ? metadata.parts : [{ type: 'text', text: fallback }]
+  )),
 }));
+
+jest.mock('@/features/auth/api/authApi', () => ({
+  getMe: jest.fn(async () => null),
+}));
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const store = new Map<string, string>();
+  return {
+    getItem: jest.fn(async (key: string) => store.get(key) ?? null),
+    setItem: jest.fn(async (key: string, value: string) => { store.set(key, value); }),
+    removeItem: jest.fn(async (key: string) => { store.delete(key); }),
+    clear: jest.fn(async () => { store.clear(); }),
+  };
+});
 
 jest.mock('@/services/capabilitiesService', () => ({
   getServerCapabilities: jest.fn(),
@@ -74,16 +97,126 @@ async function ask(message: string) {
 }
 
 describe('assistant chat', () => {
+  it('restores a saved chat, starts a new one, and deletes it', async () => {
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await AsyncStorage.setItem(
+      assistantConversationKey('user-1', '11111111-1111-4111-8111-111111111111'),
+      conversationId,
+    );
+    jest.mocked(getAssistantConversation).mockResolvedValue({
+      id: conversationId,
+      title: 'Assistant',
+      status: 'active',
+      context: { kind: 'assistant' },
+      messages: [{
+        id: '66666666-6666-4666-8666-666666666666',
+        role: 'user',
+        content: 'Invoice Sarah after a failed reply',
+        metadata: null,
+        createdAt: '2026-11-09T01:00:00.000Z',
+      }],
+      createdAt: '2026-11-09T01:00:00.000Z',
+      updatedAt: '2026-11-09T01:00:00.000Z',
+    } as never);
+    const screen = renderScreen();
+    expect(await screen.findByText('Invoice Sarah after a failed reply')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByText('Invoice Sarah after a failed reply')).toBeNull();
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId: '77777777-7777-4777-8777-777777777777',
+      parts: [{ type: 'text', text: 'Second reply' }],
+    });
+    fireEvent.changeText(screen.getByLabelText('Message'), 'Who owes me money?');
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('Second reply')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ message: 'Who owes me money?' });
+    fireEvent.press(screen.getByRole('button', { name: 'Delete chat' }));
+    await waitFor(() => expect(screen.queryByText('Second reply')).toBeNull());
+    expect(deleteAssistantConversation).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777');
+  });
+
+  it('does not replace a send that started before restore finishes', async () => {
+    const organisationId = '11111111-1111-4111-8111-111111111111';
+    let release: (conversation: unknown) => void = () => undefined;
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: organisationId, name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await AsyncStorage.setItem(assistantConversationKey('user-1', organisationId), conversationId);
+    jest.mocked(getAssistantConversation).mockImplementation(() => new Promise((resolve) => {
+      release = resolve as (conversation: unknown) => void;
+    }));
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId: '77777777-7777-4777-8777-777777777777',
+      parts: [{ type: 'text', text: 'New send' }],
+    });
+    const screen = renderScreen();
+    fireEvent.changeText(await screen.findByLabelText('Message'), 'Who owes me money?');
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('New send')).toBeTruthy();
+    await act(async () => {
+      release({
+        id: conversationId,
+        title: 'Assistant',
+        status: 'active',
+        context: { kind: 'assistant' },
+        messages: [{
+          id: '66666666-6666-4666-8666-666666666666',
+          role: 'user',
+          content: 'Old stored prompt',
+          metadata: null,
+          createdAt: '2026-11-09T01:00:00.000Z',
+        }],
+        createdAt: '2026-11-09T01:00:00.000Z',
+        updatedAt: '2026-11-09T01:00:00.000Z',
+      });
+    });
+    expect(screen.queryByText('Old stored prompt')).toBeNull();
+    expect(screen.getByText('New send')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ message: 'Who owes me money?' });
+  });
+
+  it('forgets a saved chat that is no longer there', async () => {
+    const organisationId = '11111111-1111-4111-8111-111111111111';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: organisationId, name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    const key = assistantConversationKey('user-1', organisationId);
+    await AsyncStorage.setItem(key, conversationId);
+    jest.mocked(getAssistantConversation).mockResolvedValue(null);
+    renderScreen();
+    await waitFor(async () => expect(await AsyncStorage.getItem(key)).toBeNull());
+  });
+
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockNavigate.mockClear();
     jest.mocked(getServerCapabilities).mockResolvedValue(available);
     jest.mocked(askAssistant).mockReset();
     jest.mocked(saveAssistantDraft).mockReset();
     jest.mocked(previewAssistantProposal).mockReset();
+    jest.mocked(listAssistantConversations).mockReset();
+    jest.mocked(listAssistantConversations).mockResolvedValue([]);
+    jest.mocked(getAssistantConversation).mockReset();
+    jest.mocked(getAssistantConversation).mockResolvedValue(null);
+    jest.mocked(deleteAssistantConversation).mockReset();
+    jest.mocked(deleteAssistantConversation).mockResolvedValue(undefined);
+    jest.mocked(getMe).mockReset();
+    jest.mocked(getMe).mockResolvedValue(null);
+    await AsyncStorage.clear();
     jest.mocked(previewAssistantProposal).mockImplementation(() => new Promise(() => undefined));
   });
 

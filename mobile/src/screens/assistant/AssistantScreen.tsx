@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,10 +14,20 @@ import { CompositeNavigationProp, useNavigation } from '@react-navigation/native
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { NativeBottomTabNavigationProp } from '@bottom-tabs/react-navigation';
 import { useQuery } from '@tanstack/react-query';
-import type { AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
+import type { AssistantConversationSummary, AssistantPart, AssistantProposal, ConversationDto } from '@ledgercraft/contracts';
 import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
-import { askAssistant, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
+import { getMe } from '@/features/auth/api/authApi';
+import { AuthApiError } from '@/features/auth/api/http';
+import {
+  askAssistant,
+  deleteAssistantConversation,
+  getAssistantConversation,
+  listAssistantConversations,
+  partsFromMetadata,
+  saveAssistantDraft,
+} from '@/features/assistant/api/assistantApi';
+import { clearAssistantConversationId, readAssistantConversationId, writeAssistantConversationId } from '@/features/assistant/model/assistantSession';
 import { assistantScreenLink } from '@/features/assistant/model/assistantLinks';
 import { readAssistantFailure, type AssistantFailure } from '@/features/assistant/model/assistantFailure';
 import {
@@ -107,10 +117,61 @@ export default function AssistantScreen() {
   const [running, setRunning] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
+  const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const savingRef = useRef<string | null>(null);
   const saveKeys = useRef(new Map<string, string>());
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const scopeRef = useRef<{ userId: string; organisationId: string } | null>(null);
+  const conversationIdRef = useRef(conversationId);
+  const itemsRef = useRef(items);
+  conversationIdRef.current = conversationId;
+  itemsRef.current = items;
+
+  const hydrate = (conversation: ConversationDto) => {
+    if ((conversation.context as { kind?: string } | null)?.kind !== 'assistant') return;
+    const nextDrafts: Record<string, ProposalDraft> = {};
+    const nextItems: ThreadItem[] = [];
+    for (const message of conversation.messages) {
+      if (message.role === 'user') {
+        nextItems.push({ kind: 'user', id: message.id, text: message.content });
+        continue;
+      }
+      if (message.role !== 'assistant') continue;
+      const parts = partsFromMetadata(message.metadata, message.content).map((part) => ({
+        id: part.type === 'proposal' ? part.proposal.id : randomId(),
+        part,
+      }));
+      for (const entry of parts) {
+        if (entry.part.type === 'proposal') nextDrafts[entry.part.proposal.id] = draftFromProposal(entry.part.proposal);
+      }
+      nextItems.push({ kind: 'assistant', id: message.id, conversationId: conversation.id, parts });
+    }
+    setConversationId(conversation.id);
+    setItems(nextItems);
+    setDrafts(nextDrafts);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void getMe().then(async (me) => {
+      if (cancelled || !me) return;
+      const scope = { userId: me.user.id, organisationId: me.organisation.id };
+      scopeRef.current = scope;
+      const stored = await readAssistantConversationId(scope.userId, scope.organisationId);
+      if (cancelled || !stored) return;
+      const conversation = await getAssistantConversation(stored);
+      if (cancelled) return;
+      if (!conversation || (conversation.context as { kind?: string } | null)?.kind !== 'assistant') {
+        await clearAssistantConversationId(scope.userId, scope.organisationId);
+        return;
+      }
+      if (conversationIdRef.current || itemsRef.current.length > 0) return;
+      hydrate(conversation);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   const openForm = (href = '/invoices/new') => {
     const link = assistantScreenLink(href);
@@ -133,6 +194,7 @@ export default function AssistantScreen() {
     try {
       const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey);
       askAttempt.current = null;
+      if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, reply.conversationId);
       setConversationId(reply.conversationId);
       setDrafts((current) => {
         const next = { ...current };
@@ -150,6 +212,10 @@ export default function AssistantScreen() {
     } catch (error) {
       setItems((current) => current.filter((item) => item.id !== id));
       setComposer(message);
+      if (error instanceof AuthApiError && error.conversationId && scopeRef.current) {
+        void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, error.conversationId);
+        setConversationId((current) => current ?? error.conversationId);
+      }
       if (!controller.signal.aborted) setFailure(readAssistantFailure(error));
     } finally {
       setRunning(false);
@@ -158,6 +224,44 @@ export default function AssistantScreen() {
   };
 
   const cancel = () => abortRef.current?.abort();
+
+  const clearChat = () => {
+    const scope = scopeRef.current;
+    if (scope) void clearAssistantConversationId(scope.userId, scope.organisationId);
+    setConversationId(undefined);
+    setItems([]);
+    setDrafts({});
+    setFailure(null);
+    setComposer('');
+    setSessionsOpen(false);
+    askAttempt.current = null;
+  };
+
+  const openSessions = () => {
+    setSessionsOpen((open) => !open);
+    void listAssistantConversations().then(setSessions).catch(() => setSessions([]));
+  };
+
+  const chooseSession = (id: string) => {
+    const scope = scopeRef.current;
+    if (scope) void writeAssistantConversationId(scope.userId, scope.organisationId, id);
+    setSessionsOpen(false);
+    void getAssistantConversation(id).then((conversation) => {
+      if (!conversation || (conversation.context as { kind?: string } | null)?.kind !== 'assistant') {
+        if (scope) void clearAssistantConversationId(scope.userId, scope.organisationId);
+        setConversationId((current) => (current === id ? undefined : current));
+        return;
+      }
+      hydrate(conversation);
+    }).catch(() => undefined);
+  };
+
+  const removeChat = () => {
+    if (!conversationId || running) return;
+    void deleteAssistantConversation(conversationId).then(clearChat).catch((error: unknown) => {
+      setFailure(readAssistantFailure(error));
+    });
+  };
 
   const save = async (turnId: string, proposal: AssistantProposal) => {
     if (savingRef.current) return;
@@ -223,6 +327,20 @@ export default function AssistantScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.thread}
       >
+        <View style={styles.sessions}>
+          <PillButton label="Chats" variant="secondary" onPress={openSessions} />
+          <PillButton label="New chat" variant="secondary" onPress={clearChat} />
+          <PillButton label="Delete chat" variant="secondary" disabled={!conversationId || running} onPress={removeChat} />
+        </View>
+        {sessionsOpen ? (
+          <View accessibilityLabel="Assistant chats">
+            {sessions.length === 0 ? <Text style={theme.type.body}>No saved chats yet.</Text> : sessions.map((session) => (
+              <AppPressable key={session.id} accessibilityRole="button" onPress={() => chooseSession(session.id)}>
+                <Text style={theme.type.body}>{session.snippet || session.title || 'Assistant'}</Text>
+              </AppPressable>
+            ))}
+          </View>
+        ) : null}
         {items.map((item) => item.kind === 'user' ? (
           <Text key={item.id} style={[theme.type.body, styles.user, { color: theme.colors.text }]}>{item.text}</Text>
         ) : (
@@ -278,6 +396,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   fallback: { flex: 1, justifyContent: 'center', gap: 12, padding: 20 },
   thread: { padding: 20, gap: 16 },
+  sessions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   reply: { gap: 12 },
   user: { textAlign: 'right' },
   picks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
