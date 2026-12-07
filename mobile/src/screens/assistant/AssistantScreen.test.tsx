@@ -213,6 +213,27 @@ describe('assistant chat', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalled());
   });
 
+  it('reuses the idempotency key when the same failed ask is sent again', async () => {
+    jest.mocked(askAssistant)
+      .mockRejectedValueOnce(new AuthApiError('The assistant took too long. Nothing was saved. Use Invoices to continue.', 504, 'ASSISTANT_TIMEOUT'))
+      .mockResolvedValueOnce({ conversationId, parts: [{ type: 'text', text: 'No outstanding invoices.' }] });
+    const screen = await ask('Invoice Sarah for plumbing');
+    expect(await screen.findByText('The assistant took too long. Nothing was saved. Use Invoices to continue.')).toBeTruthy();
+    const firstKey = jest.mocked(askAssistant).mock.calls[0]?.[2];
+    expect(firstKey).toEqual(expect.any(String));
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('No outstanding invoices.')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls[1]?.[2]).toBe(firstKey);
+    expect(jest.mocked(askAssistant).mock.calls[0]?.[0]).toEqual({ message: 'Invoice Sarah for plumbing' });
+    expect(jest.mocked(askAssistant).mock.calls[1]?.[0]).toEqual({ message: 'Invoice Sarah for plumbing' });
+    fireEvent.changeText(screen.getByLabelText('Message'), 'Who owes me money?');
+    jest.mocked(askAssistant).mockResolvedValueOnce({ conversationId, parts: [{ type: 'text', text: 'Done.' }] });
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('Done.')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls[2]?.[2]).not.toBe(firstKey);
+    expect(jest.mocked(askAssistant).mock.calls[2]?.[0]).toEqual({ conversationId, message: 'Who owes me money?' });
+  });
+
   it.each([
     ['ASSISTANT_LIMIT', 429, 'Assistant limit reached for this business. Use Invoices to continue.'],
     ['ASSISTANT_TIMEOUT', 504, 'The assistant took too long. Nothing was saved. Use Invoices to continue.'],

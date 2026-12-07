@@ -142,6 +142,7 @@ export async function listAssistantHistory(
   ));
   if (!owned) return [];
   return tx.select({
+    id: conversationMessages.id,
     role: conversationMessages.role,
     content: conversationMessages.content,
     metadata: conversationMessages.metadata,
@@ -151,13 +152,30 @@ export async function listAssistantHistory(
   )).orderBy(asc(conversationMessages.createdAt), sql`rowid`);
 }
 
+export async function insertAssistantPrompt(
+  tx: Database,
+  ctx: { organisationId: string; userId: string },
+  conversationId: string,
+  prompt: string,
+) {
+  const [row] = await tx.insert(conversationMessages).values({
+    organisationId: ctx.organisationId,
+    conversationId,
+    role: 'user',
+    content: prompt,
+  }).returning({ id: conversationMessages.id });
+  await tx.update(conversations).set({ updatedAt: new Date() }).where(and(
+    eq(conversations.id, conversationId),
+    eq(conversations.organisationId, ctx.organisationId),
+  ));
+  return row.id;
+}
+
 export async function storeAssistantTurn(tx: Database, ctx: { organisationId: string; userId: string }, input: {
   conversationId: string;
-  prompt: string;
   parts: AssistantPart[];
   proposal?: AssistantProposal;
 }) {
-  await insertMessage(tx, ctx, input.conversationId, { role: 'user', content: input.prompt });
   const reply = input.parts.filter((part) => part.type === 'text').map((part) => part.text).join(' ').slice(0, 1_000) || 'Assistant reply';
   await insertMessage(tx, ctx, input.conversationId, {
     role: 'assistant',

@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { ASSISTANT_DEFAULTS, resolveAssistantTurnBudget } from './assistant.config';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { assertLocalDatabaseReachable } from '../../test/harness';
+import { ASSISTANT_DEFAULTS, resolveAssistantTurnBudget, type AssistantModel } from './assistant.config';
 import { assistantToolCallKey, dedupeAssistantParts, isExpenseRequest } from './assistant.loop';
+import { assistantRows, withAssistantClient } from './assistant.turn.fixture';
 
 describe('assistant turn budget', () => {
   it('defaults to 30 seconds and keeps a shorter configured timeout', () => {
@@ -50,5 +52,86 @@ describe('assistant repeated tool results', () => {
       .not.toBe(assistantToolCallKey('search_customers', {}));
     expect(assistantToolCallKey('search_customers', { query: 'Sarah' }))
       .not.toBe(assistantToolCallKey('search_customers', { query: 'Jones' }));
+  });
+});
+
+const outstandingParts = [
+  { type: 'text', text: 'No outstanding invoices.' },
+  { type: 'link', href: '/invoices', label: 'Invoices' },
+];
+
+function replyModel(calls: { n: number }, seen: string[][]): AssistantModel {
+  return {
+    async complete({ messages }) {
+      calls.n += 1;
+      seen.push(messages.filter((message) => message.role === 'user').map((message) => message.content));
+      if (messages.some((message) => message.role === 'tool')) {
+        return { text: 'No outstanding invoices.', toolCalls: [], inputTokens: 4, outputTokens: 2 };
+      }
+      return {
+        toolCalls: [{ id: 'call_1', name: 'list_outstanding', arguments: {} }],
+        inputTokens: 4,
+        outputTokens: 2,
+      };
+    },
+  };
+}
+
+describe('assistant turn idempotency', () => {
+  beforeAll(async () => { await assertLocalDatabaseReachable(); });
+
+  it('replays a completed turn for the same Idempotency-Key without a second model call', () => {
+    const calls = { n: 0 };
+    const seen: string[][] = [];
+    return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
+      const body = { message: 'Who owes me money?' };
+      const first = await post(body, 'turn-replay-1');
+      expect(first.status).toBe(200);
+      expect(first.json.parts).toEqual(outstandingParts);
+      expect(calls.n).toBe(2);
+      const replay = await post(body, 'turn-replay-1');
+      expect(replay.status).toBe(200);
+      expect(calls.n, 'model calls after replay').toBe(2);
+      expect(replay.json).toEqual(first.json);
+      expect(seen).toEqual([[body.message], [body.message]]);
+      const rows = await assistantRows(db);
+      expect(rows.messages.filter((message) => message.role === 'user').map((message) => message.content)).toEqual([body.message]);
+      expect(rows.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
+      expect(rows.events.filter((event) => event.action === 'turn')).toHaveLength(1);
+      expect(rows.proposals).toEqual([]);
+      expect(rows.invoices).toBe(0);
+    });
+  });
+
+  it('returns 409 IDEMPOTENCY_CONFLICT when the same key is reused with a different body', () => {
+    const calls = { n: 0 };
+    const seen: string[][] = [];
+    return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
+      const first = await post({ message: 'Who owes me money?' }, 'turn-conflict-1');
+      expect(first.status).toBe(200);
+      const conflict = await post({ message: 'Invoice Sarah for 1 hour' }, 'turn-conflict-1');
+      expect(conflict.status).toBe(409);
+      expect(conflict.json.error?.code).toBe('IDEMPOTENCY_CONFLICT');
+      expect(calls.n, 'model calls after a conflicting replay').toBe(2);
+      const rows = await assistantRows(db);
+      expect(rows.messages.filter((message) => message.role === 'user')).toHaveLength(1);
+      expect(rows.events.filter((event) => event.action === 'turn')).toHaveLength(1);
+    });
+  });
+
+  it('starts a new turn when Idempotency-Key is omitted', () => {
+    const calls = { n: 0 };
+    const seen: string[][] = [];
+    return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
+      const first = await post({ message: 'Who owes me money?' });
+      const second = await post({ message: 'Who owes me money?' });
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(calls.n).toBe(4);
+      const rows = await assistantRows(db);
+      expect(rows.messages.filter((message) => message.role === 'user')).toHaveLength(2);
+      expect(rows.messages.filter((message) => message.role === 'assistant')).toHaveLength(2);
+      expect(rows.events.filter((event) => event.action === 'turn')).toHaveLength(2);
+    });
   });
 });

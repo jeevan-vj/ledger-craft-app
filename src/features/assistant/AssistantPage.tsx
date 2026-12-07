@@ -107,6 +107,7 @@ export function AssistantPage() {
   const abortRef = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
   const saveKeys = useRef(new Map<string, string>());
+  const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLDivElement>(null);
   const replyCount = items.filter((item) => item.role === 'assistant').length;
@@ -129,10 +130,14 @@ export function AssistantPage() {
     if (!text || pending || savingRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
+    const stamp = JSON.stringify({ conversationId: conversationId ?? null, message: text });
+    const idempotencyKey = askAttempt.current?.stamp === stamp ? askAttempt.current.key : crypto.randomUUID();
+    askAttempt.current = { stamp, key: idempotencyKey };
     setPending(true);
     setError(null);
     try {
-      const response = await askAssistant({ conversationId, message: text }, controller.signal);
+      const response = await askAssistant({ conversationId, message: text }, controller.signal, idempotencyKey);
+      askAttempt.current = null;
       setConversationId(response.conversationId);
       setDrafts((current) => {
         const next = { ...current };

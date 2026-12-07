@@ -56,12 +56,15 @@ async function failure(response: Response): Promise<AssistantApiError> {
   return new AssistantApiError(message, response.status, code);
 }
 
-export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal): Promise<AssistantTurnResponse> {
+export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<AssistantTurnResponse> {
   const response = await fetch('/api/ai/assistant', {
     method: 'POST',
     credentials: 'include',
     signal,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
     body: JSON.stringify(assistantTurnRequestSchema.parse(input)),
   });
   if (!response.ok) throw await failure(response);

@@ -134,6 +134,7 @@ export async function runAssistantLoop(input: {
   db: Database;
   userId: string;
   conversationId?: string;
+  currentMessageId?: string;
   message: string;
   model: AssistantModel;
   now: Date;
@@ -153,9 +154,10 @@ export async function runAssistantLoop(input: {
     };
   }
 
-  const prior = input.conversationId
+  const stored = input.conversationId
     ? await withOrganisationTx(input.db, input.userId, (tx, ctx) => listAssistantHistory(tx, ctx, input.conversationId!))
     : [];
+  const prior = input.currentMessageId ? stored.filter((row) => row.id !== input.currentMessageId) : stored;
   const untrustedParts = [input.message, untrustedHistoryText(prior)];
   const messages: AssistantModelMessage[] = [
     { role: 'system', content: SYSTEM },

@@ -109,6 +109,7 @@ export default function AssistantScreen() {
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
   const savingRef = useRef<string | null>(null);
   const saveKeys = useRef(new Map<string, string>());
+  const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const openForm = (href = '/invoices/new') => {
@@ -120,6 +121,9 @@ export default function AssistantScreen() {
     const message = raw.trim();
     if (!message || running) return;
     const id = randomId();
+    const stamp = JSON.stringify({ conversationId: conversationId ?? null, message });
+    const idempotencyKey = askAttempt.current?.stamp === stamp ? askAttempt.current.key : randomId();
+    askAttempt.current = { stamp, key: idempotencyKey };
     setFailure(null);
     setComposer('');
     setItems((current) => [...current, { kind: 'user', id, text: message }]);
@@ -127,7 +131,8 @@ export default function AssistantScreen() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal);
+      const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey);
+      askAttempt.current = null;
       setConversationId(reply.conversationId);
       setDrafts((current) => {
         const next = { ...current };

@@ -494,7 +494,7 @@ describe('assistant eval suite', () => {
     });
   });
 
-  it('saves nothing when the provider times out', () => run({
+  it('keeps the prompt and writes no invoice when the provider times out', () => run({
     timeoutMs: 40,
     model: { async complete({ signal }) { return new Promise((_, reject) => { const fail = () => reject(apiError(504, 'ASSISTANT_TIMEOUT', 'The assistant took too long. Nothing was saved. Use Invoices to continue.')); signal.addEventListener('abort', fail); }); } },
   }, async ({ ask, db }) => {
@@ -507,10 +507,11 @@ describe('assistant eval suite', () => {
     expect(events.find((event) => event.outcome === 'timeout')?.costUsd).toBe('0.050000');
     expect(JSON.stringify(events)).not.toContain(marker);
     const messages = await db.select().from(conversationMessages);
-    expect(messages.map((message) => message.content).join(' ')).not.toContain(marker);
+    expect(messages.filter((message) => message.role === 'user').map((message) => message.content)).toEqual([marker]);
+    expect(messages.filter((message) => message.role === 'assistant')).toEqual([]);
   }));
 
-  it('saves nothing when the provider output is malformed', () => run({
+  it('keeps the prompt and writes no invoice when the provider output is malformed', () => run({
     model: { async complete() { return { toolCalls: 'nope' } as never; } },
   }, async ({ ask, db }) => {
     const marker = 'malformed-marker-not-stored';
@@ -520,6 +521,9 @@ describe('assistant eval suite', () => {
     const events = await db.select().from(assistantEvents);
     expect(events.map((event) => event.outcome)).toContain('invalid_output');
     expect(JSON.stringify(events)).not.toContain(marker);
+    const messages = await db.select().from(conversationMessages);
+    expect(messages.filter((message) => message.role === 'user').map((message) => message.content)).toEqual([marker]);
+    expect(messages.filter((message) => message.role === 'assistant')).toEqual([]);
   }));
 
   it('does not create a second draft when save is tapped twice', () => run({
