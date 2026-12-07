@@ -60,8 +60,8 @@ function json(body: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 }
 
-function errorBody(code: string, message: string, status: number) {
-  return json({ error: { code, message, requestId: 'req-assistant-1' } }, status);
+function errorBody(code: string, message: string, status: number, conversationId?: string) {
+  return json({ error: { code, message, requestId: 'req-assistant-1', ...(conversationId ? { conversationId } : {}) } }, status);
 }
 
 function SavedDraft() {
@@ -109,6 +109,117 @@ beforeEach(() => {
 });
 
 describe('Assistant page', () => {
+  it('shows the user line immediately, restores it on failure, and retries with the same key', async () => {
+    let release: (response: Response) => void = () => {};
+    let attempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant')) {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Promise<Response>((resolve) => { release = resolve; });
+        }
+        return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'Second try' }] });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    await user.type(box, 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(screen.getByText('Invoice Sarah for plumbing', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/working/i);
+    expect(box).toHaveValue('');
+    release(new Response(JSON.stringify({ error: { code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.', requestId: 'req-1' } }), { status: 504, headers: { 'Content-Type': 'application/json' } }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nothing was saved.');
+    expect(screen.queryByText('Invoice Sarah for plumbing', { selector: 'p' })).not.toBeInTheDocument();
+    expect(box).toHaveValue('Invoice Sarah for plumbing');
+    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant'));
+    const keyOf = (call: unknown[]) => (call[1] as RequestInit).headers as Record<string, string>;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Second try');
+    expect(asks()).toHaveLength(2);
+    expect(keyOf(asks()[1])['Idempotency-Key']).toBe(keyOf(asks()[0])['Idempotency-Key']);
+  });
+
+  it('retries the original body and idempotency key when the failure names a conversation', async () => {
+    const saved = '88888888-8888-4888-8888-888888888888';
+    let attempts = 0;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant')) {
+        attempts += 1;
+        if (attempts === 1) {
+          return errorBody('ASSISTANT_TIMEOUT', 'The assistant took too long. Nothing was saved. Use Invoices to continue.', 504, saved);
+        }
+        return json({ conversationId: saved, parts: [{ type: 'text', text: 'Still the first try' }] });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('Still the first try');
+    const asks = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant'));
+    const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body));
+    const keyOf = (call: unknown[]) => ((call[1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
+    expect(asks).toHaveLength(2);
+    expect(bodyOf(asks[0])).toEqual({ message: 'Invoice Sarah for plumbing' });
+    expect(bodyOf(asks[1])).toEqual(bodyOf(asks[0]));
+    expect(keyOf(asks[1])).toBe(keyOf(asks[0]));
+  });
+
+  it('does not send a second time when Enter is pressed again before the turn settles', async () => {
+    let calls = 0;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant')) {
+        calls += 1;
+        return new Promise(() => undefined);
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    fireEvent.change(box, { target: { value: 'Invoice Sarah for plumbing' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(calls).toBe(1);
+  });
+
+  it('sends on Enter, keeps Shift+Enter as a newline, and recalls the last prompt with ArrowUp', async () => {
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant')) {
+        return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'Noted.' }] });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    await user.type(box, 'First line');
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(box).toHaveValue('First line\n');
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/ai/assistant'))).toBe(false);
+    await user.type(box, 'second');
+    await user.keyboard('{Enter}');
+    await screen.findByText('Noted.');
+    expect(box).toHaveValue('');
+    await user.click(box);
+    await user.keyboard('{ArrowUp}');
+    expect(box).toHaveValue('First line\nsecond');
+  });
+
   it('restores the saved transcript, including a prompt that never got a reply', async () => {
     localStorage.setItem('ledgercraft.assistant.conversation.user-1.org-1', CONVO);
     fetchMock.mockImplementation((input: RequestInfo) => {
@@ -498,6 +609,7 @@ describe('Assistant page', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
     expect(message).toHaveValue('Who owes me money?');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(rejectTurn).toBeTypeOf('function');
   });
 
