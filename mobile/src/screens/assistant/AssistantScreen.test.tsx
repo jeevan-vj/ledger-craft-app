@@ -79,7 +79,7 @@ function proposal(overrides: Partial<AssistantProposal> = {}): AssistantProposal
 }
 
 function renderScreen() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 34, left: 0 } }}>
       <QueryClientProvider client={client}>
@@ -135,9 +135,10 @@ describe('assistant chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
     expect(await screen.findByText('Second reply')).toBeTruthy();
     expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ message: 'Who owes me money?' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete chat' })).toBeEnabled());
     fireEvent.press(screen.getByRole('button', { name: 'Delete chat' }));
+    await waitFor(() => expect(deleteAssistantConversation).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777'));
     await waitFor(() => expect(screen.queryByText('Second reply')).toBeNull());
-    expect(deleteAssistantConversation).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777');
   });
 
   it('does not replace a send that started before restore finishes', async () => {
