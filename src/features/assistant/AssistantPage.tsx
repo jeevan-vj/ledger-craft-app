@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { AssistantConversationSummary, AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/StableAuthContext';
 import { conversationsApi } from '@/features/conversations/api/conversationsApi';
 import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
+import { readAssistantFailure } from './assistantFailure';
 import { canSaveDraft, draftFromProposal, editsForSave, type ProposalDraft } from './assistantDraft';
 import { assistantConversationKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
@@ -113,6 +114,8 @@ export function AssistantPage() {
   const savingRef = useRef(false);
   const saveKeys = useRef(new Map<string, string>());
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
+  const sentPrompts = useRef<string[]>([]);
+  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLDivElement>(null);
   const replyCount = items.filter((item) => item.role === 'assistant').length;
@@ -168,11 +171,16 @@ export function AssistantPage() {
     if (!text || pending || savingRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
+    const userLineId = crypto.randomUUID();
     const stamp = JSON.stringify({ conversationId: conversationId ?? null, message: text });
     const idempotencyKey = askAttempt.current?.stamp === stamp ? askAttempt.current.key : crypto.randomUUID();
     askAttempt.current = { stamp, key: idempotencyKey };
+    sentPrompts.current.push(text);
+    setFailedPrompt(null);
     setPending(true);
     setError(null);
+    setMessage('');
+    setItems((current) => [...current, { id: userLineId, role: 'user', text }]);
     try {
       const response = await askAssistant({ conversationId, message: text }, controller.signal, idempotencyKey);
       askAttempt.current = null;
@@ -185,22 +193,36 @@ export function AssistantPage() {
         }
         return next;
       });
-      setItems((current) => [
-        ...current,
-        { id: crypto.randomUUID(), role: 'user', text },
-        { id: crypto.randomUUID(), role: 'assistant', parts: response.parts },
-      ]);
-      setMessage('');
+      setItems((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', parts: response.parts }]);
     } catch (caught) {
-      if (caught instanceof Error && caught.name === 'AbortError') return;
+      setItems((current) => current.filter((item) => item.id !== userLineId));
+      setMessage(text);
+      const failure = readAssistantFailure(caught);
+      if (!failure) return;
       if (caught instanceof AssistantApiError && caught.conversationId) {
         remember(caught.conversationId);
         setConversationId((current) => current ?? caught.conversationId);
       }
-      setError(caught instanceof AssistantApiError ? caught.message : 'The assistant could not complete that. Nothing was saved.');
+      setFailedPrompt(text);
+      setError(failure.message);
     } finally {
       setPending(false);
       abortRef.current = null;
+    }
+  };
+
+  const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (pending || event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void ask();
+      return;
+    }
+    if (event.key === 'ArrowUp' && message.trim() === '') {
+      const previous = sentPrompts.current.at(-1);
+      if (!previous) return;
+      event.preventDefault();
+      setMessage(previous);
     }
   };
 
@@ -236,6 +258,7 @@ export function AssistantPage() {
     setItems([]);
     setDrafts({});
     setError(null);
+    setFailedPrompt(null);
     setMessage('');
     setSessionsOpen(false);
     askAttempt.current = null;
@@ -248,6 +271,7 @@ export function AssistantPage() {
 
   const chooseSession = (id: string) => {
     setError(null);
+    setFailedPrompt(null);
     setMessage('');
     setConversationId(id);
     remember(id);
@@ -344,6 +368,7 @@ export function AssistantPage() {
       {error && (
         <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface focus:outline-none focus:ring-2 focus:ring-ring">
           <p>{error}</p>
+          {failedPrompt ? <Button type="button" className="mt-3" onClick={() => void ask()}>Retry</Button> : null}
           <p className="mt-2"><FormLink /></p>
         </div>
       )}
@@ -362,6 +387,7 @@ export function AssistantPage() {
             value={message}
             disabled={pending}
             onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={onComposerKeyDown}
             className="flex min-h-24 w-full rounded-xl border border-transparent bg-muted/80 px-3.5 py-2 text-base text-foreground focus-visible:border-primary/35 focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
           />
         </div>

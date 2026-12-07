@@ -50,7 +50,7 @@ export class AssistantApiError extends Error {
 async function failure(response: Response): Promise<AssistantApiError> {
   let code: string | undefined;
   let conversationId: string | undefined;
-  let message = 'The assistant could not complete that. Nothing was saved.';
+  let message = 'The assistant could not finish. Nothing was saved.';
   try {
     const body = errorEnvelopeSchema.parse(await response.json());
     code = body.error.code;
