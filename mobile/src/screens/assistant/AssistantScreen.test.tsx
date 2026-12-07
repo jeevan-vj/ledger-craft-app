@@ -8,6 +8,7 @@ import { AuthApiError } from '@/features/auth/api/http';
 import { getMe } from '@/features/auth/api/authApi';
 import { askAssistant, deleteAssistantConversation, getAssistantConversation, listAssistantConversations, previewAssistantProposal, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
 import { assistantConversationKey } from '@/features/assistant/model/assistantSession';
+import { proposalEditsKey } from '@/features/assistant/model/proposalEditsStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { darkPalette } from '@/theme/tokens';
@@ -327,6 +328,48 @@ describe('assistant chat', () => {
         index: 1,
         routes: [{ name: 'InvoiceList' }, { name: 'InvoiceDetail', params: { invoiceId } }],
       },
+    });
+  });
+
+  it('shows an edited rate again after the assistant screen is opened again', async () => {
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+        { type: 'proposal', proposal: proposal() },
+      ],
+    });
+    const first = await ask('Invoice Sarah for 3 hours of plumbing');
+    fireEvent.changeText(await first.findByLabelText('Rate for Plumbing'), '80.00');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    first.unmount();
+    const second = await ask('Invoice Sarah for 3 hours of plumbing');
+    expect((await second.findByLabelText('Rate for Plumbing')).props.value).toBe('80.00');
+  });
+
+  it('stores an edited rate when the screen closes before the debounce', async () => {
+    const organisationId = '11111111-1111-4111-8111-111111111111';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: organisationId, name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{ type: 'proposal', proposal: proposal() }],
+    });
+    const first = await ask('Invoice Sarah for plumbing');
+    fireEvent.changeText(await first.findByLabelText('Rate for Plumbing'), '80.00');
+    first.unmount();
+    await waitFor(async () => {
+      expect(await AsyncStorage.getItem(proposalEditsKey('user-1', organisationId, proposalId))).toContain('80.00');
     });
   });
 

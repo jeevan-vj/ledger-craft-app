@@ -34,8 +34,10 @@ import {
   applyCustomerPick,
   buildSaveBody,
   draftFromProposal,
+  draftHasEdits,
   type ProposalDraft,
 } from '@/features/assistant/model/proposalDraft';
+import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from '@/features/assistant/model/proposalEditsStorage';
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { useTheme } from '@/theme';
@@ -119,7 +121,13 @@ export default function AssistantScreen() {
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
   const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [scope, setScope] = useState<{ userId: string; organisationId: string } | null>(null);
   const savingRef = useRef<string | null>(null);
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const proposalsRef = useRef<Record<string, AssistantProposal>>({});
+  const draftsRef = useRef(drafts);
+  const savedProposalIds = useRef(new Set<string>());
+  draftsRef.current = drafts;
   const saveKeys = useRef(new Map<string, string>());
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -129,7 +137,28 @@ export default function AssistantScreen() {
   conversationIdRef.current = conversationId;
   itemsRef.current = items;
 
-  const hydrate = (conversation: ConversationDto) => {
+  const draftFor = async (proposal: AssistantProposal): Promise<ProposalDraft> => {
+    proposalsRef.current[proposal.id] = proposal;
+    const current = scopeRef.current;
+    if (!current) return draftFromProposal(proposal);
+    const stored = await readProposalEdits({ ...current, proposalId: proposal.id }, proposalLineSignature(proposal.lines));
+    return stored ?? draftFromProposal(proposal);
+  };
+
+  const writeSnapshot = (snapshot: Record<string, ProposalDraft>) => {
+    const current = scopeRef.current;
+    if (!current) return;
+    for (const [proposalId, draft] of Object.entries(snapshot)) {
+      if (savedProposalIds.current.has(proposalId)) continue;
+      const proposal = proposalsRef.current[proposalId];
+      if (!proposal || !draftHasEdits(proposal, draft)) continue;
+      void writeProposalEdits({ ...current, proposalId }, draft, proposalLineSignature(proposal.lines));
+    }
+  };
+  const writeSnapshotRef = useRef(writeSnapshot);
+  writeSnapshotRef.current = writeSnapshot;
+
+  const hydrate = async (conversation: ConversationDto) => {
     if ((conversation.context as { kind?: string } | null)?.kind !== 'assistant') return;
     const nextDrafts: Record<string, ProposalDraft> = {};
     const nextItems: ThreadItem[] = [];
@@ -144,7 +173,7 @@ export default function AssistantScreen() {
         part,
       }));
       for (const entry of parts) {
-        if (entry.part.type === 'proposal') nextDrafts[entry.part.proposal.id] = draftFromProposal(entry.part.proposal);
+        if (entry.part.type === 'proposal') nextDrafts[entry.part.proposal.id] = await draftFor(entry.part.proposal);
       }
       nextItems.push({ kind: 'assistant', id: message.id, conversationId: conversation.id, parts });
     }
@@ -159,6 +188,7 @@ export default function AssistantScreen() {
       if (cancelled || !me) return;
       const scope = { userId: me.user.id, organisationId: me.organisation.id };
       scopeRef.current = scope;
+      setScope(scope);
       const stored = await readAssistantConversationId(scope.userId, scope.organisationId);
       if (cancelled || !stored) return;
       const conversation = await getAssistantConversation(stored);
@@ -168,10 +198,28 @@ export default function AssistantScreen() {
         return;
       }
       if (conversationIdRef.current || itemsRef.current.length > 0) return;
-      hydrate(conversation);
+      void hydrate(conversation);
     }).catch(() => undefined);
     return () => { cancelled = true; };
+    // Restore once. hydrate closes over the latest scope ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!scope || Object.keys(drafts).length === 0) return;
+    let pending = true;
+    const snapshot = drafts;
+    const handle = setTimeout(() => {
+      pending = false;
+      persistTimer.current = null;
+      writeSnapshotRef.current(snapshot);
+    }, PROPOSAL_EDITS_DEBOUNCE_MS);
+    persistTimer.current = handle;
+    return () => {
+      clearTimeout(handle);
+      if (pending) writeSnapshotRef.current(snapshot);
+    };
+  }, [drafts, scope]);
 
   const openForm = (href = '/invoices/new') => {
     const link = assistantScreenLink(href);
@@ -196,10 +244,14 @@ export default function AssistantScreen() {
       askAttempt.current = null;
       if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, reply.conversationId);
       setConversationId(reply.conversationId);
+      const seeded: Record<string, ProposalDraft> = {};
+      for (const part of reply.parts) {
+        if (part.type === 'proposal') seeded[part.proposal.id] = await draftFor(part.proposal);
+      }
       setDrafts((current) => {
         const next = { ...current };
-        for (const part of reply.parts) {
-          if (part.type === 'proposal' && !next[part.proposal.id]) next[part.proposal.id] = draftFromProposal(part.proposal);
+        for (const [id, draft] of Object.entries(seeded)) {
+          if (!next[id]) next[id] = draft;
         }
         return next;
       });
@@ -252,7 +304,7 @@ export default function AssistantScreen() {
         setConversationId((current) => (current === id ? undefined : current));
         return;
       }
-      hydrate(conversation);
+      void hydrate(conversation);
     }).catch(() => undefined);
   };
 
@@ -275,6 +327,9 @@ export default function AssistantScreen() {
     setFailure(null);
     try {
       const saved = await saveAssistantDraft(body, key);
+      savedProposalIds.current.add(proposal.id);
+      if (persistTimer.current) clearTimeout(persistTimer.current);
+      if (scopeRef.current) await clearProposalEdits({ ...scopeRef.current, proposalId: proposal.id });
       navigation.navigate('Invoices', assistantScreenLink(`/invoices/${saved.id.toLowerCase()}`).params);
     } catch (error) {
       if (!savingRef.current) return;
