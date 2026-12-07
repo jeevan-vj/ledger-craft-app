@@ -446,6 +446,101 @@ describe('Assistant page', () => {
     expect(body.total).toBeUndefined();
   });
 
+  it('shows an edited proposal rate again after the assistant is opened again', async () => {
+    const reviewed = {
+      type: 'proposal' as const,
+      proposal: proposal(),
+    };
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith(`/api/conversations/${CONVO}`)) {
+        return json({
+          id: CONVO,
+          title: 'Assistant',
+          status: 'active',
+          context: { kind: 'assistant' },
+          messages: [
+            { id: '66666666-6666-4666-8666-666666666666', role: 'user', content: 'Invoice Sarah for 3 hours of plumbing', metadata: null, createdAt: '2026-11-09T01:00:00.000Z' },
+            {
+              id: '77777777-7777-4777-8777-777777777777',
+              role: 'assistant',
+              content: 'Review this invoice.',
+              metadata: { parts: [{ type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' }, reviewed] },
+              createdAt: '2026-11-09T01:00:00.000Z',
+            },
+          ],
+          createdAt: '2026-11-09T01:00:00.000Z',
+          updatedAt: '2026-11-09T01:00:00.000Z',
+        });
+      }
+      if (url.endsWith('/api/ai/assistant/conversations')) return json({ conversations: [] });
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+          reviewed,
+        ],
+      });
+    });
+    const user = userEvent.setup();
+    const first = mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for 3 hours of plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const rate = await screen.findByLabelText('Rate for Plumbing');
+    await user.clear(rate);
+    await user.type(rate, '80.00');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    first.unmount();
+    mount();
+    expect(await screen.findByLabelText('Rate for Plumbing')).toHaveValue('80.00');
+  });
+
+  it('deletes stored proposal edits after Save draft succeeds and keeps them when save is refused', async () => {
+    const key = 'ledgercraft.assistant.proposal-edits.v1.user-1.org-1.' + PROPOSAL;
+    let saveStatus = 409;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes('/api/ai/assistant/drafts')) return errorBody('CONFLICT', 'That draft conflicts with a newer change.', saveStatus);
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+          { type: 'proposal', proposal: proposal() },
+        ],
+      });
+    });
+    const user = userEvent.setup();
+    mount();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for 3 hours of plumbing');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const rate = await screen.findByLabelText('Rate for Plumbing');
+    await user.clear(rate);
+    await user.type(rate, '80.00');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(localStorage.getItem(key)).toContain('80.00');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText(/Nothing was saved/)).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toContain('80.00');
+    saveStatus = 200;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes('/api/ai/assistant/drafts')) return json({ id: INVOICE });
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+          { type: 'proposal', proposal: proposal() },
+        ],
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await screen.findByRole('heading', { name: `Saved draft ${INVOICE}` });
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('sends one save request when Save draft is clicked twice', async () => {
     let release: (value: Response) => void = () => {};
     fetchMock.mockImplementation((input: RequestInfo) => {
@@ -772,6 +867,7 @@ describe('Assistant page', () => {
           parts: [{ type: 'proposal', proposal: proposal() }],
         });
       });
+      localStorage.clear();
       const view = mount();
       await ask(`Invoice Sarah (${item.code})`);
       const quantity = await screen.findByLabelText('Quantity for Plumbing');

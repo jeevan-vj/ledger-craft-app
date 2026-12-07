@@ -330,6 +330,28 @@ describe('assistant chat', () => {
     });
   });
 
+  it('shows an edited rate again after the assistant screen is opened again', async () => {
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'text', text: 'Review this invoice. Nothing is saved until you tap Save draft.' },
+        { type: 'proposal', proposal: proposal() },
+      ],
+    });
+    const first = await ask('Invoice Sarah for 3 hours of plumbing');
+    fireEvent.changeText(await first.findByLabelText('Rate for Plumbing'), '80.00');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    first.unmount();
+    const second = await ask('Invoice Sarah for 3 hours of plumbing');
+    expect((await second.findByLabelText('Rate for Plumbing')).props.value).toBe('80.00');
+  });
+
   it('makes one save request when Save draft is tapped twice', async () => {
     jest.mocked(askAssistant).mockResolvedValue({
       conversationId,

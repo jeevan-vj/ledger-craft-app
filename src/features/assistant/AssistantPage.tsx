@@ -8,6 +8,7 @@ import { conversationsApi } from '@/features/conversations/api/conversationsApi'
 import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
 import { readAssistantFailure } from './assistantFailure';
 import { canSaveDraft, draftFromProposal, editsForSave, type ProposalDraft } from './assistantDraft';
+import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
 import { assistantConversationKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
@@ -114,6 +115,7 @@ export function AssistantPage() {
   const savingRef = useRef(false);
   const saveKeys = useRef(new Map<string, string>());
   const askInFlight = useRef(false);
+  const persistTimer = useRef<number | null>(null);
   const askAttempt = useRef<{ message: string; body: AssistantTurnRequest; key: string } | null>(null);
   const sentPrompts = useRef<string[]>([]);
   const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
@@ -125,6 +127,23 @@ export function AssistantPage() {
     if (!userId || !organisationId) return;
     localStorage.setItem(assistantConversationKey(userId, organisationId), id);
   };
+
+  const draftFor = (proposal: AssistantProposal): ProposalDraft => {
+    if (!userId || !organisationId) return draftFromProposal(proposal);
+    return readProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id }) ?? draftFromProposal(proposal);
+  };
+
+  useEffect(() => {
+    if (!userId || !organisationId || Object.keys(drafts).length === 0) return;
+    persistTimer.current = window.setTimeout(() => {
+      for (const [proposalId, draft] of Object.entries(drafts)) {
+        writeProposalEdits(localStorage, { userId, organisationId, proposalId }, draft);
+      }
+    }, PROPOSAL_EDITS_DEBOUNCE_MS);
+    return () => {
+      if (persistTimer.current) window.clearTimeout(persistTimer.current);
+    };
+  }, [drafts, organisationId, userId]);
 
   const applyStored = (id: string, replace = false) => {
     void conversationsApi.get(id).then((conversation) => {
@@ -139,6 +158,12 @@ export function AssistantPage() {
         return;
       }
       const transcript = transcriptFromConversation(conversation);
+      if (userId && organisationId) {
+        for (const proposalId of Object.keys(transcript.drafts)) {
+          const stored = readProposalEdits(localStorage, { userId, organisationId, proposalId });
+          if (stored) transcript.drafts[proposalId] = stored;
+        }
+      }
       setConversationId((current) => (!replace && current && current !== id ? current : id));
       setItems((current) => (!replace && current.length > 0 ? current : transcript.items));
       setDrafts((current) => (!replace && Object.keys(current).length > 0 ? current : transcript.drafts));
@@ -194,7 +219,7 @@ export function AssistantPage() {
       setDrafts((current) => {
         const next = { ...current };
         for (const part of response.parts) {
-          if (part.type === 'proposal' && !next[part.proposal.id]) next[part.proposal.id] = draftFromProposal(part.proposal);
+          if (part.type === 'proposal' && !next[part.proposal.id]) next[part.proposal.id] = draftFor(part.proposal);
         }
         return next;
       });
@@ -248,7 +273,11 @@ export function AssistantPage() {
     setSavingId(proposal.id);
     setError(null);
     void saveAssistantDraft(body, idempotencyKey)
-      .then((saved) => navigate(`/invoices/${saved.id}`))
+      .then((saved) => {
+        if (persistTimer.current) window.clearTimeout(persistTimer.current);
+        if (userId && organisationId) clearProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id });
+        navigate(`/invoices/${saved.id}`);
+      })
       .catch((caught: unknown) => {
         setError(caught instanceof AssistantApiError ? caught.message : 'The draft was not saved.');
       })
