@@ -3,6 +3,7 @@ import { errorEnvelopeSchema } from '@ledgercraft/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../app';
 import { createDb } from '../../db/local';
+import { conversations } from '../../db/schema/conversations';
 import { getDatabaseUrl } from '../../env';
 import { assertLocalDatabaseReachable, withTestDb } from '../../test/harness';
 import { createAuth } from '../auth/auth';
@@ -158,6 +159,49 @@ describe('assistant conversation summaries', () => {
       expect(conversation.messages.filter((message) => message.role === 'user').map((message) => message.content)).toEqual(['Invoice Sarah after a failed reply']);
       expect(conversation.messages.filter((message) => message.role === 'assistant')).toEqual([]);
       expect(calls.n).toBe(1);
+    } finally {
+      await sql.end();
+    }
+  }));
+
+  it('leaves an unexpected post-gate failure on the sanitizing error handler', () => withTestDb(async () => {
+    const { db, sql } = createDb(getDatabaseUrl());
+    try {
+      const app = createApp({
+        auth: createAuth(db),
+        db,
+        checkDatabase: async () => true,
+        capabilities: { email: 'unavailable', ai: 'unavailable', stripe: 'unavailable', assistant: 'available' },
+        assistant: {
+          model: {
+            async complete() {
+              await db.delete(conversations);
+              return { text: 'Done.', toolCalls: [], inputTokens: 1, outputTokens: 1 };
+            },
+          },
+          now: new Date('2026-11-09T01:00:00.000Z'),
+          timeoutMs: 2_000,
+          limits: { dailyMessages: 100, perMinute: 100, dailyCostUsd: '50.00' },
+        },
+      });
+      const signup = await app.request('/api/auth/sign-up/email', {
+        method: 'POST', headers, body: JSON.stringify({ name: 'Owner', email: `owner-${crypto.randomUUID()}@example.test`, password: 'password123' }),
+      });
+      const cookie = cookieOf(signup);
+      await app.request('/api/business-profile', {
+        method: 'PUT', headers: { ...headers, Cookie: cookie },
+        body: JSON.stringify({ name: 'Kauri Plumbing', email: 'owner@example.test', country: 'NZ', defaultTaxRate: '15' }),
+      });
+      const marker = 'secret-marker-not-in-error';
+      const failed = await app.request('/api/ai/assistant', {
+        method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: marker }),
+      });
+      const body = await failed.json() as { error?: { code?: string; message?: string; conversationId?: string } };
+      expect(failed.status).toBe(500);
+      expect(body.error?.code).toBe('INTERNAL_ERROR');
+      expect(body.error?.message).toBe('An unexpected error occurred');
+      expect(body.error?.conversationId).toBeUndefined();
+      expect(JSON.stringify(body)).not.toContain(marker);
     } finally {
       await sql.end();
     }

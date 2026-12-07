@@ -123,15 +123,21 @@ export function AssistantPage() {
   };
 
   const applyStored = (id: string, replace = false) => {
-    setConversationId((current) => (current && current !== id ? current : id));
     void conversationsApi.get(id).then((conversation) => {
-      if (!conversation || (conversation.context as { kind?: string } | null)?.kind !== 'assistant') {
+      const assistant = !!conversation && (conversation.context as { kind?: string } | null)?.kind === 'assistant';
+      if (!assistant || !conversation) {
         if (userId && organisationId) localStorage.removeItem(assistantConversationKey(userId, organisationId));
+        setConversationId((current) => (current === id ? undefined : current));
+        if (replace) {
+          setItems([]);
+          setDrafts({});
+        }
         return;
       }
       const transcript = transcriptFromConversation(conversation);
-      setItems((current) => (replace || current.length === 0 ? transcript.items : current));
-      setDrafts((current) => (replace || Object.keys(current).length === 0 ? transcript.drafts : current));
+      setConversationId((current) => (!replace && current && current !== id ? current : id));
+      setItems((current) => (!replace && current.length > 0 ? current : transcript.items));
+      setDrafts((current) => (!replace && Object.keys(current).length > 0 ? current : transcript.drafts));
     }).catch(() => undefined);
   };
 

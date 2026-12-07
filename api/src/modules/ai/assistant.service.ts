@@ -267,13 +267,12 @@ export async function completeAssistantForUser(
     return response;
   } catch (error) {
     const outcome = failureOutcome(error);
-    if (outcome) {
-      await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
-        outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
-      }));
-    }
-    const status = error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : 500;
-    const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, 'ASSISTANT_OUTPUT_INVALID');
+    if (!outcome) throw error;
+    await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
+      outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
+    }));
+    const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
+    const status = outcome === 'timeout' ? 504 : 502;
     const message = error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.';
     throw new AssistantTurnFailure(status, code, message, gate.conversationId);
   }

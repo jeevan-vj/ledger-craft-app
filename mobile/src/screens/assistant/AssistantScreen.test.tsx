@@ -140,6 +140,64 @@ describe('assistant chat', () => {
     expect(deleteAssistantConversation).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777');
   });
 
+  it('does not replace a send that started before restore finishes', async () => {
+    const organisationId = '11111111-1111-4111-8111-111111111111';
+    let release: (conversation: unknown) => void = () => undefined;
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: organisationId, name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await AsyncStorage.setItem(assistantConversationKey('user-1', organisationId), conversationId);
+    jest.mocked(getAssistantConversation).mockImplementation(() => new Promise((resolve) => {
+      release = resolve as (conversation: unknown) => void;
+    }));
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId: '77777777-7777-4777-8777-777777777777',
+      parts: [{ type: 'text', text: 'New send' }],
+    });
+    const screen = renderScreen();
+    fireEvent.changeText(await screen.findByLabelText('Message'), 'Who owes me money?');
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('New send')).toBeTruthy();
+    await act(async () => {
+      release({
+        id: conversationId,
+        title: 'Assistant',
+        status: 'active',
+        context: { kind: 'assistant' },
+        messages: [{
+          id: '66666666-6666-4666-8666-666666666666',
+          role: 'user',
+          content: 'Old stored prompt',
+          metadata: null,
+          createdAt: '2026-11-09T01:00:00.000Z',
+        }],
+        createdAt: '2026-11-09T01:00:00.000Z',
+        updatedAt: '2026-11-09T01:00:00.000Z',
+      });
+    });
+    expect(screen.queryByText('Old stored prompt')).toBeNull();
+    expect(screen.getByText('New send')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ message: 'Who owes me money?' });
+  });
+
+  it('forgets a saved chat that is no longer there', async () => {
+    const organisationId = '11111111-1111-4111-8111-111111111111';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: organisationId, name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    const key = assistantConversationKey('user-1', organisationId);
+    await AsyncStorage.setItem(key, conversationId);
+    jest.mocked(getAssistantConversation).mockResolvedValue(null);
+    renderScreen();
+    await waitFor(async () => expect(await AsyncStorage.getItem(key)).toBeNull());
+  });
+
   afterEach(() => {
     jest.useRealTimers();
   });

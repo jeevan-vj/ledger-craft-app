@@ -124,6 +124,10 @@ export default function AssistantScreen() {
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scopeRef = useRef<{ userId: string; organisationId: string } | null>(null);
+  const conversationIdRef = useRef(conversationId);
+  const itemsRef = useRef(items);
+  conversationIdRef.current = conversationId;
+  itemsRef.current = items;
 
   const hydrate = (conversation: ConversationDto) => {
     if ((conversation.context as { kind?: string } | null)?.kind !== 'assistant') return;
@@ -158,7 +162,12 @@ export default function AssistantScreen() {
       const stored = await readAssistantConversationId(scope.userId, scope.organisationId);
       if (cancelled || !stored) return;
       const conversation = await getAssistantConversation(stored);
-      if (cancelled || !conversation) return;
+      if (cancelled) return;
+      if (!conversation || (conversation.context as { kind?: string } | null)?.kind !== 'assistant') {
+        await clearAssistantConversationId(scope.userId, scope.organisationId);
+        return;
+      }
+      if (conversationIdRef.current || itemsRef.current.length > 0) return;
       hydrate(conversation);
     }).catch(() => undefined);
     return () => { cancelled = true; };
@@ -238,7 +247,12 @@ export default function AssistantScreen() {
     if (scope) void writeAssistantConversationId(scope.userId, scope.organisationId, id);
     setSessionsOpen(false);
     void getAssistantConversation(id).then((conversation) => {
-      if (conversation) hydrate(conversation);
+      if (!conversation || (conversation.context as { kind?: string } | null)?.kind !== 'assistant') {
+        if (scope) void clearAssistantConversationId(scope.userId, scope.organisationId);
+        setConversationId((current) => (current === id ? undefined : current));
+        return;
+      }
+      hydrate(conversation);
     }).catch(() => undefined);
   };
 

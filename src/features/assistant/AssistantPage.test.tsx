@@ -141,6 +141,30 @@ describe('Assistant page', () => {
     expect(screen.queryByText('Done.')).not.toBeInTheDocument();
   });
 
+  it('clears a missing saved chat so the next Ask does not reuse its id', async () => {
+    localStorage.setItem('ledgercraft.assistant.conversation.user-1.org-1', CONVO);
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith(`/api/conversations/${CONVO}`)) return errorBody('NOT_FOUND', 'Conversation not found', 404);
+      if (url.endsWith('/api/ai/assistant')) {
+        return json({
+          conversationId: '77777777-7777-4777-8777-777777777777',
+          parts: [{ type: 'text', text: 'Fresh reply' }],
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    await waitFor(() => expect(localStorage.getItem('ledgercraft.assistant.conversation.user-1.org-1')).toBeNull());
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Who owes me money?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByText('Fresh reply');
+    const post = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/ai/assistant'));
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ message: 'Who owes me money?' });
+  });
+
   it('starts a second conversation from New chat and deletes the current one', async () => {
     let asks = 0;
     fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
