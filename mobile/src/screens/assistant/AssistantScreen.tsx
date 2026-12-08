@@ -136,6 +136,8 @@ export default function AssistantScreen() {
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const turnIdRef = useRef<string | null>(null);
+  const recoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoverGeneration = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const scopeRef = useRef<{ userId: string; organisationId: string } | null>(null);
   const conversationIdRef = useRef(conversationId);
@@ -187,6 +189,11 @@ export default function AssistantScreen() {
     setItems(nextItems);
     setDrafts(nextDrafts);
   };
+
+  useEffect(() => () => {
+    recoverGeneration.current += 1;
+    if (recoverTimer.current) clearTimeout(recoverTimer.current);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -324,20 +331,38 @@ export default function AssistantScreen() {
     }
   };
 
-  const recoverTurn = async (scope: { userId: string; organisationId: string } | null, turnId: string) => {
+  const recoverTurn = async (
+    scope: { userId: string; organisationId: string } | null,
+    turnId: string,
+    generation = recoverGeneration.current,
+    attempt = 0,
+    startedAt = Date.now(),
+  ) => {
+    if (generation !== recoverGeneration.current) return;
     const turn = await getAssistantTurn(turnId).catch(() => null);
+    if (generation !== recoverGeneration.current) return;
+    if (recoverTimer.current) clearTimeout(recoverTimer.current);
     if (!turn) {
       if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
+      setRunning(false);
       return;
     }
     if (turn.status === 'running' || turn.status === 'queued') {
+      if (Date.now() - startedAt >= 40_000 || attempt >= 12) {
+        setRunning(false);
+        turnIdRef.current = null;
+        if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
+        setFailure({ code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' });
+        return;
+      }
       setRunning(true);
       setConversationId(turn.conversationId);
       setItems((current) => current.some((item) => item.id === turnId) ? current : [
         ...current,
         { kind: 'assistant', id: turnId, conversationId: turn.conversationId, parts: turn.parts.map((part) => ({ id: randomId(), part })), status: 'Recovering this turn' },
       ]);
-      setTimeout(() => { void recoverTurn(scope, turnId); }, 200);
+      const delay = [400, 800, 1_600, 3_200][Math.min(attempt, 3)] ?? 3_200;
+      recoverTimer.current = setTimeout(() => { void recoverTurn(scope, turnId, generation, attempt + 1, startedAt); }, delay);
       return;
     }
     setRunning(false);
@@ -352,6 +377,12 @@ export default function AssistantScreen() {
       return;
     }
     if (turn.status === 'cancelled') setNotice('This turn was cancelled. Nothing was saved.');
+    if (turn.status === 'failed') {
+      setFailure({
+        code: turn.error?.code ?? 'ASSISTANT_TIMEOUT',
+        message: turn.error?.message ?? 'The assistant took too long. Nothing was saved. Use Invoices to continue.',
+      });
+    }
   };
 
   const cancel = () => {

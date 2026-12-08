@@ -28,5 +28,5 @@ export const assistantTurns = sqliteTable('assistant_turns', {
   foreignKey({
     columns: [table.organisationId, table.conversationId],
     foreignColumns: [conversations.organisationId, conversations.id],
-  }),
+  }).onDelete('cascade'),
 ]);

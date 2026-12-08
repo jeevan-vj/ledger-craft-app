@@ -784,6 +784,28 @@ describe('assistant chat', () => {
     expect(await screen.findByText('No outstanding invoices.')).toBeTruthy();
   });
 
+  it('shows a failed turn and stops polling', async () => {
+    const turnId = '77777777-7777-4777-8777-777777777777';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await writeAssistantTurnId('user-1', '11111111-1111-4111-8111-111111111111', turnId);
+    jest.mocked(getAssistantTurn).mockResolvedValue({
+      id: turnId,
+      conversationId,
+      status: 'failed',
+      parts: [],
+      error: { code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' },
+    });
+    const screen = renderScreen();
+    expect(await screen.findByText('The assistant took too long. Nothing was saved. Use Invoices to continue.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(jest.mocked(getAssistantTurn)).toHaveBeenCalledTimes(1);
+  });
+
   it('asks the server to cancel the running turn', async () => {
     const turnId = '66666666-6666-4666-8666-666666666666';
     jest.mocked(askAssistant).mockImplementation(async (_body, signal, _key, onEvent) => {

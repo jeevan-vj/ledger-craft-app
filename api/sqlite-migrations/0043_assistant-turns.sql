@@ -15,7 +15,7 @@ CREATE TABLE `assistant_turns` (
 	`finished_at` integer,
 	FOREIGN KEY (`organisation_id`) REFERENCES `organisations`(`id`) ON UPDATE no action ON DELETE no action,
 	FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action,
-	FOREIGN KEY (`organisation_id`, `conversation_id`) REFERENCES `conversations`(`organisation_id`, `id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`organisation_id`, `conversation_id`) REFERENCES `conversations`(`organisation_id`, `id`) ON UPDATE no action ON DELETE cascade,
 	CONSTRAINT "assistant_turns_status_check" CHECK(status IN ('queued', 'running', 'completed', 'failed', 'cancelled'))
 );
 --> statement-breakpoint

@@ -846,6 +846,30 @@ describe('Assistant page', () => {
     expect(await screen.findByText('No outstanding invoices.')).toBeInTheDocument();
   });
 
+  it('stops polling when a recovered turn has failed', async () => {
+    const turnId = '77777777-7777-4777-8777-777777777777';
+    localStorage.setItem(assistantTurnKey('user-1', 'org-1'), turnId);
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes(`/api/ai/assistant/turns/${turnId}`)) {
+        return json({
+          id: turnId,
+          conversationId: CONVO,
+          status: 'failed',
+          parts: [],
+          error: { code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' },
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The assistant took too long. Nothing was saved. Use Invoices to continue.');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const reads = fetchMock.mock.calls.filter((call) => String(call[0]).includes(`/api/ai/assistant/turns/${turnId}`));
+    expect(reads).toHaveLength(1);
+  });
+
   it('asks the server to cancel the running turn', async () => {
     const turnId = '66666666-6666-4666-8666-666666666666';
     const encoder = new TextEncoder();

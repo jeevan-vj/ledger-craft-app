@@ -9,6 +9,7 @@ import { conversationMessages, conversations } from '../../db/schema/conversatio
 import { decimal } from '../invoices/money';
 import { insertConversation, insertMessage } from '../conversations/conversations.repository';
 import { proposalSignatureMatches, signProposal } from './assistant.proposal';
+import { assistantTurnStaleAfterMs } from './assistant.config';
 
 export type AssistantOutcome = 'reply' | 'proposal' | 'refused' | 'limit' | 'timeout' | 'invalid_output' | 'saved' | 'incomplete';
 
@@ -314,6 +315,47 @@ function turnStatusOf(row: {
   };
 }
 
+const STALE_TURN_MESSAGE = 'The assistant took too long. Nothing was saved. Use Invoices to continue.';
+
+async function presentAssistantTurn(tx: Database, row: {
+  id: string;
+  organisationId: string;
+  userId: string;
+  conversationId: string;
+  requestId: string;
+  status: string;
+  partsJson: string;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: Date;
+}, now: Date): Promise<AssistantTurnStatus> {
+  const stale = (row.status === 'running' || row.status === 'queued')
+    && now.getTime() - row.createdAt.getTime() > assistantTurnStaleAfterMs();
+  if (!stale) return turnStatusOf(row);
+  await finishAssistantTurn(tx, row.organisationId, row.userId, row.id, {
+    status: 'failed',
+    errorCode: 'ASSISTANT_TIMEOUT',
+    errorMessage: STALE_TURN_MESSAGE,
+  });
+  await tx.update(assistantEvents).set({ outcome: 'timeout' }).where(and(
+    eq(assistantEvents.organisationId, row.organisationId),
+    eq(assistantEvents.requestId, row.requestId),
+    eq(assistantEvents.action, 'turn'),
+    eq(assistantEvents.outcome, 'reply'),
+  ));
+  const [fresh] = await tx.select().from(assistantTurns).where(and(
+    eq(assistantTurns.id, row.id),
+    eq(assistantTurns.organisationId, row.organisationId),
+    eq(assistantTurns.userId, row.userId),
+  ));
+  return fresh ? turnStatusOf(fresh) : turnStatusOf({
+    ...row,
+    status: 'failed',
+    errorCode: 'ASSISTANT_TIMEOUT',
+    errorMessage: STALE_TURN_MESSAGE,
+  });
+}
+
 export async function insertAssistantTurn(tx: Database, input: {
   organisationId: string;
   userId: string;
@@ -341,7 +383,7 @@ export async function findAssistantTurnByIdempotency(tx: Database, organisationI
     eq(assistantTurns.userId, userId),
     eq(assistantTurns.idempotencyKey, key),
   ));
-  return row ? turnStatusOf(row) : undefined;
+  return row ? presentAssistantTurn(tx, row, new Date()) : undefined;
 }
 
 export async function getAssistantTurnForActor(tx: Database, organisationId: string, userId: string, turnId: string): Promise<AssistantTurnStatus | undefined> {
@@ -350,7 +392,7 @@ export async function getAssistantTurnForActor(tx: Database, organisationId: str
     eq(assistantTurns.organisationId, organisationId),
     eq(assistantTurns.userId, userId),
   ));
-  return row ? turnStatusOf(row) : undefined;
+  return row ? presentAssistantTurn(tx, row, new Date()) : undefined;
 }
 
 export async function saveAssistantTurnProgress(tx: Database, organisationId: string, userId: string, turnId: string, parts: AssistantPart[]): Promise<void> {

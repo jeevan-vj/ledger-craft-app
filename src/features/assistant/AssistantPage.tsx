@@ -230,26 +230,41 @@ export function AssistantPage() {
     if (!recoverId) return;
     let stopped = false;
     let timer = 0;
+    let attempt = 0;
+    const startedAt = Date.now();
     const marker = `recover-${recoverId}`;
+    const delays = [400, 800, 1_600, 3_200];
+    const stop = (message?: string) => {
+      window.clearTimeout(timer);
+      forgetTurn();
+      setPending(false);
+      setRecoverId(null);
+      if (message) setError(message);
+    };
     const poll = async () => {
       const turn = await getAssistantTurn(recoverId).catch(() => null);
       if (stopped) return;
       if (!turn) {
-        forgetTurn();
-        setPending(false);
-        setRecoverId(null);
+        stop();
         return;
       }
       if (turn.status === 'running' || turn.status === 'queued') {
+        if (Date.now() - startedAt >= 40_000 || attempt >= 12) {
+          stop('The assistant took too long. Nothing was saved. Use Invoices to continue.');
+          return;
+        }
         setPending(true);
         setConversationId(turn.conversationId);
         setItems((current) => {
           const live = { id: marker, role: 'assistant' as const, parts: turn.parts, preview: '', status: 'Recovering this turn' };
           return current.some((item) => item.id === marker) ? current.map((item) => item.id === marker ? live : item) : [...current, live];
         });
-        timer = window.setTimeout(() => { void poll(); }, 200);
+        const delay = delays[Math.min(attempt, delays.length - 1)] ?? 3_200;
+        attempt += 1;
+        timer = window.setTimeout(() => { void poll(); }, delay);
         return;
       }
+      window.clearTimeout(timer);
       setPending(false);
       forgetTurn();
       setRecoverId(null);
@@ -262,7 +277,7 @@ export function AssistantPage() {
         return;
       }
       if (turn.status === 'cancelled') setCancelledNote('This turn was cancelled. Nothing was saved.');
-      if (turn.status === 'failed' && turn.error) setError(turn.error.message);
+      if (turn.status === 'failed') setError(turn.error?.message ?? 'The assistant took too long. Nothing was saved. Use Invoices to continue.');
     };
     void poll();
     return () => {

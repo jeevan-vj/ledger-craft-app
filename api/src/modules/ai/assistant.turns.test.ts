@@ -6,7 +6,10 @@ import { conversationMessages } from '../../db/schema/conversations';
 import { apiError } from '../../http-error';
 import { assertLocalDatabaseReachable } from '../../test/harness';
 import type { AssistantModel } from './assistant.config';
+import { withOrganisationTx } from '../auth/bind-organisation';
 import { assistantRows, cookieOf, withAssistantClient } from './assistant.turn.fixture';
+import { insertAssistantTurn } from './assistant.store';
+import { isAssistantTurnIdempotencyConflict } from './assistant.turns';
 
 const headers = { Origin: 'http://localhost:8080', 'Content-Type': 'application/json' };
 
@@ -215,8 +218,143 @@ describe('assistant turn status', () => {
       });
       expect(read.status).toBe(404);
       expect(cancel.status).toBe(404);
+      expect((await read.json() as { error: { message: string } }).error.message).toBe('Turn not found');
+      expect((await cancel.json() as { error: { message: string } }).error.message).toBe('Turn not found');
       const own = await app.request(`/api/ai/assistant/turns/${body.turnId}`, { headers: { Cookie: cookie } });
       expect(assistantTurnStatusSchema.parse(await own.json()).status).toBe('completed');
+    });
+  });
+
+  it('finishes a disconnected stream because the turn promise is registered with waitUntil', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const model: AssistantModel = {
+      async complete() {
+        await hold;
+        return { text: 'Noted.', toolCalls: [], inputTokens: 1, outputTokens: 1 };
+      },
+    };
+    await withAssistantClient({ model, timeoutMs: 5_000 }, async ({ app, db, cookie }) => {
+      const waited: Promise<unknown>[] = [];
+      const execution = {
+        waitUntil(promise: Promise<unknown>) { waited.push(promise); },
+        passThroughOnException() { /* Records the Durable Object waitUntil hook. */ },
+        props: {},
+      };
+      const controller = new AbortController();
+      const pending = Promise.resolve(app.fetch(new Request('http://localhost:8080/api/ai/assistant', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { ...headers, Cookie: cookie, Accept: 'text/event-stream' },
+        body: JSON.stringify({ message: 'Who is owed money?' }),
+      }), {}, execution));
+      let turnId = '';
+      for (let attempt = 0; attempt < 40 && !turnId; attempt += 1) {
+        const rows = await db.select().from(assistantTurns);
+        if (rows[0]) turnId = rows[0].id;
+        else await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(waited.length).toBeGreaterThan(0);
+      controller.abort();
+      release();
+      await waited[0];
+      await Promise.race([
+        pending.catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 1_000)),
+      ]);
+      const status = assistantTurnStatusSchema.parse(await (await app.request(`/api/ai/assistant/turns/${turnId}`, { headers: { Cookie: cookie } })).json());
+      expect(status.status).toBe('completed');
+      expect(status.parts.some((part) => part.type === 'text')).toBe(true);
+    });
+  });
+
+  it('fails a running turn that is older than the budget and lets the same idempotency key terminate', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let started: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    let calls = 0;
+    const model: AssistantModel = {
+      async complete() {
+        calls += 1;
+        started();
+        await hold;
+        return { text: 'Noted.', toolCalls: [], inputTokens: 1, outputTokens: 1 };
+      },
+    };
+    await withAssistantClient({ model, timeoutMs: 5_000 }, async ({ app, db, cookie }) => {
+      const pending = app.request('/api/ai/assistant', {
+        method: 'POST',
+        headers: { ...headers, Cookie: cookie, 'Idempotency-Key': 'stale-turn' },
+        body: JSON.stringify({ message: 'Who is owed money?' }),
+      });
+      await ready;
+      await db.update(assistantTurns).set({ createdAt: new Date(Date.now() - 40_000) });
+      const [row] = await db.select().from(assistantTurns);
+      const read = assistantTurnStatusSchema.parse(await (await app.request(`/api/ai/assistant/turns/${row?.id}`, { headers: { Cookie: cookie } })).json());
+      expect(read.status).toBe('failed');
+      expect(read.error?.code).toBe('ASSISTANT_TIMEOUT');
+      const replay = assistantTurnStatusSchema.parse(await (await app.request('/api/ai/assistant', {
+        method: 'POST',
+        headers: { ...headers, Cookie: cookie, 'Idempotency-Key': 'stale-turn' },
+        body: JSON.stringify({ message: 'Who is owed money?' }),
+      })).json());
+      expect(replay.status).toBe('failed');
+      expect(calls).toBe(1);
+      release();
+      await pending;
+    });
+  });
+
+  it('deletes a conversation that already has a turn', async () => {
+    await withAssistantClient({ model: notedModel() }, async ({ app, db, cookie, post }) => {
+      const sent = await post({ message: 'Who is owed money?' });
+      const body = assistantTurnResponseSchema.parse(sent.json);
+      const removed = await app.request(`/api/conversations/${body.conversationId}`, {
+        method: 'DELETE',
+        headers: { Cookie: cookie },
+      });
+      expect(removed.status).toBe(204);
+      expect(await db.select().from(assistantTurns)).toHaveLength(0);
+    });
+  });
+
+  it('treats a duplicate idempotency insert as the existing turn', async () => {
+    await withAssistantClient({ model: notedModel() }, async ({ app, db, cookie, post }) => {
+      const sent = await post({ message: 'Who is owed money?' });
+      const body = assistantTurnResponseSchema.parse(sent.json);
+      const me = await app.request('/api/me', { headers: { Cookie: cookie } });
+      const userId = (await me.json() as { user: { id: string } }).user.id;
+      let conflict: unknown;
+      await withOrganisationTx(db, userId, async (tx, ctx) => {
+        await insertAssistantTurn(tx, {
+          organisationId: ctx.organisationId,
+          userId,
+          conversationId: body.conversationId,
+          requestId: 'req-dup',
+          idempotencyKey: 'dup-key',
+        });
+        try {
+          await insertAssistantTurn(tx, {
+            organisationId: ctx.organisationId,
+            userId,
+            conversationId: body.conversationId,
+            requestId: 'req-dup-2',
+            idempotencyKey: 'dup-key',
+          });
+        } catch (error) {
+          conflict = error;
+        }
+      });
+      expect(isAssistantTurnIdempotencyConflict(conflict)).toBe(true);
+      const replay = await app.request('/api/ai/assistant', {
+        method: 'POST',
+        headers: { ...headers, Cookie: cookie, 'Idempotency-Key': 'dup-key' },
+        body: JSON.stringify({ message: 'Who is owed money?' }),
+      });
+      const status = assistantTurnStatusSchema.parse(await replay.json());
+      expect(status.status).toBe('running');
+      expect(replay.status).toBe(200);
     });
   });
 });

@@ -51,7 +51,7 @@ import {
   usageSince,
   type AssistantOutcome,
 } from './assistant.store';
-import { abortAssistantTurn, stopTrackingAssistantTurn, trackAssistantTurn } from './assistant.turns';
+import { abortAssistantTurn, isAssistantTurnIdempotencyConflict, stopTrackingAssistantTurn, trackAssistantTurn } from './assistant.turns';
 import type { AssistantProposal } from '@ledgercraft/contracts';
 
 const DISABLED = 'The assistant is turned off. Use Invoices to continue.';
@@ -246,7 +246,7 @@ export async function completeAssistantForUser(
   const limits = resolveLimits(runtime);
   const now = runtime.now ?? new Date();
   const retentionDays = runtime.retentionDays ?? ASSISTANT_DEFAULTS.retentionDays;
-  const gate = await withOrganisationTx(db, userId, async (tx, ctx) => {
+  const openGate = () => withOrganisationTx(db, userId, async (tx, ctx) => {
     if (idempotency) {
       const existing = await getIdempotencyRecord(tx, ctx, idempotency);
       if (existing) {
@@ -287,6 +287,17 @@ export async function completeAssistantForUser(
     });
     return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn, turnId };
   });
+  let gate: Awaited<ReturnType<typeof openGate>>;
+  try {
+    gate = await openGate();
+  } catch (error) {
+    if (!idempotency || !isAssistantTurnIdempotencyConflict(error)) throw error;
+    const existing = await withOrganisationTx(db, userId, (tx, ctx) => findAssistantTurnByIdempotency(tx, ctx.organisationId, userId, idempotency.key));
+    if (!existing) throw error;
+    gate = existing.status === 'completed' && existing.parts.length > 0
+      ? { kind: 'replay' as const, response: { conversationId: existing.conversationId, parts: existing.parts, turnId: existing.id } }
+      : { kind: 'inflight' as const, status: existing };
+  }
   let sequence = 0;
   let clientGone = false;
   const cancelController = new AbortController();
