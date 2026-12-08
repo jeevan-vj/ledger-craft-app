@@ -208,6 +208,10 @@ export type AssistantEventSink = (event: AssistantStreamEvent) => Promise<void> 
 type WithoutSequence<T> = T extends unknown ? Omit<T, 'sequence'> : never;
 type AssistantStreamDraft = WithoutSequence<AssistantStreamEvent>;
 
+function cancelledTurn(): Error {
+  return Object.assign(new Error('The assistant turn was cancelled.'), { name: 'AssistantCancelled' });
+}
+
 export async function completeAssistantForUser(
   db: Database,
   userId: string,
@@ -250,9 +254,15 @@ export async function completeAssistantForUser(
   });
   let sequence = 0;
   const emit = async (draft: AssistantStreamDraft) => {
+    if (signal?.aborted) throw cancelledTurn();
     if (!events) return;
     sequence += 1;
-    await events(assistantStreamEventSchema.parse({ ...draft, sequence }));
+    try {
+      await events(assistantStreamEventSchema.parse({ ...draft, sequence }));
+    } catch (error) {
+      if (signal?.aborted) throw cancelledTurn();
+      throw error;
+    }
   };
   const text = createTextCoalescer(async (chunk) => {
     const delta = chunk.slice(0, 4_000);
@@ -310,9 +320,9 @@ export async function completeAssistantForUser(
         if (ASSISTANT_TOOL_EVENT_NAME.test(name)) await emit({ type: 'tool.started', name });
       },
       onToolResult: async (parts) => {
-        await emit({ type: 'tool.result', parts });
+        const visible = parts.filter((part) => part.type !== 'proposal');
+        if (visible.length) await emit({ type: 'tool.result', parts: visible });
       },
-      onModelText: (value) => { text.push(value); },
     });
     await text.flush();
     const costUsd = tokenCostUsd(loop.inputTokens, loop.outputTokens, limits);
@@ -333,13 +343,20 @@ export async function completeAssistantForUser(
       if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 200, body: response });
     });
     scheduleTitle();
+    const storedProposals = response.parts.filter((part) => part.type === 'proposal');
+    if (storedProposals.length) await emit({ type: 'tool.result', parts: storedProposals });
     await emit({ type: 'turn.completed', conversationId: response.conversationId, parts: response.parts });
     return response;
   } catch (error) {
-    await text.flush().catch(() => undefined);
-    if (error instanceof Error && error.name === 'AssistantCancelled') {
+    const cancelled = signal?.aborted || (error instanceof Error && error.name === 'AssistantCancelled');
+    if (cancelled) {
       scheduleTitle();
       return undefined;
+    }
+    try {
+      await text.flush();
+    } catch (flushError) {
+      if (!failureOutcome(error)) throw flushError;
     }
     const outcome = failureOutcome(error);
     if (outcome) {

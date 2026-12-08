@@ -133,22 +133,25 @@ describe('assistant contracts', () => {
       type: 'turn.started',
       conversationId,
     })).toMatchObject({ sequence: 1, type: 'turn.started' });
-    expect(assistantStreamEventSchema.parse({
+    const started = assistantStreamEventSchema.parse({
       sequence: 2,
       type: 'tool.started',
       name: 'list_outstanding',
-    }).name).toBe('list_outstanding');
-    expect(assistantStreamEventSchema.parse({
+    });
+    expect(started.type === 'tool.started' ? started.name : '').toBe('list_outstanding');
+    const delta = assistantStreamEventSchema.parse({
       sequence: 3,
       type: 'text.delta',
       text: 'Checking the books',
-    }).text).toBe('Checking the books');
-    expect(assistantStreamEventSchema.parse({
+    });
+    expect(delta.type === 'text.delta' ? delta.text : '').toBe('Checking the books');
+    const completed = assistantStreamEventSchema.parse({
       sequence: 4,
       type: 'turn.completed',
       conversationId,
       parts: [{ type: 'text', text: 'No outstanding invoices.' }],
-    }).parts).toHaveLength(1);
+    });
+    expect(completed.type === 'turn.completed' ? completed.parts : []).toHaveLength(1);
     expect(assistantStreamEventSchema.safeParse({
       sequence: 2,
       type: 'tool.started',

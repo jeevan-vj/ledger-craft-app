@@ -22,6 +22,19 @@ describe('assistant text coalescing', () => {
     expect(chunks).toEqual(['Hello', ' there']);
   });
 
+  it('stops after an emit fails and reports that error', async () => {
+    let calls = 0;
+    const coalescer = createTextCoalescer(async () => {
+      calls += 1;
+      throw new Error('client gone');
+    });
+    coalescer.push('Hello');
+    await expect(coalescer.flush()).rejects.toThrow('client gone');
+    coalescer.push('more');
+    await expect(coalescer.flush()).rejects.toThrow('client gone');
+    expect(calls).toBe(1);
+  });
+
   it('flushes a pending window immediately when the turn ends', async () => {
     vi.useFakeTimers();
     const chunks: string[] = [];
