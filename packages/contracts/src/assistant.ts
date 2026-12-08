@@ -94,6 +94,18 @@ export const assistantTurnRequestSchema = z.object({
 export const assistantTurnResponseSchema = z.object({
   conversationId: z.string().uuid(),
   parts: z.array(assistantPartSchema).min(1).max(30),
+  turnId: z.string().uuid().optional(),
+}).strict();
+
+export const assistantTurnStatusSchema = z.object({
+  id: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  status: z.enum(['queued', 'running', 'completed', 'failed', 'cancelled']),
+  parts: z.array(assistantPartSchema).max(30),
+  error: z.object({
+    code: z.string().min(1).max(80),
+    message: z.string().min(1).max(500),
+  }).strict().nullable(),
 }).strict();
 
 const assistantStreamSequence = z.number().int().positive().max(10_000);
@@ -104,6 +116,7 @@ export const assistantStreamEventSchema = z.discriminatedUnion('type', [
     sequence: assistantStreamSequence,
     type: z.literal('turn.started'),
     conversationId: z.string().uuid(),
+    turnId: z.string().uuid().optional(),
   }).strict(),
   z.object({
     sequence: assistantStreamSequence,
@@ -125,6 +138,7 @@ export const assistantStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('turn.completed'),
     conversationId: z.string().uuid(),
     parts: z.array(assistantPartSchema).min(1).max(30),
+    turnId: z.string().uuid().optional(),
   }).strict(),
   z.object({
     sequence: assistantStreamSequence,
@@ -199,6 +213,7 @@ export type AssistantPart = z.infer<typeof assistantPartSchema>;
 export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
 export type AssistantTurnRequest = z.infer<typeof assistantTurnRequestSchema>;
 export type AssistantTurnResponse = z.infer<typeof assistantTurnResponseSchema>;
+export type AssistantTurnStatus = z.infer<typeof assistantTurnStatusSchema>;
 export type AssistantStreamEvent = z.infer<typeof assistantStreamEventSchema>;
 export type SaveAssistantDraftRequest = z.infer<typeof saveAssistantDraftRequestSchema>;
 export type PreviewAssistantProposalRequest = z.infer<typeof previewAssistantProposalRequestSchema>;

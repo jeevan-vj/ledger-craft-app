@@ -5,12 +5,12 @@ import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/StableAuthContext';
 import { conversationsApi } from '@/features/conversations/api/conversationsApi';
-import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
+import { AssistantApiError, AssistantTurnPending, askAssistant, cancelAssistantTurn, getAssistantTurn, listAssistantConversations, saveAssistantDraft } from './assistantApi';
 import { applyAssistantStreamEvent } from './assistantStream';
 import { readAssistantFailure } from './assistantFailure';
 import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type ProposalDraft } from './assistantDraft';
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
-import { assistantConversationKey, assistantSessionLabel } from './assistantSession';
+import { assistantConversationKey, assistantSessionLabel, assistantTurnKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { useAssistantCapability } from './useAssistantCapability';
@@ -124,6 +124,9 @@ export function AssistantPage() {
   const askAttempt = useRef<{ message: string; body: AssistantTurnRequest; key: string } | null>(null);
   const sentPrompts = useRef<string[]>([]);
   const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
+  const [cancelledNote, setCancelledNote] = useState<string | null>(null);
+  const [recoverId, setRecoverId] = useState<string | null>(null);
+  const turnIdRef = useRef<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const replyRef = useRef<HTMLDivElement>(null);
   const replyCount = items.filter((item) => item.role === 'assistant').length;
@@ -131,6 +134,16 @@ export function AssistantPage() {
   const remember = (id: string) => {
     if (!userId || !organisationId) return;
     localStorage.setItem(assistantConversationKey(userId, organisationId), id);
+  };
+
+  const rememberTurn = (id: string) => {
+    turnIdRef.current = id;
+    if (userId && organisationId) localStorage.setItem(assistantTurnKey(userId, organisationId), id);
+  };
+
+  const forgetTurn = () => {
+    turnIdRef.current = null;
+    if (userId && organisationId) localStorage.removeItem(assistantTurnKey(userId, organisationId));
   };
 
   const writeSnapshot = (snapshot: Record<string, ProposalDraft>) => {
@@ -208,6 +221,59 @@ export function AssistantPage() {
   };
 
   useEffect(() => {
+    if (!userId || !organisationId || capability.data?.assistant !== 'available') return;
+    const stored = localStorage.getItem(assistantTurnKey(userId, organisationId));
+    if (stored) setRecoverId(stored);
+  }, [capability.data?.assistant, organisationId, userId]);
+
+  useEffect(() => {
+    if (!recoverId) return;
+    let stopped = false;
+    let timer = 0;
+    const marker = `recover-${recoverId}`;
+    const poll = async () => {
+      const turn = await getAssistantTurn(recoverId).catch(() => null);
+      if (stopped) return;
+      if (!turn) {
+        forgetTurn();
+        setPending(false);
+        setRecoverId(null);
+        return;
+      }
+      if (turn.status === 'running' || turn.status === 'queued') {
+        setPending(true);
+        setConversationId(turn.conversationId);
+        setItems((current) => {
+          const live = { id: marker, role: 'assistant' as const, parts: turn.parts, preview: '', status: 'Recovering this turn' };
+          return current.some((item) => item.id === marker) ? current.map((item) => item.id === marker ? live : item) : [...current, live];
+        });
+        timer = window.setTimeout(() => { void poll(); }, 200);
+        return;
+      }
+      setPending(false);
+      forgetTurn();
+      setRecoverId(null);
+      if (turn.status === 'completed' && turn.parts.length > 0) {
+        setConversationId(turn.conversationId);
+        setItems((current) => {
+          const live = { id: marker, role: 'assistant' as const, parts: turn.parts, preview: '' };
+          return current.some((item) => item.id === marker) ? current.map((item) => item.id === marker ? live : item) : [...current, live];
+        });
+        return;
+      }
+      if (turn.status === 'cancelled') setCancelledNote('This turn was cancelled. Nothing was saved.');
+      if (turn.status === 'failed' && turn.error) setError(turn.error.message);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+    // forgetTurn reads the latest signed-in business.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recoverId]);
+
+  useEffect(() => {
     if (!userId || !organisationId) return;
     const stored = localStorage.getItem(assistantConversationKey(userId, organisationId));
     if (!stored) return;
@@ -245,6 +311,7 @@ export function AssistantPage() {
       sentPrompts.current.push(text);
     }
     setFailedPrompt(null);
+    setCancelledNote(null);
     setPending(true);
     setError(null);
     setMessage('');
@@ -262,11 +329,13 @@ export function AssistantPage() {
         return next;
       });
     };
+    let keepPending = false;
     try {
       const response = await askAssistant(body, controller.signal, idempotencyKey, (event) => {
         if (event.type === 'turn.started') {
           remember(event.conversationId);
           setConversationId(event.conversationId);
+          if (event.turnId) rememberTurn(event.turnId);
         }
         if (event.type === 'tool.result' || event.type === 'turn.completed') rememberParts(event.parts);
         setItems((current) => current.map((item) => (
@@ -276,6 +345,7 @@ export function AssistantPage() {
         )));
       });
       askAttempt.current = null;
+      forgetTurn();
       remember(response.conversationId);
       setConversationId(response.conversationId);
       rememberParts(response.parts);
@@ -285,6 +355,13 @@ export function AssistantPage() {
           : item
       )));
     } catch (caught) {
+      if (caught instanceof AssistantTurnPending) {
+        keepPending = true;
+        rememberTurn(caught.turnId);
+        setConversationId(caught.conversationId);
+        setRecoverId(caught.turnId);
+        return;
+      }
       setItems((current) => current.filter((item) => item.id !== userLineId && item.id !== liveId));
       setMessage(text);
       const failure = readAssistantFailure(caught);
@@ -297,7 +374,7 @@ export function AssistantPage() {
       setError(failure.message);
     } finally {
       askInFlight.current = false;
-      setPending(false);
+      if (!keepPending) setPending(false);
       abortRef.current = null;
     }
   };
@@ -468,6 +545,7 @@ export function AssistantPage() {
           {[...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request'}
         </p>
       )}
+      {cancelledNote ? <p>{cancelledNote}</p> : null}
       {error && (
         <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface focus:outline-none focus:ring-2 focus:ring-ring">
           <p>{error}</p>
@@ -496,7 +574,14 @@ export function AssistantPage() {
         </div>
         <div className="flex gap-2">
           {pending ? (
-            <Button type="button" variant="outline" onClick={() => abortRef.current?.abort()}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => {
+              const id = turnIdRef.current;
+              if (id) {
+                void cancelAssistantTurn(id).catch(() => undefined);
+                setCancelledNote('This turn was cancelled. Nothing was saved.');
+              }
+              abortRef.current?.abort();
+            }}>Cancel</Button>
           ) : (
             <Button type="submit">Ask</Button>
           )}

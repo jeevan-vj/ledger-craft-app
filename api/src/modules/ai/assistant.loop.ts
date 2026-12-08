@@ -160,6 +160,7 @@ export async function runAssistantLoop(input: {
   maxSteps: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  isCancelled?: () => Promise<boolean>;
   onToolStart?: (name: string) => Promise<void> | void;
   onToolResult?: (parts: AssistantPart[]) => Promise<void> | void;
 }): Promise<LoopResult> {
@@ -195,7 +196,7 @@ export async function runAssistantLoop(input: {
   const started = Date.now();
 
   for (let step = 0; step < input.maxSteps; step += 1) {
-    if (input.signal?.aborted) throw cancelledTurn();
+    if (input.signal?.aborted || await input.isCancelled?.()) throw cancelledTurn();
     const remaining = input.timeoutMs - (Date.now() - started);
     if (remaining <= 0) throw apiError(504, 'ASSISTANT_TIMEOUT', TIMEOUT);
     const turn = await oneTurn(input.model, messages, remaining, untrustedParts.join('\n'), input.signal);

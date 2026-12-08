@@ -37,6 +37,7 @@ import { receipts } from './schema/receipts';
 import { conversationMessages, conversations } from './schema/conversations';
 import { assistantEvents } from './schema/assistant-events';
 import { assistantProposals } from './schema/assistant-proposals';
+import { assistantTurns } from './schema/assistant-turns';
 import { taxConfigurations, taxReturns, taxAdjustments, gstReturnAuditEvents, salesTaxReclassifications, customsGstEntries, gstPeriodCorrections, gstCorrectionEvents } from './schema/tax';
 import { idempotencyKeys } from './schema/idempotency';
 import { rlsProbe } from './schema/probe';
@@ -93,6 +94,7 @@ export const schema = {
   conversationMessages,
   assistantEvents,
   assistantProposals,
+  assistantTurns,
   bankAccounts,
   bankMatchingRules,
   bankReconciliationActions,

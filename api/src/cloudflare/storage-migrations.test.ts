@@ -21,6 +21,9 @@ describe('Durable Object migration SQL', () => {
    }
    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
    expect(db.prepare('PRAGMA foreign_key_list(accounting_period_events)').all()).toHaveLength(1);
+   expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'assistant_turns'").all()).toHaveLength(1);
+   db.exec('DROP TABLE assistant_turns');
+   expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'assistant_turns'").all()).toEqual([]);
   } finally {db.close();}
  });
 });

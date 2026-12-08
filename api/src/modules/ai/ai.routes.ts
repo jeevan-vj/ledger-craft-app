@@ -1,14 +1,15 @@
-import { assistantTurnRequestSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema } from '@ledgercraft/contracts';
+import { assistantTurnRequestSchema, assistantTurnStatusSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema } from '@ledgercraft/contracts';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
+import { apiError } from '../../http-error';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
 import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempotency';
 import { resolveLimits } from './assistant.config';
 import { createWorkersAiAssistantModel } from './assistant.workers';
 import * as assistantService from './assistant.service';
-import { AssistantTurnFailure } from './assistant.service';
+import { AssistantTurnFailure, AssistantTurnInFlight } from './assistant.service';
 import * as chatService from './chat';
 import * as aiService from './scanner';
 import * as conversationService from '../conversations/conversations.service';
@@ -67,7 +68,6 @@ export function aiRoutes() {
             async (event) => {
               await stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(event) });
             },
-            c.req.raw.signal,
           );
         });
       }
@@ -75,6 +75,7 @@ export function aiRoutes() {
         const response = await assistantService.completeAssistantForUser(
           db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule,
         );
+        if (response instanceof AssistantTurnInFlight) return c.json(assistantTurnStatusSchema.parse(response.status));
         if (!response) throw new Error('The assistant returned an unusable response. Nothing was saved.');
         return c.json(response);
       } catch (error) {
@@ -88,6 +89,22 @@ export function aiRoutes() {
           },
         }, error.status);
       }
+    });
+
+    routes.get(`${prefix}/ai/assistant/turns/:id`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const turnId = z.string().uuid().parse(c.req.param('id'));
+      const turn = await assistantService.readAssistantTurnForUser(db, user.id, turnId);
+      if (!turn) throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+      return c.json(turn);
+    });
+
+    routes.post(`${prefix}/ai/assistant/turns/:id/cancel`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const turnId = z.string().uuid().parse(c.req.param('id'));
+      const turn = await assistantService.cancelAssistantTurnForUser(db, user.id, turnId);
+      if (!turn) throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+      return c.json(turn);
     });
 
     routes.get(`${prefix}/ai/assistant/conversations`, async (c) => {

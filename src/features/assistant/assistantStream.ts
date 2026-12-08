@@ -25,21 +25,25 @@ export function takeAssistantSseEvents(
   buffer: string,
   onEvent: (event: AssistantStreamEvent) => void,
   ended: boolean,
-): { rest: string; response?: AssistantTurnResponse; failure?: AssistantStreamFailure } {
+): { rest: string; response?: AssistantTurnResponse; failure?: AssistantStreamFailure; started?: { turnId: string; conversationId: string } } {
   const pieces = buffer.split(/\r?\n\r?\n/);
   const rest = ended ? '' : (pieces.pop() ?? '');
   const blocks = ended ? pieces.filter((piece) => piece.trim().length > 0) : pieces;
   let response: AssistantTurnResponse | undefined;
   let failure: AssistantStreamFailure | undefined;
+  let started: { turnId: string; conversationId: string } | undefined;
   for (const block of blocks) {
     const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
     if (!data) continue;
     const event = assistantStreamEventSchema.parse(JSON.parse(data) as unknown);
     onEvent(event);
-    if (event.type === 'turn.completed') response = { conversationId: event.conversationId, parts: event.parts };
+    if (event.type === 'turn.started' && event.turnId) started = { turnId: event.turnId, conversationId: event.conversationId };
+    if (event.type === 'turn.completed') {
+      response = { conversationId: event.conversationId, parts: event.parts, ...(event.turnId ? { turnId: event.turnId } : {}) };
+    }
     if (event.type === 'turn.failed') {
       failure = { code: event.code, message: event.message, conversationId: event.conversationId };
     }
   }
-  return { rest, response, failure };
+  return { rest, response, failure, started };
 }
