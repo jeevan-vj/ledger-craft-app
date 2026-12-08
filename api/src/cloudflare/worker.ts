@@ -259,7 +259,11 @@ class LedgerBase extends DurableObject<Env> {
         stripeGateway: stripe?.gateway,
         stripeConfig: stripe?.config,
       });
-      return app.fetch(request);
+      return app.fetch(request, this.env, {
+        waitUntil: (promise) => { this.ctx.waitUntil(promise); },
+        passThroughOnException() { /* Durable Object fetches do not use this hook. */ },
+        props: {},
+      });
     } catch (error) {
       return reportFailure(error, report);
     }

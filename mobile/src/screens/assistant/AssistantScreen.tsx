@@ -27,7 +27,7 @@ import {
   partsFromMetadata,
   saveAssistantDraft,
 } from '@/features/assistant/api/assistantApi';
-import { clearAssistantConversationId, readAssistantConversationId, writeAssistantConversationId } from '@/features/assistant/model/assistantSession';
+import { assistantSessionLabel, clearAssistantConversationId, readAssistantConversationId, writeAssistantConversationId } from '@/features/assistant/model/assistantSession';
 import { assistantScreenLink } from '@/features/assistant/model/assistantLinks';
 import { readAssistantFailure, type AssistantFailure } from '@/features/assistant/model/assistantFailure';
 import {
@@ -391,7 +391,7 @@ export default function AssistantScreen() {
           <View accessibilityLabel="Assistant chats">
             {sessions.length === 0 ? <Text style={theme.type.body}>No saved chats yet.</Text> : sessions.map((session) => (
               <AppPressable key={session.id} accessibilityRole="button" onPress={() => chooseSession(session.id)}>
-                <Text style={theme.type.body}>{session.snippet || session.title || 'Assistant'}</Text>
+                <Text style={theme.type.body}>{assistantSessionLabel(session)}</Text>
               </AppPressable>
             ))}
           </View>

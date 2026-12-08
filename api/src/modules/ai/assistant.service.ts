@@ -25,7 +25,10 @@ import { resolveDocumentCurrency } from '../currency/currency.service';
 import { ASSISTANT_DEFAULTS, assistantEnabled, resolveAssistantTurnBudget, resolveLimits, tokenCostUsd, type AssistantRuntime } from './assistant.config';
 import { runAssistantLoop } from './assistant.loop';
 import { consumeAssistantPreview } from './assistant.preview-limit';
+import { nameInitialAssistantConversation } from './assistant.title';
+import type { WorkersAiBinding } from './workers-ai';
 import {
+  claimInitialAssistantTitle,
   ensureAssistantConversation,
   findProposal,
   insertAssistantEvent,
@@ -203,6 +206,8 @@ export async function completeAssistantForUser(
   capabilities: AppCapabilities | undefined,
   requestId: string,
   idempotency?: IdempotencyScope,
+  workersAi?: WorkersAiBinding,
+  schedule?: (work: Promise<void>) => void,
 ): Promise<AssistantTurnResponse> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
@@ -227,12 +232,25 @@ export async function completeAssistantForUser(
     const conversationId = await ensureAssistantConversation(tx, ctx, input.conversationId);
     if (!conversationId) return { kind: 'missing' as const };
     const messageId = await insertAssistantPrompt(tx, ctx, conversationId, input.message);
+    const titleThisTurn = await claimInitialAssistantTitle(tx, ctx, conversationId, requestId);
     const eventId = await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'reply', costUsd: reservedCost });
-    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId };
+    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn };
   });
   if (gate.kind === 'replay') return gate.response;
   if (gate.kind === 'blocked') throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
   if (gate.kind === 'missing') throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+
+  const scheduleTitle = () => {
+    if (!gate.titleThisTurn || !schedule) return;
+    schedule(nameInitialAssistantConversation({
+      db,
+      userId,
+      conversationId: gate.conversationId,
+      requestId,
+      message: input.message,
+      workersAi,
+    }));
+  };
 
   try {
     const budget = resolveAssistantTurnBudget(runtime);
@@ -264,13 +282,17 @@ export async function completeAssistantForUser(
       });
       if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 200, body: response });
     });
+    scheduleTitle();
     return response;
   } catch (error) {
     const outcome = failureOutcome(error);
+    if (outcome) {
+      await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
+        outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
+      }));
+    }
+    scheduleTitle();
     if (!outcome) throw error;
-    await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
-      outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
-    }));
     const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
     const status = outcome === 'timeout' ? 504 : 502;
     const message = error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.';

@@ -109,6 +109,39 @@ beforeEach(() => {
 });
 
 describe('Assistant page', () => {
+  it('shows a generated chat title and keeps a snippet for an untitled chat', async () => {
+    const other = '88888888-8888-4888-8888-888888888888';
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant/conversations')) {
+        return json({
+          conversations: [
+            {
+              id: CONVO,
+              title: 'Invoice Sarah plumbing',
+              updatedAt: '2026-11-09T01:00:00.000Z',
+              snippet: 'Tell me what you want to do, or use the Invoices screen.',
+            },
+            {
+              id: other,
+              title: 'Assistant',
+              updatedAt: '2026-11-09T00:00:00.000Z',
+              snippet: 'Invoice Sarah after a failed reply',
+            },
+          ],
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Chats' }));
+    expect(await screen.findByRole('button', { name: 'Invoice Sarah plumbing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invoice Sarah after a failed reply' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tell me what you want to do, or use the Invoices screen.' })).not.toBeInTheDocument();
+  });
+
   it('shows the user line immediately, restores it on failure, and retries with the same key', async () => {
     let release: (response: Response) => void = () => {};
     let attempts = 0;

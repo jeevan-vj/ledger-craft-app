@@ -98,6 +98,28 @@ async function ask(message: string) {
 }
 
 describe('assistant chat', () => {
+  it('shows a generated chat title and keeps a snippet for an untitled chat', async () => {
+    jest.mocked(listAssistantConversations).mockResolvedValue([
+      {
+        id: conversationId,
+        title: 'Invoice Sarah plumbing',
+        updatedAt: '2026-11-09T01:00:00.000Z',
+        snippet: 'Tell me what you want to do, or use the Invoices screen.',
+      },
+      {
+        id: '88888888-8888-4888-8888-888888888888',
+        title: 'Assistant',
+        updatedAt: '2026-11-09T00:00:00.000Z',
+        snippet: 'Invoice Sarah after a failed reply',
+      },
+    ]);
+    const screen = renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Chats' }));
+    expect(await screen.findByText('Invoice Sarah plumbing')).toBeTruthy();
+    expect(screen.getByText('Invoice Sarah after a failed reply')).toBeTruthy();
+    expect(screen.queryByText('Tell me what you want to do, or use the Invoices screen.')).toBeNull();
+  });
+
   it('restores a saved chat, starts a new one, and deletes it', async () => {
     jest.mocked(getMe).mockResolvedValue({
       user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },

@@ -1,5 +1,5 @@
 import { assistantProposalSchema, type AssistantPart, type AssistantProposal } from '@ledgercraft/contracts';
-import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { AssistantHistoryRow } from './assistant.history';
 import type { Database } from '../../db/client';
 import { assistantEvents } from '../../db/schema/assistant-events';
@@ -112,6 +112,82 @@ export async function updateAssistantEvent(tx: Database, organisationId: string,
     outputTokens: patch.outputTokens,
     costUsd: patch.costUsd,
   }).where(and(eq(assistantEvents.id, id), eq(assistantEvents.organisationId, organisationId)));
+}
+
+const PLACEHOLDER_TITLES = new Set(['', 'assistant', 'new thread']);
+
+type AssistantContext = Record<string, unknown> & {
+  kind?: string;
+  titleRequestId?: string;
+  titleSetByUser?: boolean;
+};
+
+function readAssistantContext(value: unknown): AssistantContext {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return value as AssistantContext;
+}
+
+export function isPlaceholderAssistantTitle(title: string | null | undefined): boolean {
+  return PLACEHOLDER_TITLES.has((title ?? '').trim().toLowerCase());
+}
+
+export async function claimInitialAssistantTitle(
+  tx: Database,
+  ctx: { organisationId: string },
+  conversationId: string,
+  requestId: string,
+): Promise<boolean> {
+  const [row] = await tx.select({
+    title: conversations.title,
+    context: conversations.context,
+  }).from(conversations).where(and(
+    eq(conversations.id, conversationId),
+    eq(conversations.organisationId, ctx.organisationId),
+  ));
+  if (!row) return false;
+  const context = readAssistantContext(row.context);
+  if (context.titleSetByUser === true || !isPlaceholderAssistantTitle(row.title)) return false;
+  if (typeof context.titleRequestId === 'string' && context.titleRequestId.length > 0) return false;
+  const [userMessages] = await tx.select({ value: count() }).from(conversationMessages).where(and(
+    eq(conversationMessages.organisationId, ctx.organisationId),
+    eq(conversationMessages.conversationId, conversationId),
+    eq(conversationMessages.role, 'user'),
+  ));
+  if (Number(userMessages?.value ?? 0) !== 1) return false;
+  await tx.update(conversations).set({
+    context: { ...context, kind: 'assistant', titleRequestId: requestId.slice(0, 80) },
+    updatedAt: new Date(),
+  }).where(and(
+    eq(conversations.id, conversationId),
+    eq(conversations.organisationId, ctx.organisationId),
+  ));
+  return true;
+}
+
+export async function commitInitialAssistantTitle(
+  tx: Database,
+  organisationId: string,
+  conversationId: string,
+  requestId: string,
+  title: string,
+): Promise<void> {
+  const [row] = await tx.select({
+    title: conversations.title,
+    context: conversations.context,
+  }).from(conversations).where(and(
+    eq(conversations.id, conversationId),
+    eq(conversations.organisationId, organisationId),
+  ));
+  if (!row) return;
+  const context = readAssistantContext(row.context);
+  if (context.titleRequestId !== requestId.slice(0, 80)) return;
+  if (context.titleSetByUser === true || !isPlaceholderAssistantTitle(row.title)) return;
+  const next = title.trim().slice(0, 80);
+  if (!next || isPlaceholderAssistantTitle(next)) return;
+  await tx.update(conversations).set({ title: next, updatedAt: new Date() }).where(and(
+    eq(conversations.id, conversationId),
+    eq(conversations.organisationId, organisationId),
+  ));
 }
 
 export async function ensureAssistantConversation(tx: Database, ctx: { organisationId: string; userId: string }, conversationId?: string) {

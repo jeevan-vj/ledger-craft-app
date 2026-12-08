@@ -9,7 +9,7 @@ import { AssistantApiError, askAssistant, listAssistantConversations, saveAssist
 import { readAssistantFailure } from './assistantFailure';
 import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type ProposalDraft } from './assistantDraft';
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
-import { assistantConversationKey } from './assistantSession';
+import { assistantConversationKey, assistantSessionLabel } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { useAssistantCapability } from './useAssistantCapability';
@@ -405,7 +405,7 @@ export function AssistantPage() {
           {sessions.length === 0 ? <li className="text-sm text-muted-foreground">No saved chats yet.</li> : sessions.map((session) => (
             <li key={session.id}>
               <button type="button" className="text-left text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => chooseSession(session.id)}>
-                {session.snippet || session.title || 'Assistant'}
+                {assistantSessionLabel(session)}
               </button>
             </li>
           ))}

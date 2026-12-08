@@ -1,5 +1,5 @@
 import { assistantTurnRequestSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema } from '@ledgercraft/contracts';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
@@ -11,6 +11,20 @@ import { AssistantTurnFailure } from './assistant.service';
 import * as chatService from './chat';
 import * as aiService from './scanner';
 import * as conversationService from '../conversations/conversations.service';
+
+function scheduleAssistantWork(c: Context<AppEnv>, work: Promise<void>) {
+  const guarded = work.catch(() => undefined);
+  try {
+    const execution = c.executionCtx;
+    if (typeof execution.waitUntil === 'function') {
+      execution.waitUntil(guarded);
+      return;
+    }
+  } catch {
+    // The Node server has no ExecutionContext. The same promise still runs detached.
+  }
+  void guarded;
+}
 
 export function aiRoutes() {
   const routes = new Hono<AppEnv>();
@@ -41,7 +55,8 @@ export function aiRoutes() {
       const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant', requestHash: hashIdempotencyPayload(input) } : undefined;
       try {
         return c.json(await assistantService.completeAssistantForUser(
-          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency,
+          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency, workersAi,
+          (work) => scheduleAssistantWork(c, work),
         ));
       } catch (error) {
         if (!(error instanceof AssistantTurnFailure)) throw error;
