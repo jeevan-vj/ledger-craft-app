@@ -1,5 +1,6 @@
 import { assistantTurnRequestSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema } from '@ledgercraft/contracts';
 import { Hono, type Context } from 'hono';
+import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
@@ -11,6 +12,10 @@ import { AssistantTurnFailure } from './assistant.service';
 import * as chatService from './chat';
 import * as aiService from './scanner';
 import * as conversationService from '../conversations/conversations.service';
+
+function wantsAssistantEventStream(c: Context<AppEnv>): boolean {
+  return (c.req.header('accept') ?? '').toLowerCase().includes('text/event-stream');
+}
 
 function scheduleAssistantWork(c: Context<AppEnv>, work: Promise<void>) {
   const guarded = work.catch(() => undefined);
@@ -53,11 +58,25 @@ export function aiRoutes() {
       const model = configured?.model ?? (workersAi ? createWorkersAiAssistantModel(workersAi) : undefined);
       const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
       const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant', requestHash: hashIdempotencyPayload(input) } : undefined;
+      const runtime = { ...configured, model };
+      const schedule = (work: Promise<void>) => scheduleAssistantWork(c, work);
+      if (wantsAssistantEventStream(c)) {
+        return streamSSE(c, async (stream) => {
+          await assistantService.completeAssistantForUser(
+            db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule,
+            async (event) => {
+              await stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(event) });
+            },
+            c.req.raw.signal,
+          );
+        });
+      }
       try {
-        return c.json(await assistantService.completeAssistantForUser(
-          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency, workersAi,
-          (work) => scheduleAssistantWork(c, work),
-        ));
+        const response = await assistantService.completeAssistantForUser(
+          db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule,
+        );
+        if (!response) throw new Error('The assistant returned an unusable response. Nothing was saved.');
+        return c.json(response);
       } catch (error) {
         if (!(error instanceof AssistantTurnFailure)) throw error;
         return c.json({

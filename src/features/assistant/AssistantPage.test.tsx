@@ -1092,6 +1092,53 @@ describe('Assistant page', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renders tool progress and partial text from a fixture stream, then the final card', async () => {
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { streamController = controller; },
+    });
+    const frame = (event: Record<string, unknown>) => `id: ${String(event.sequence)}\nevent: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant')) {
+        expect(new Headers(init?.headers).get('accept')).toContain('text/event-stream');
+        expect(init?.signal).toBeInstanceOf(AbortSignal);
+        return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Who is owed money?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await waitFor(() => expect(streamController).toBeDefined());
+    streamController?.enqueue(encoder.encode([
+      frame({ sequence: 1, type: 'turn.started', conversationId: CONVO }),
+      frame({ sequence: 2, type: 'tool.started', name: 'list_outstanding' }),
+      frame({ sequence: 3, type: 'text.delta', text: 'Checking the books' }),
+      frame({ sequence: 4, type: 'tool.result', parts: [{ type: 'text', text: 'No outstanding invoices.' }] }),
+    ].join('')));
+    expect(await screen.findByRole('status')).toHaveTextContent('Using list_outstanding');
+    expect(screen.getByText('Checking the books')).toBeInTheDocument();
+    expect(screen.getByText('No outstanding invoices.')).toBeInTheDocument();
+    streamController?.enqueue(encoder.encode(frame({
+      sequence: 5,
+      type: 'turn.completed',
+      conversationId: CONVO,
+      parts: [
+        { type: 'text', text: 'No outstanding invoices.' },
+        { type: 'link', href: '/invoices', label: 'Invoices' },
+      ],
+    })));
+    streamController?.close();
+    expect(await screen.findByRole('link', { name: 'Invoices' })).toBeInTheDocument();
+    expect(screen.getByText('No outstanding invoices.')).toBeInTheDocument();
+    expect(screen.queryByText('Checking the books')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
 });
 
 function pricedPreview(overrides: Record<string, unknown> = {}) {

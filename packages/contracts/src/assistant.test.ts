@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantStreamEventSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
   previewAssistantProposalRequestSchema,
@@ -123,6 +124,41 @@ describe('assistant contracts', () => {
       edits: { lines: [{ description: 'Parts', quantity: '1', rate: '45.00' }] },
       total: '1.00',
     }).success).toBe(false);
+  });
+
+  it('accepts an ordered assistant stream and rejects tool arguments on a tool start', () => {
+    const conversationId = '33333333-3333-4333-8333-333333333333';
+    expect(assistantStreamEventSchema.parse({
+      sequence: 1,
+      type: 'turn.started',
+      conversationId,
+    })).toMatchObject({ sequence: 1, type: 'turn.started' });
+    const started = assistantStreamEventSchema.parse({
+      sequence: 2,
+      type: 'tool.started',
+      name: 'list_outstanding',
+    });
+    expect(started.type === 'tool.started' ? started.name : '').toBe('list_outstanding');
+    const delta = assistantStreamEventSchema.parse({
+      sequence: 3,
+      type: 'text.delta',
+      text: 'Checking the books',
+    });
+    expect(delta.type === 'text.delta' ? delta.text : '').toBe('Checking the books');
+    const completed = assistantStreamEventSchema.parse({
+      sequence: 4,
+      type: 'turn.completed',
+      conversationId,
+      parts: [{ type: 'text', text: 'No outstanding invoices.' }],
+    });
+    expect(completed.type === 'turn.completed' ? completed.parts : []).toHaveLength(1);
+    expect(assistantStreamEventSchema.safeParse({
+      sequence: 2,
+      type: 'tool.started',
+      name: 'list_outstanding',
+      arguments: { query: 'Sarah' },
+    }).success).toBe(false);
+    expect(assistantStreamEventSchema.safeParse({ sequence: 0, type: 'text.delta', text: 'Hi' }).success).toBe(false);
   });
 
   it('rejects a proposal that tries to enable send', () => {

@@ -721,6 +721,35 @@ describe('assistant chat', () => {
       jest.useRealTimers();
     }
   });
+
+  it('renders tool progress and partial text from a fixture stream, then the final card', async () => {
+    const finalParts = [
+      { type: 'text' as const, text: 'No outstanding invoices.' },
+      { type: 'link' as const, href: '/invoices', label: 'Invoices' },
+    ];
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    jest.mocked(askAssistant).mockImplementation(async (_body, signal, _key, onEvent) => {
+      signal?.addEventListener('abort', () => undefined);
+      onEvent?.({ sequence: 1, type: 'turn.started', conversationId });
+      onEvent?.({ sequence: 2, type: 'tool.started', name: 'list_outstanding' });
+      onEvent?.({ sequence: 3, type: 'text.delta', text: 'Checking the books' });
+      onEvent?.({ sequence: 4, type: 'tool.result', parts: [{ type: 'text', text: 'No outstanding invoices.' }] });
+      await hold;
+      onEvent?.({ sequence: 5, type: 'turn.completed', conversationId, parts: finalParts });
+      return { conversationId, parts: finalParts };
+    });
+    const screen = await ask('Who is owed money?');
+    expect(await screen.findByText('Using list_outstanding')).toBeTruthy();
+    expect(screen.getByText('Checking the books')).toBeTruthy();
+    expect(screen.getByText('No outstanding invoices.')).toBeTruthy();
+    expect(screen.getByText('Working on that')).toBeTruthy();
+    await act(async () => { release(); });
+    expect(await screen.findByLabelText('Invoices')).toBeTruthy();
+    expect(screen.getByText('No outstanding invoices.')).toBeTruthy();
+    expect(screen.queryByText('Checking the books')).toBeNull();
+    expect(screen.queryByText('Using list_outstanding')).toBeNull();
+  });
 });
 
 function pricedPreview(overrides: Record<string, unknown> = {}) {

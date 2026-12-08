@@ -7,6 +7,7 @@ import {
   previewAssistantProposalResponseSchema,
   saveAssistantDraftRequestSchema,
   type AssistantConversationSummary,
+  type AssistantStreamEvent,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
   type PreviewAssistantProposalRequest,
@@ -14,6 +15,7 @@ import {
   type SaveAssistantDraftRequest,
 } from '@ledgercraft/contracts';
 import { z } from 'zod';
+import { takeAssistantSseEvents } from './assistantStream';
 
 const savedDraftSchema = z.object({ id: z.string().uuid() });
 
@@ -70,18 +72,64 @@ export async function listAssistantConversations(): Promise<AssistantConversatio
   return parsed.data.conversations;
 }
 
-export async function askAssistant(input: AssistantTurnRequest, signal?: AbortSignal, idempotencyKey?: string): Promise<AssistantTurnResponse> {
+function streamFailureStatus(code: string): number {
+  if (code === 'ASSISTANT_TIMEOUT') return 504;
+  if (code === 'ASSISTANT_LIMIT') return 429;
+  if (code === 'NOT_FOUND') return 404;
+  return 502;
+}
+
+async function readAssistantEventStream(response: Response, onEvent: (event: AssistantStreamEvent) => void): Promise<AssistantTurnResponse> {
+  const decoder = new TextDecoder();
+  const reader = response.body?.getReader();
+  let rest = '';
+  let turn: AssistantTurnResponse | undefined;
+  let failed: { code: string; message: string; conversationId?: string } | undefined;
+  const apply = (chunk: string, ended: boolean) => {
+    const taken = takeAssistantSseEvents(`${rest}${chunk}`, onEvent, ended);
+    rest = taken.rest;
+    if (taken.response) turn = taken.response;
+    if (taken.failure) failed = taken.failure;
+  };
+  if (!reader) apply(await response.text(), true);
+  else {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) {
+        apply(decoder.decode(), true);
+        break;
+      }
+      apply(decoder.decode(step.value, { stream: true }), false);
+    }
+  }
+  if (failed) throw new AssistantApiError(failed.message, streamFailureStatus(failed.code), failed.code, failed.conversationId);
+  if (!turn) {
+    throw new AssistantApiError('The assistant returned an unusable response. Nothing was saved.', response.status, 'ASSISTANT_OUTPUT_INVALID');
+  }
+  return turn;
+}
+
+export async function askAssistant(
+  input: AssistantTurnRequest,
+  signal?: AbortSignal,
+  idempotencyKey?: string,
+  onEvent?: (event: AssistantStreamEvent) => void,
+): Promise<AssistantTurnResponse> {
   const response = await fetch('/api/ai/assistant', {
     method: 'POST',
     credentials: 'include',
     signal,
     headers: {
       'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
       ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: JSON.stringify(assistantTurnRequestSchema.parse(input)),
   });
   if (!response.ok) throw await failure(response);
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    return readAssistantEventStream(response, onEvent ?? (() => undefined));
+  }
   const parsed = assistantTurnResponseSchema.safeParse(await response.json());
   if (!parsed.success) {
     throw new AssistantApiError('The assistant returned an unusable response. Nothing was saved.', response.status, 'ASSISTANT_OUTPUT_INVALID');

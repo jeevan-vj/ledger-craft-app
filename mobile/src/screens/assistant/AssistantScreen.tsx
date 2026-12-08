@@ -30,6 +30,7 @@ import {
 import { assistantSessionLabel, clearAssistantConversationId, readAssistantConversationId, writeAssistantConversationId } from '@/features/assistant/model/assistantSession';
 import { assistantScreenLink } from '@/features/assistant/model/assistantLinks';
 import { readAssistantFailure, type AssistantFailure } from '@/features/assistant/model/assistantFailure';
+import { applyAssistantStreamEvent } from '@/features/assistant/model/assistantStream';
 import {
   applyCustomerPick,
   buildSaveBody,
@@ -50,7 +51,7 @@ type AssistantNavigation = CompositeNavigationProp<
 
 type UserTurn = { kind: 'user'; id: string; text: string };
 type StoredPart = { id: string; part: AssistantPart };
-type AssistantTurn = { kind: 'assistant'; id: string; conversationId: string; parts: StoredPart[] };
+type AssistantTurn = { kind: 'assistant'; id: string; conversationId: string; parts: StoredPart[]; preview?: string; status?: string };
 type ThreadItem = UserTurn | AssistantTurn;
 
 function AssistantPartView({ entry, drafts, savingId, conversationId, onOpen, onPick, onDraft, onSave }: Readonly<{
@@ -230,39 +231,67 @@ export default function AssistantScreen() {
     const message = raw.trim();
     if (!message || running) return;
     const id = randomId();
+    const liveId = randomId();
     const stamp = JSON.stringify({ conversationId: conversationId ?? null, message });
     const idempotencyKey = askAttempt.current?.stamp === stamp ? askAttempt.current.key : randomId();
     askAttempt.current = { stamp, key: idempotencyKey };
     setFailure(null);
     setComposer('');
-    setItems((current) => [...current, { kind: 'user', id, text: message }]);
+    setItems((current) => [
+      ...current,
+      { kind: 'user', id, text: message },
+      { kind: 'assistant', id: liveId, conversationId: conversationId ?? '', parts: [], preview: '' },
+    ]);
     setRunning(true);
     const controller = new AbortController();
     abortRef.current = controller;
-    try {
-      const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey);
-      askAttempt.current = null;
-      if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, reply.conversationId);
-      setConversationId(reply.conversationId);
+    const seedDrafts = async (parts: AssistantPart[]) => {
       const seeded: Record<string, ProposalDraft> = {};
-      for (const part of reply.parts) {
+      for (const part of parts) {
         if (part.type === 'proposal') seeded[part.proposal.id] = await draftFor(part.proposal);
       }
       setDrafts((current) => {
         const next = { ...current };
-        for (const [id, draft] of Object.entries(seeded)) {
-          if (!next[id]) next[id] = draft;
+        for (const [proposalId, draft] of Object.entries(seeded)) {
+          if (!next[proposalId]) next[proposalId] = draft;
         }
         return next;
       });
-      setItems((current) => [...current, {
-        kind: 'assistant',
-        id: randomId(),
-        conversationId: reply.conversationId,
-        parts: reply.parts.map((part) => ({ id: randomId(), part })),
-      }]);
+    };
+    try {
+      const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey, (event) => {
+        if (event.type === 'turn.started') {
+          setConversationId(event.conversationId);
+          if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, event.conversationId);
+        }
+        if (event.type === 'tool.result' || event.type === 'turn.completed') void seedDrafts(event.parts);
+        setItems((current) => current.map((item) => {
+          if (item.kind !== 'assistant' || item.id !== liveId) return item;
+          const next = applyAssistantStreamEvent({
+            parts: item.parts.map((entry) => entry.part),
+            preview: item.preview ?? '',
+            status: item.status,
+          }, event);
+          return {
+            ...item,
+            conversationId: event.type === 'turn.started' || event.type === 'turn.completed' ? event.conversationId : item.conversationId,
+            preview: next.preview,
+            status: next.status,
+            parts: next.parts.map((part, index) => item.parts[index]?.part === part ? item.parts[index] : { id: randomId(), part }),
+          };
+        }));
+      });
+      askAttempt.current = null;
+      if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, reply.conversationId);
+      setConversationId(reply.conversationId);
+      await seedDrafts(reply.parts);
+      setItems((current) => current.map((item) => (
+        item.kind === 'assistant' && item.id === liveId
+          ? { kind: 'assistant', id: liveId, conversationId: reply.conversationId, parts: reply.parts.map((part) => ({ id: randomId(), part })) }
+          : item
+      )));
     } catch (error) {
-      setItems((current) => current.filter((item) => item.id !== id));
+      setItems((current) => current.filter((item) => item.id !== id && item.id !== liveId));
       setComposer(message);
       if (error instanceof AuthApiError && error.conversationId && scopeRef.current) {
         void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, error.conversationId);
@@ -400,6 +429,8 @@ export default function AssistantScreen() {
           <Text key={item.id} style={[theme.type.body, styles.user, { color: theme.colors.text }]}>{item.text}</Text>
         ) : (
           <View key={item.id} style={styles.reply}>
+            {item.status ? <Text style={theme.type.body}>{item.status}</Text> : null}
+            {item.preview ? <Text style={theme.type.body}>{item.preview}</Text> : null}
             {item.parts.map((entry) => (
               <AssistantPartView
                 key={entry.id}

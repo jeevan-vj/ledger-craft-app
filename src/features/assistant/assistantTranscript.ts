@@ -4,7 +4,7 @@ import { draftFromProposal, type ProposalDraft } from './assistantDraft';
 
 export type TranscriptItem =
   | { id: string; role: 'user'; text: string }
-  | { id: string; role: 'assistant'; parts: AssistantPart[] };
+  | { id: string; role: 'assistant'; parts: AssistantPart[]; preview?: string; status?: string };
 
 const partsSchema = z.array(assistantPartSchema).min(1);
 
