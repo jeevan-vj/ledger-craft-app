@@ -173,6 +173,12 @@ export async function updateConversation(
   if (input.context !== undefined) {
     values.context = (input.context as Record<string, unknown> | null) ?? null;
   }
+  if (input.title !== undefined && isAssistantContext(existing.context)) {
+    const base = values.context !== undefined ? values.context : existing.context;
+    if (base && typeof base === 'object' && !Array.isArray(base)) {
+      values.context = { ...(base as Record<string, unknown>), titleSetByUser: true };
+    }
+  }
   await tx
     .update(conversations)
     .set(values)

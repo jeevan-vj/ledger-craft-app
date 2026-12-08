@@ -41,7 +41,7 @@ export function aiRoutes() {
       const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant', requestHash: hashIdempotencyPayload(input) } : undefined;
       try {
         return c.json(await assistantService.completeAssistantForUser(
-          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency,
+          db, user.id, input, { ...configured, model }, c.get('capabilities'), c.get('requestId'), idempotency, workersAi,
         ));
       } catch (error) {
         if (!(error instanceof AssistantTurnFailure)) throw error;

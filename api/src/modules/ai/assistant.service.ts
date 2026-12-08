@@ -25,7 +25,10 @@ import { resolveDocumentCurrency } from '../currency/currency.service';
 import { ASSISTANT_DEFAULTS, assistantEnabled, resolveAssistantTurnBudget, resolveLimits, tokenCostUsd, type AssistantRuntime } from './assistant.config';
 import { runAssistantLoop } from './assistant.loop';
 import { consumeAssistantPreview } from './assistant.preview-limit';
+import { nameInitialAssistantConversation } from './assistant.title';
+import type { WorkersAiBinding } from './workers-ai';
 import {
+  claimInitialAssistantTitle,
   ensureAssistantConversation,
   findProposal,
   insertAssistantEvent,
@@ -203,6 +206,7 @@ export async function completeAssistantForUser(
   capabilities: AppCapabilities | undefined,
   requestId: string,
   idempotency?: IdempotencyScope,
+  workersAi?: WorkersAiBinding,
 ): Promise<AssistantTurnResponse> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
@@ -227,12 +231,24 @@ export async function completeAssistantForUser(
     const conversationId = await ensureAssistantConversation(tx, ctx, input.conversationId);
     if (!conversationId) return { kind: 'missing' as const };
     const messageId = await insertAssistantPrompt(tx, ctx, conversationId, input.message);
+    const titleThisTurn = await claimInitialAssistantTitle(tx, ctx, conversationId, requestId);
     const eventId = await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'reply', costUsd: reservedCost });
-    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId };
+    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn };
   });
   if (gate.kind === 'replay') return gate.response;
   if (gate.kind === 'blocked') throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
   if (gate.kind === 'missing') throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+
+  if (gate.titleThisTurn) {
+    await nameInitialAssistantConversation({
+      db,
+      userId,
+      conversationId: gate.conversationId,
+      requestId,
+      message: input.message,
+      workersAi,
+    });
+  }
 
   try {
     const budget = resolveAssistantTurnBudget(runtime);
