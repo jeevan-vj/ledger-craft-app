@@ -207,6 +207,7 @@ export async function completeAssistantForUser(
   requestId: string,
   idempotency?: IdempotencyScope,
   workersAi?: WorkersAiBinding,
+  schedule?: (work: Promise<void>) => void,
 ): Promise<AssistantTurnResponse> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
@@ -239,16 +240,17 @@ export async function completeAssistantForUser(
   if (gate.kind === 'blocked') throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
   if (gate.kind === 'missing') throw apiError(404, 'NOT_FOUND', 'Conversation not found');
 
-  if (gate.titleThisTurn) {
-    await nameInitialAssistantConversation({
+  const scheduleTitle = () => {
+    if (!gate.titleThisTurn || !schedule) return;
+    schedule(nameInitialAssistantConversation({
       db,
       userId,
       conversationId: gate.conversationId,
       requestId,
       message: input.message,
       workersAi,
-    });
-  }
+    }));
+  };
 
   try {
     const budget = resolveAssistantTurnBudget(runtime);
@@ -280,13 +282,17 @@ export async function completeAssistantForUser(
       });
       if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 200, body: response });
     });
+    scheduleTitle();
     return response;
   } catch (error) {
     const outcome = failureOutcome(error);
+    if (outcome) {
+      await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
+        outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
+      }));
+    }
+    scheduleTitle();
     if (!outcome) throw error;
-    await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
-      outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
-    }));
     const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
     const status = outcome === 'timeout' ? 504 : 502;
     const message = error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.';

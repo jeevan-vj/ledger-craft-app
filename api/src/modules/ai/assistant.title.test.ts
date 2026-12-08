@@ -95,6 +95,17 @@ describe('assistant conversation titles', () => {
     return (await read.json() as { title: string | null }).title;
   }
 
+  async function waitForTitle(app: ReturnType<typeof createApp>, cookie: string, id: string, expected: string) {
+    let title: string | null = null;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      title = await titleOf(app, cookie, id);
+      if (title === expected) return title;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(title).toBe(expected);
+    return title;
+  }
+
   it('stores a model title after the first user message and leaves the turn quota alone', () => {
     const seen: Array<{ model: string; input: { messages?: Array<{ role: string; content: string }>; tools?: unknown } }> = [];
     let turns = 0;
@@ -120,8 +131,8 @@ describe('assistant conversation titles', () => {
         expect(response.status, JSON.stringify(json)).toBe(200);
         return json;
       };
-      const first = await ask(PROMPT);
-      expect(await titleOf(app, cookie, first.conversationId!)).toBe('Invoice Sarah plumbing');
+        const first = await ask(PROMPT);
+        expect(await waitForTitle(app, cookie, first.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
       expect(seen).toHaveLength(1);
       expect(seen[0]?.model).toBe(ASSISTANT_WORKERS_AI_MODEL);
       expect(seen[0]?.input.tools).toBeUndefined();
@@ -130,7 +141,7 @@ describe('assistant conversation titles', () => {
       expect(turns).toBe(1);
       const second = await ask('Who owes me money?', first.conversationId);
       expect(second.conversationId).toBe(first.conversationId);
-      expect(await titleOf(app, cookie, first.conversationId!)).toBe('Invoice Sarah plumbing');
+      expect(await waitForTitle(app, cookie, first.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
       expect(seen).toHaveLength(1);
       expect(turns).toBe(2);
       const events = await db.select().from(assistantEvents).where(eq(assistantEvents.action, 'turn'));
@@ -156,7 +167,7 @@ describe('assistant conversation titles', () => {
       });
       const body = await response.json() as { conversationId?: string };
       expect(response.status, JSON.stringify(body)).toBe(200);
-      expect(await titleOf(app, cookie, body.conversationId!)).toBe(PROMPT);
+      expect(await waitForTitle(app, cookie, body.conversationId!, PROMPT)).toBe(PROMPT);
       expect(attempts).toBe(1);
     });
   });
@@ -176,7 +187,7 @@ describe('assistant conversation titles', () => {
       });
       const body = await response.json() as { conversationId?: string };
       expect(response.status).toBe(200);
-      const title = await titleOf(app, cookie, body.conversationId!);
+      const title = await waitForTitle(app, cookie, body.conversationId!, PROMPT);
       expect(title).toBe(PROMPT);
       expect(title).not.toContain('sk-live');
       expect(attempts).toBe(1);
@@ -199,7 +210,7 @@ describe('assistant conversation titles', () => {
       });
       const body = await response.json() as { conversationId?: string };
       expect(response.status).toBe(200);
-      expect(await titleOf(app, cookie, body.conversationId!)).toBe('Invoice Sarah plumbing');
+      expect(await waitForTitle(app, cookie, body.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
       expect(attempts).toBe(3);
     });
   });
@@ -212,7 +223,7 @@ describe('assistant conversation titles', () => {
         body: JSON.stringify({ message: PROMPT }),
       });
       const body = await response.json() as { conversationId?: string };
-      expect(await titleOf(app, cookie, body.conversationId!)).toBe(PROMPT);
+      expect(await waitForTitle(app, cookie, body.conversationId!, PROMPT)).toBe(PROMPT);
     });
   });
 
@@ -224,7 +235,7 @@ describe('assistant conversation titles', () => {
         body: JSON.stringify({ message: `${line}\nsecret second line` }),
       });
       const body = await response.json() as { conversationId?: string };
-      const title = await titleOf(app, cookie, body.conversationId!);
+      const title = await waitForTitle(app, cookie, body.conversationId!, fallbackAssistantTitle(line));
       expect(title).toBe(fallbackAssistantTitle(line));
       expect(title?.length).toBeLessThanOrEqual(ASSISTANT_TITLE_MAX);
       expect(title).not.toContain('secret');
@@ -245,7 +256,7 @@ describe('assistant conversation titles', () => {
       });
       const body = await response.json() as { error?: { conversationId?: string } };
       expect(response.status).toBe(502);
-      expect(await titleOf(app, cookie, body.error!.conversationId!)).toBe('Invoice Sarah plumbing');
+      expect(await waitForTitle(app, cookie, body.error!.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
       const [invoiceCount] = await db.select({ value: count() }).from(invoices);
       expect(Number(invoiceCount.value)).toBe(0);
     });
@@ -271,6 +282,7 @@ describe('assistant conversation titles', () => {
         body: JSON.stringify({ message: PROMPT, conversationId: conversation.id }),
       });
       expect(response.status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(await titleOf(app, cookie, conversation.id)).toBe('My plumbing jobs');
       expect(attempts).toBe(0);
     });
@@ -305,6 +317,7 @@ describe('assistant conversation titles', () => {
       release();
       const response = await pending;
       expect(response.status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(await titleOf(app, cookie, id!)).toBe('Sarah jobs');
     });
   });
@@ -337,6 +350,7 @@ describe('assistant conversation titles', () => {
       release();
       const response = await pending;
       expect(response.status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(await titleOf(app, cookie, id!)).toBe('Assistant');
     });
   });
@@ -365,12 +379,76 @@ describe('assistant conversation titles', () => {
       expect(removed.status).toBe(204);
       release();
       const response = await pending;
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const text = await response.text();
       expect(text).not.toContain('STALE_SHOULD_NOT_LEAK');
       const [invoiceCount] = await db.select({ value: count() }).from(invoices);
       expect(Number(invoiceCount.value)).toBe(0);
       const read = await app.request(`/api/conversations/${id}`, { headers: { Cookie: cookie } });
       expect(read.status).toBe(404);
+    });
+  });
+
+  it('returns the turn before a slow title model finishes', () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const waited: Promise<unknown>[] = [];
+    const workersAi: WorkersAiBinding = {
+      async run() {
+        await hold;
+        return { response: 'Invoice Sarah plumbing' };
+      },
+    };
+    return boot({ workersAi }, async ({ app, cookie }) => {
+      const pending = app.fetch(new Request('http://localhost:8080/api/ai/assistant', {
+        method: 'POST',
+        headers: { ...headers, Cookie: cookie },
+        body: JSON.stringify({ message: PROMPT }),
+      }), {}, {
+        waitUntil(promise: Promise<unknown>) { waited.push(promise); },
+        passThroughOnException() { /* The test context only records waitUntil. */ },
+        props: {},
+      });
+      const response = await Promise.race([
+        pending,
+        new Promise<Response>((_, reject) => setTimeout(() => reject(new Error('turn waited on the title model')), 500)),
+      ]);
+      const body = await response.json() as { conversationId?: string };
+      expect(response.status, JSON.stringify(body)).toBe(200);
+      expect(waited).toHaveLength(1);
+      expect(await titleOf(app, cookie, body.conversationId!)).toBe('Assistant');
+      release();
+      await waited[0];
+      expect(await titleOf(app, cookie, body.conversationId!)).toBe('Invoice Sarah plumbing');
+    });
+  });
+
+  it('does not call Workers AI again when the first turn is replayed', () => {
+    let attempts = 0;
+    const workersAi: WorkersAiBinding = {
+      async run() {
+        attempts += 1;
+        return { response: 'Invoice Sarah plumbing' };
+      },
+    };
+    return boot({ workersAi }, async ({ app, cookie }) => {
+      const key = crypto.randomUUID();
+      const send = () => app.request('/api/ai/assistant', {
+        method: 'POST',
+        headers: { ...headers, Cookie: cookie, 'Idempotency-Key': key },
+        body: JSON.stringify({ message: PROMPT }),
+      });
+      const first = await send();
+      const firstBody = await first.json() as { conversationId?: string };
+      expect(first.status).toBe(200);
+      expect(await waitForTitle(app, cookie, firstBody.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
+      expect(attempts).toBe(1);
+      const replay = await send();
+      const replayBody = await replay.json() as { conversationId?: string };
+      expect(replay.status).toBe(200);
+      expect(replayBody.conversationId).toBe(firstBody.conversationId);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(attempts).toBe(1);
     });
   });
 });
