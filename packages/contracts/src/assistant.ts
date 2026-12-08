@@ -96,6 +96,45 @@ export const assistantTurnResponseSchema = z.object({
   parts: z.array(assistantPartSchema).min(1).max(30),
 }).strict();
 
+const assistantStreamSequence = z.number().int().positive().max(10_000);
+const assistantToolName = z.string().regex(/^[a-z0-9_]{1,80}$/);
+
+export const assistantStreamEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('turn.started'),
+    conversationId: z.string().uuid(),
+  }).strict(),
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('tool.started'),
+    name: assistantToolName,
+  }).strict(),
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('tool.result'),
+    parts: z.array(assistantPartSchema).min(1).max(30),
+  }).strict(),
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('text.delta'),
+    text: z.string().min(1).max(4_000),
+  }).strict(),
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('turn.completed'),
+    conversationId: z.string().uuid(),
+    parts: z.array(assistantPartSchema).min(1).max(30),
+  }).strict(),
+  z.object({
+    sequence: assistantStreamSequence,
+    type: z.literal('turn.failed'),
+    code: z.string().min(1).max(80),
+    message: z.string().min(1).max(500),
+    conversationId: z.string().uuid().optional(),
+  }).strict(),
+]);
+
 export const saveAssistantDraftEditsSchema = z.object({
   customerId: z.string().uuid().optional(),
   issueDate: calendarDay.optional(),
@@ -160,6 +199,7 @@ export type AssistantPart = z.infer<typeof assistantPartSchema>;
 export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
 export type AssistantTurnRequest = z.infer<typeof assistantTurnRequestSchema>;
 export type AssistantTurnResponse = z.infer<typeof assistantTurnResponseSchema>;
+export type AssistantStreamEvent = z.infer<typeof assistantStreamEventSchema>;
 export type SaveAssistantDraftRequest = z.infer<typeof saveAssistantDraftRequestSchema>;
 export type PreviewAssistantProposalRequest = z.infer<typeof previewAssistantProposalRequestSchema>;
 export type PreviewAssistantProposalResponse = z.infer<typeof previewAssistantProposalResponseSchema>;

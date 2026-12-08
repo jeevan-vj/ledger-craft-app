@@ -96,22 +96,39 @@ function argumentsOf(value: unknown): unknown {
   try { return JSON.parse(value) as unknown; } catch { return value; }
 }
 
-async function oneTurn(model: AssistantModel, messages: AssistantModelMessage[], timeoutMs: number, untrustedText: string) {
+function cancelledTurn(): Error {
+  return Object.assign(new Error('The assistant turn was cancelled.'), { name: 'AssistantCancelled' });
+}
+
+async function oneTurn(
+  model: AssistantModel,
+  messages: AssistantModelMessage[],
+  timeoutMs: number,
+  untrustedText: string,
+  parent?: AbortSignal,
+) {
+  if (parent?.aborted) throw cancelledTurn();
   const controller = new AbortController();
+  const onParent = () => controller.abort();
+  parent?.addEventListener('abort', onParent);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const completed = model.complete({ messages, tools: ASSISTANT_TOOL_DEFINITIONS, signal: controller.signal, untrustedText });
   void completed.catch(() => undefined);
   const aborted = new Promise<never>((_, reject) => {
-    controller.signal.addEventListener('abort', () => reject(apiError(504, 'ASSISTANT_TIMEOUT', TIMEOUT)));
+    controller.signal.addEventListener('abort', () => {
+      reject(parent?.aborted ? cancelledTurn() : apiError(504, 'ASSISTANT_TIMEOUT', TIMEOUT));
+    });
   });
   void aborted.catch(() => undefined);
   try {
     return turnSchema.parse(await Promise.race([completed, aborted]));
   } catch (error) {
+    if (error instanceof Error && error.name === 'AssistantCancelled') throw error;
     if (codeOf(error) === 'ASSISTANT_TIMEOUT') throw error;
     throw apiError(502, 'ASSISTANT_OUTPUT_INVALID', INVALID);
   } finally {
     clearTimeout(timer);
+    parent?.removeEventListener('abort', onParent);
     controller.abort();
   }
 }
@@ -140,6 +157,10 @@ export async function runAssistantLoop(input: {
   now: Date;
   maxSteps: number;
   timeoutMs: number;
+  signal?: AbortSignal;
+  onToolStart?: (name: string) => Promise<void> | void;
+  onToolResult?: (parts: AssistantPart[]) => Promise<void> | void;
+  onModelText?: (text: string) => Promise<void> | void;
 }): Promise<LoopResult> {
   if (isExpenseRequest(input.message)) {
     return {
@@ -173,12 +194,16 @@ export async function runAssistantLoop(input: {
   const started = Date.now();
 
   for (let step = 0; step < input.maxSteps; step += 1) {
+    if (input.signal?.aborted) throw cancelledTurn();
     const remaining = input.timeoutMs - (Date.now() - started);
     if (remaining <= 0) throw apiError(504, 'ASSISTANT_TIMEOUT', TIMEOUT);
-    const turn = await oneTurn(input.model, messages, remaining, untrustedParts.join('\n'));
+    const turn = await oneTurn(input.model, messages, remaining, untrustedParts.join('\n'), input.signal);
     inputTokens = Math.min(inputTokens + turn.inputTokens, 2_000_000);
     outputTokens = Math.min(outputTokens + turn.outputTokens, 2_000_000);
-    if (turn.toolCalls.length === 0) break;
+    if (turn.toolCalls.length === 0) {
+      if (turn.text) await input.onModelText?.(turn.text);
+      break;
+    }
     if (turn.toolCalls.some((call) => !isAllowedTool(call.name))) {
       return refusal([...toolNames, ...turn.toolCalls.map((call) => call.name)], inputTokens, outputTokens);
     }
@@ -197,6 +222,7 @@ export async function runAssistantLoop(input: {
         messages.push({ role: 'tool', name: call.name, content: neutraliseAssistantText(repeatedRaw) });
         continue;
       }
+      await input.onToolStart?.(call.name);
       const result = await withOrganisationTx(input.db, input.userId, (tx, ctx) => executeAssistantTool(
         tx,
         ctx.organisationId,
@@ -205,11 +231,13 @@ export async function runAssistantLoop(input: {
       ));
       seenToolCalls.set(key, result.modelContent);
       parts.push(...result.parts);
+      if (result.parts.length) await input.onToolResult?.(result.parts);
       if (result.proposal) proposal = result.proposal;
       const toolRaw = JSON.stringify(result.modelContent).slice(0, 4_000);
       untrustedParts.push(toolRaw);
       messages.push({ role: 'tool', name: call.name, content: neutraliseAssistantText(toolRaw) });
     }
+    if (turn.text) await input.onModelText?.(turn.text);
     if (repeated) break;
   }
 

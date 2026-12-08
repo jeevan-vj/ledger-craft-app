@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/StableAuthContext';
 import { conversationsApi } from '@/features/conversations/api/conversationsApi';
 import { AssistantApiError, askAssistant, listAssistantConversations, saveAssistantDraft } from './assistantApi';
+import { applyAssistantStreamEvent } from './assistantStream';
 import { readAssistantFailure } from './assistantFailure';
 import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type ProposalDraft } from './assistantDraft';
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
@@ -235,6 +236,7 @@ export function AssistantPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     const userLineId = crypto.randomUUID();
+    const liveId = crypto.randomUUID();
     const replay = askAttempt.current?.message === text ? askAttempt.current : null;
     const body: AssistantTurnRequest = replay?.body ?? { ...(conversationId ? { conversationId } : {}), message: text };
     const idempotencyKey = replay?.key ?? crypto.randomUUID();
@@ -246,22 +248,44 @@ export function AssistantPage() {
     setPending(true);
     setError(null);
     setMessage('');
-    setItems((current) => [...current, { id: userLineId, role: 'user', text }]);
-    try {
-      const response = await askAssistant(body, controller.signal, idempotencyKey);
-      askAttempt.current = null;
-      remember(response.conversationId);
-      setConversationId(response.conversationId);
+    setItems((current) => [
+      ...current,
+      { id: userLineId, role: 'user', text },
+      { id: liveId, role: 'assistant', parts: [], preview: '' },
+    ]);
+    const rememberParts = (parts: AssistantPart[]) => {
       setDrafts((current) => {
         const next = { ...current };
-        for (const part of response.parts) {
+        for (const part of parts) {
           if (part.type === 'proposal' && !next[part.proposal.id]) next[part.proposal.id] = draftFor(part.proposal);
         }
         return next;
       });
-      setItems((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', parts: response.parts }]);
+    };
+    try {
+      const response = await askAssistant(body, controller.signal, idempotencyKey, (event) => {
+        if (event.type === 'turn.started') {
+          remember(event.conversationId);
+          setConversationId(event.conversationId);
+        }
+        if (event.type === 'tool.result' || event.type === 'turn.completed') rememberParts(event.parts);
+        setItems((current) => current.map((item) => (
+          item.id === liveId && item.role === 'assistant'
+            ? { ...item, ...applyAssistantStreamEvent({ parts: item.parts, preview: item.preview ?? '', status: item.status }, event) }
+            : item
+        )));
+      });
+      askAttempt.current = null;
+      remember(response.conversationId);
+      setConversationId(response.conversationId);
+      rememberParts(response.parts);
+      setItems((current) => current.map((item) => (
+        item.id === liveId && item.role === 'assistant'
+          ? { id: liveId, role: 'assistant', parts: response.parts, preview: '' }
+          : item
+      )));
     } catch (caught) {
-      setItems((current) => current.filter((item) => item.id !== userLineId));
+      setItems((current) => current.filter((item) => item.id !== userLineId && item.id !== liveId));
       setMessage(text);
       const failure = readAssistantFailure(caught);
       if (!failure) return;
@@ -423,20 +447,27 @@ export function AssistantPage() {
             {item.role === 'user' ? (
               <p className="max-w-[65ch] text-base text-foreground"><span className="sr-only">You said: </span>{item.text}</p>
             ) : (
-              <AssistantParts
-                parts={item.parts}
-                drafts={drafts}
-                savingId={savingId}
-                conversationId={conversationId}
-                onDraft={(proposal, draft) => setDrafts((current) => ({ ...current, [proposal.id]: draft }))}
-                onSave={save}
-                onPick={onPick}
-              />
+              <>
+                {item.preview ? <p className="max-w-[65ch] whitespace-pre-wrap text-base text-foreground">{item.preview}</p> : null}
+                <AssistantParts
+                  parts={item.parts}
+                  drafts={drafts}
+                  savingId={savingId}
+                  conversationId={conversationId}
+                  onDraft={(proposal, draft) => setDrafts((current) => ({ ...current, [proposal.id]: draft }))}
+                  onSave={save}
+                  onPick={onPick}
+                />
+              </>
             )}
           </article>
         ))}
       </div>
-      {pending && <p role="status" className="text-sm font-medium text-foreground">Working on your request</p>}
+      {pending && (
+        <p role="status" className="text-sm font-medium text-foreground">
+          {[...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request'}
+        </p>
+      )}
       {error && (
         <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface focus:outline-none focus:ring-2 focus:ring-ring">
           <p>{error}</p>

@@ -1,7 +1,9 @@
 import {
+  assistantStreamEventSchema,
   assistantTurnResponseSchema,
   invoiceSchema,
   previewAssistantProposalResponseSchema,
+  type AssistantStreamEvent,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
   type CreateInvoiceRequest,
@@ -25,6 +27,7 @@ import { resolveDocumentCurrency } from '../currency/currency.service';
 import { ASSISTANT_DEFAULTS, assistantEnabled, resolveAssistantTurnBudget, resolveLimits, tokenCostUsd, type AssistantRuntime } from './assistant.config';
 import { runAssistantLoop } from './assistant.loop';
 import { consumeAssistantPreview } from './assistant.preview-limit';
+import { createTextCoalescer } from './assistant.stream';
 import { nameInitialAssistantConversation } from './assistant.title';
 import type { WorkersAiBinding } from './workers-ai';
 import {
@@ -198,6 +201,10 @@ async function priceAssistantDraft(
   return { date: issueDate, dueDate, taxInclusive, taxRate, lines, subtotal, taxAmount, total, errors, request };
 }
 
+const ASSISTANT_TOOL_EVENT_NAME = /^[a-z0-9_]{1,80}$/;
+
+export type AssistantEventSink = (event: AssistantStreamEvent) => Promise<void> | void;
+
 export async function completeAssistantForUser(
   db: Database,
   userId: string,
@@ -208,7 +215,9 @@ export async function completeAssistantForUser(
   idempotency?: IdempotencyScope,
   workersAi?: WorkersAiBinding,
   schedule?: (work: Promise<void>) => void,
-): Promise<AssistantTurnResponse> {
+  events?: AssistantEventSink,
+  signal?: AbortSignal,
+): Promise<AssistantTurnResponse | undefined> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
   const limits = resolveLimits(runtime);
@@ -236,9 +245,37 @@ export async function completeAssistantForUser(
     const eventId = await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'reply', costUsd: reservedCost });
     return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn };
   });
-  if (gate.kind === 'replay') return gate.response;
-  if (gate.kind === 'blocked') throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
-  if (gate.kind === 'missing') throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+  let sequence = 0;
+  const emit = async (draft: Omit<AssistantStreamEvent, 'sequence'>) => {
+    if (!events) return;
+    sequence += 1;
+    await events(assistantStreamEventSchema.parse({ ...draft, sequence }));
+  };
+  const text = createTextCoalescer(async (chunk) => {
+    const delta = chunk.slice(0, 4_000);
+    if (delta) await emit({ type: 'text.delta', text: delta });
+  });
+  if (gate.kind === 'replay') {
+    if (events) {
+      await emit({ type: 'turn.started', conversationId: gate.response.conversationId });
+      await emit({ type: 'turn.completed', conversationId: gate.response.conversationId, parts: gate.response.parts });
+    }
+    return gate.response;
+  }
+  if (gate.kind === 'blocked') {
+    if (events) {
+      await emit({ type: 'turn.failed', code: 'ASSISTANT_LIMIT', message: LIMITED });
+      return undefined;
+    }
+    throw apiError(429, 'ASSISTANT_LIMIT', LIMITED);
+  }
+  if (gate.kind === 'missing') {
+    if (events) {
+      await emit({ type: 'turn.failed', code: 'NOT_FOUND', message: 'Conversation not found' });
+      return undefined;
+    }
+    throw apiError(404, 'NOT_FOUND', 'Conversation not found');
+  }
 
   const scheduleTitle = () => {
     if (!gate.titleThisTurn || !schedule) return;
@@ -253,6 +290,7 @@ export async function completeAssistantForUser(
   };
 
   try {
+    await emit({ type: 'turn.started', conversationId: gate.conversationId });
     const budget = resolveAssistantTurnBudget(runtime);
     const loop = await runAssistantLoop({
       db,
@@ -264,7 +302,16 @@ export async function completeAssistantForUser(
       now,
       maxSteps: budget.maxSteps,
       timeoutMs: budget.timeoutMs,
+      signal,
+      onToolStart: async (name) => {
+        if (ASSISTANT_TOOL_EVENT_NAME.test(name)) await emit({ type: 'tool.started', name });
+      },
+      onToolResult: async (parts) => {
+        await emit({ type: 'tool.result', parts });
+      },
+      onModelText: (value) => { text.push(value); },
     });
+    await text.flush();
     const costUsd = tokenCostUsd(loop.inputTokens, loop.outputTokens, limits);
     const response: AssistantTurnResponse = { conversationId: gate.conversationId, parts: loop.parts };
     await withOrganisationTx(db, userId, async (tx, ctx) => {
@@ -283,8 +330,14 @@ export async function completeAssistantForUser(
       if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 200, body: response });
     });
     scheduleTitle();
+    await emit({ type: 'turn.completed', conversationId: response.conversationId, parts: response.parts });
     return response;
   } catch (error) {
+    await text.flush().catch(() => undefined);
+    if (error instanceof Error && error.name === 'AssistantCancelled') {
+      scheduleTitle();
+      return undefined;
+    }
     const outcome = failureOutcome(error);
     if (outcome) {
       await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
@@ -295,7 +348,11 @@ export async function completeAssistantForUser(
     if (!outcome) throw error;
     const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
     const status = outcome === 'timeout' ? 504 : 502;
-    const message = error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.';
+    const message = (error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.').slice(0, 500);
+    if (events) {
+      await emit({ type: 'turn.failed', code, message, conversationId: gate.conversationId });
+      return undefined;
+    }
     throw new AssistantTurnFailure(status, code, message, gate.conversationId);
   }
 }
