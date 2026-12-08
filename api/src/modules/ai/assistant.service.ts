@@ -205,6 +205,9 @@ const ASSISTANT_TOOL_EVENT_NAME = /^[a-z0-9_]{1,80}$/;
 
 export type AssistantEventSink = (event: AssistantStreamEvent) => Promise<void> | void;
 
+type WithoutSequence<T> = T extends unknown ? Omit<T, 'sequence'> : never;
+type AssistantStreamDraft = WithoutSequence<AssistantStreamEvent>;
+
 export async function completeAssistantForUser(
   db: Database,
   userId: string,
@@ -246,7 +249,7 @@ export async function completeAssistantForUser(
     return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn };
   });
   let sequence = 0;
-  const emit = async (draft: Omit<AssistantStreamEvent, 'sequence'>) => {
+  const emit = async (draft: AssistantStreamDraft) => {
     if (!events) return;
     sequence += 1;
     await events(assistantStreamEventSchema.parse({ ...draft, sequence }));
