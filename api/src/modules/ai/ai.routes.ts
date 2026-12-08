@@ -1,14 +1,15 @@
-import { assistantTurnRequestSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema } from '@ledgercraft/contracts';
+import { assistantTurnRequestSchema, assistantTurnStatusSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema, type AssistantStreamEvent } from '@ledgercraft/contracts';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
+import { apiError } from '../../http-error';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
 import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempotency';
 import { resolveLimits } from './assistant.config';
 import { createWorkersAiAssistantModel } from './assistant.workers';
 import * as assistantService from './assistant.service';
-import { AssistantTurnFailure } from './assistant.service';
+import { AssistantTurnFailure, AssistantTurnInFlight } from './assistant.service';
 import * as chatService from './chat';
 import * as aiService from './scanner';
 import * as conversationService from '../conversations/conversations.service';
@@ -61,20 +62,74 @@ export function aiRoutes() {
       const runtime = { ...configured, model };
       const schedule = (work: Promise<void>) => scheduleAssistantWork(c, work);
       if (wantsAssistantEventStream(c)) {
+        const queued: AssistantStreamEvent[] = [];
+        let writer: ((event: AssistantStreamEvent) => Promise<void>) | undefined;
+        let clientGone = false;
+        let chain: Promise<void> = Promise.resolve();
+        const emit = (event: AssistantStreamEvent) => {
+          chain = chain.then(async () => {
+            if (clientGone) return;
+            if (!writer) {
+              queued.push(event);
+              return;
+            }
+            try {
+              await writer(event);
+            } catch {
+              clientGone = true;
+            }
+          });
+          return chain;
+        };
+        const turn = assistantService.completeAssistantForUser(
+          db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule, emit,
+        );
+        scheduleAssistantWork(c, turn.then(() => undefined, () => undefined));
         return streamSSE(c, async (stream) => {
-          await assistantService.completeAssistantForUser(
-            db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule,
-            async (event) => {
-              await stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(event) });
-            },
-            c.req.raw.signal,
-          );
+          const requestSignal = c.req.raw.signal;
+          writer = async (event) => {
+            if (clientGone || requestSignal.aborted) {
+              clientGone = true;
+              return;
+            }
+            let removeAbort: () => void = () => undefined;
+            const aborted = new Promise<never>((_, reject) => {
+              const fail = () => reject(new Error('The assistant client disconnected.'));
+              if (requestSignal.aborted) fail();
+              else requestSignal.addEventListener('abort', fail, { once: true });
+              removeAbort = () => requestSignal.removeEventListener('abort', fail);
+            });
+            try {
+              await Promise.race([
+                stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(event) }),
+                aborted,
+              ]);
+            } finally {
+              removeAbort();
+            }
+          };
+          chain = chain.then(async () => {
+            while (queued.length > 0 && !clientGone) {
+              const event = queued.shift();
+              if (!event) return;
+              try {
+                await writer?.(event);
+              } catch {
+                clientGone = true;
+              }
+            }
+          });
+          await chain;
+          await turn;
         });
       }
       try {
-        const response = await assistantService.completeAssistantForUser(
+        const turn = assistantService.completeAssistantForUser(
           db, user.id, input, runtime, c.get('capabilities'), c.get('requestId'), idempotency, workersAi, schedule,
         );
+        scheduleAssistantWork(c, turn.then(() => undefined, () => undefined));
+        const response = await turn;
+        if (response instanceof AssistantTurnInFlight) return c.json(assistantTurnStatusSchema.parse(response.status));
         if (!response) throw new Error('The assistant returned an unusable response. Nothing was saved.');
         return c.json(response);
       } catch (error) {
@@ -88,6 +143,22 @@ export function aiRoutes() {
           },
         }, error.status);
       }
+    });
+
+    routes.get(`${prefix}/ai/assistant/turns/:id`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const turnId = z.string().uuid().parse(c.req.param('id'));
+      const turn = await assistantService.readAssistantTurnForUser(db, user.id, turnId);
+      if (!turn) throw apiError(404, 'NOT_FOUND', 'Turn not found');
+      return c.json(turn);
+    });
+
+    routes.post(`${prefix}/ai/assistant/turns/:id/cancel`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const turnId = z.string().uuid().parse(c.req.param('id'));
+      const turn = await assistantService.cancelAssistantTurnForUser(db, user.id, turnId);
+      if (!turn) throw apiError(404, 'NOT_FOUND', 'Turn not found');
+      return c.json(turn);
     });
 
     routes.get(`${prefix}/ai/assistant/conversations`, async (c) => {

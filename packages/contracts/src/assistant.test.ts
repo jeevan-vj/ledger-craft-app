@@ -128,11 +128,13 @@ describe('assistant contracts', () => {
 
   it('accepts an ordered assistant stream and rejects tool arguments on a tool start', () => {
     const conversationId = '33333333-3333-4333-8333-333333333333';
+    const turnId = '44444444-4444-4444-8444-444444444444';
     expect(assistantStreamEventSchema.parse({
       sequence: 1,
       type: 'turn.started',
       conversationId,
-    })).toMatchObject({ sequence: 1, type: 'turn.started' });
+      turnId,
+    })).toMatchObject({ sequence: 1, type: 'turn.started', turnId });
     const started = assistantStreamEventSchema.parse({
       sequence: 2,
       type: 'tool.started',

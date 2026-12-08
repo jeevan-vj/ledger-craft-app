@@ -306,7 +306,7 @@ describe('assistant conversation titles', () => {
       const { waited, execution } = recordedExecution();
       const response = await postTurn(app, cookie, { message: PROMPT, conversationId: conversation.id }, execution);
       expect(response.status).toBe(200);
-      expect(waited).toHaveLength(0);
+      expect(waited).toHaveLength(1);
       expect(await titleOf(app, cookie, conversation.id)).toBe('My plumbing jobs');
       expect(attempts).toBe(0);
     });
@@ -339,7 +339,7 @@ describe('assistant conversation titles', () => {
       release();
       const response = await pending;
       expect(response.status).toBe(200);
-      await waited[0];
+      await Promise.all(waited);
       expect(await titleOf(app, cookie, id!)).toBe('Sarah jobs');
     });
   });
@@ -370,7 +370,7 @@ describe('assistant conversation titles', () => {
       release();
       const response = await pending;
       expect(response.status).toBe(200);
-      await waited[0];
+      await Promise.all(waited);
       expect(await titleOf(app, cookie, id!)).toBe('Assistant');
     });
   });
@@ -397,7 +397,7 @@ describe('assistant conversation titles', () => {
       expect(removed.status).toBe(204);
       release();
       const response = await pending;
-      await waited[0];
+      await Promise.all(waited);
       const text = await response.text();
       expect(text).not.toContain('STALE_SHOULD_NOT_LEAK');
       const [invoiceCount] = await db.select({ value: count() }).from(invoices);
@@ -433,10 +433,10 @@ describe('assistant conversation titles', () => {
       ]);
       const body = await response.json() as { conversationId?: string };
       expect(response.status, JSON.stringify(body)).toBe(200);
-      expect(waited).toHaveLength(1);
+      expect(waited).toHaveLength(2);
       expect(await titleOf(app, cookie, body.conversationId!)).toBe('Assistant');
       release();
-      await waited[0];
+      await Promise.all(waited);
       expect(await titleOf(app, cookie, body.conversationId!)).toBe('Invoice Sarah plumbing');
     });
   });
@@ -456,15 +456,15 @@ describe('assistant conversation titles', () => {
       const first = await send();
       const firstBody = await first.json() as { conversationId?: string };
       expect(first.status).toBe(200);
-      await waited[0];
+      await Promise.all(waited);
       expect(await titleOf(app, cookie, firstBody.conversationId!)).toBe('Invoice Sarah plumbing');
       expect(attempts).toBe(1);
-      expect(waited).toHaveLength(1);
+      expect(waited).toHaveLength(2);
       const replay = await send();
       const replayBody = await replay.json() as { conversationId?: string };
       expect(replay.status).toBe(200);
       expect(replayBody.conversationId).toBe(firstBody.conversationId);
-      expect(waited).toHaveLength(1);
+      expect(waited).toHaveLength(3);
       expect(attempts).toBe(1);
     });
   });

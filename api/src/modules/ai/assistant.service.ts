@@ -1,11 +1,14 @@
 import {
   assistantStreamEventSchema,
   assistantTurnResponseSchema,
+  assistantTurnStatusSchema,
   invoiceSchema,
   previewAssistantProposalResponseSchema,
   type AssistantStreamEvent,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
+  type AssistantPart,
+  type AssistantTurnStatus,
   type CreateInvoiceRequest,
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
@@ -33,16 +36,22 @@ import type { WorkersAiBinding } from './workers-ai';
 import {
   claimInitialAssistantTitle,
   ensureAssistantConversation,
+  findAssistantTurnByIdempotency,
   findProposal,
+  finishAssistantTurn,
+  getAssistantTurnForActor,
   insertAssistantEvent,
   insertAssistantPrompt,
+  insertAssistantTurn,
   markProposalSaved,
   purgeAssistantRetention,
+  saveAssistantTurnProgress,
   storeAssistantTurn,
   updateAssistantEvent,
   usageSince,
   type AssistantOutcome,
 } from './assistant.store';
+import { abortAssistantTurn, isAssistantTurnIdempotencyConflict, stopTrackingAssistantTurn, trackAssistantTurn } from './assistant.turns';
 import type { AssistantProposal } from '@ledgercraft/contracts';
 
 const DISABLED = 'The assistant is turned off. Use Invoices to continue.';
@@ -212,6 +221,14 @@ function cancelledTurn(): Error {
   return Object.assign(new Error('The assistant turn was cancelled.'), { name: 'AssistantCancelled' });
 }
 
+export class AssistantTurnInFlight {
+  constructor(readonly status: AssistantTurnStatus) {}
+}
+
+function withTurnId<T extends { turnId?: string }>(body: T, turnId: string | undefined): T {
+  return turnId ? { ...body, turnId } : body;
+}
+
 export async function completeAssistantForUser(
   db: Database,
   userId: string,
@@ -223,19 +240,30 @@ export async function completeAssistantForUser(
   workersAi?: WorkersAiBinding,
   schedule?: (work: Promise<void>) => void,
   events?: AssistantEventSink,
-  signal?: AbortSignal,
-): Promise<AssistantTurnResponse | undefined> {
+): Promise<AssistantTurnResponse | AssistantTurnInFlight | undefined> {
   assertEnabled(capabilities);
   if (!runtime?.model) throw apiError(503, 'ASSISTANT_UNAVAILABLE', UNAVAILABLE);
   const limits = resolveLimits(runtime);
   const now = runtime.now ?? new Date();
   const retentionDays = runtime.retentionDays ?? ASSISTANT_DEFAULTS.retentionDays;
-  const gate = await withOrganisationTx(db, userId, async (tx, ctx) => {
+  const openGate = () => withOrganisationTx(db, userId, async (tx, ctx) => {
     if (idempotency) {
       const existing = await getIdempotencyRecord(tx, ctx, idempotency);
       if (existing) {
         assertReplayMatches(existing.requestHash, idempotency.requestHash);
-        return { kind: 'replay' as const, response: assistantTurnResponseSchema.parse(existing.responseBody) };
+        const stored = assistantTurnResponseSchema.parse(existing.responseBody);
+        const turn = stored.turnId ? undefined : await findAssistantTurnByIdempotency(tx, ctx.organisationId, userId, idempotency.key);
+        return { kind: 'replay' as const, response: withTurnId(stored, turn?.id) };
+      }
+      const inflight = await findAssistantTurnByIdempotency(tx, ctx.organisationId, userId, idempotency.key);
+      if (inflight) {
+        if (inflight.status === 'completed' && inflight.parts.length > 0) {
+          return {
+            kind: 'replay' as const,
+            response: { conversationId: inflight.conversationId, parts: inflight.parts, turnId: inflight.id },
+          };
+        }
+        return { kind: 'inflight' as const, status: inflight };
       }
     }
     await purgeAssistantRetention(tx, ctx.organisationId, now, retentionDays);
@@ -250,18 +278,39 @@ export async function completeAssistantForUser(
     const messageId = await insertAssistantPrompt(tx, ctx, conversationId, input.message);
     const titleThisTurn = await claimInitialAssistantTitle(tx, ctx, conversationId, requestId);
     const eventId = await insertAssistantEvent(tx, { organisationId: ctx.organisationId, userId, requestId, action: 'turn', outcome: 'reply', costUsd: reservedCost });
-    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn };
+    const turnId = await insertAssistantTurn(tx, {
+      organisationId: ctx.organisationId,
+      userId,
+      conversationId,
+      requestId,
+      idempotencyKey: idempotency?.key,
+    });
+    return { kind: 'ready' as const, conversationId, eventId, reservedCost, messageId, titleThisTurn, turnId };
   });
+  let gate: Awaited<ReturnType<typeof openGate>>;
+  try {
+    gate = await openGate();
+  } catch (error) {
+    if (!idempotency || !isAssistantTurnIdempotencyConflict(error)) throw error;
+    const existing = await withOrganisationTx(db, userId, (tx, ctx) => findAssistantTurnByIdempotency(tx, ctx.organisationId, userId, idempotency.key));
+    if (!existing) throw error;
+    gate = existing.status === 'completed' && existing.parts.length > 0
+      ? { kind: 'replay' as const, response: { conversationId: existing.conversationId, parts: existing.parts, turnId: existing.id } }
+      : { kind: 'inflight' as const, status: existing };
+  }
   let sequence = 0;
+  let clientGone = false;
+  const cancelController = new AbortController();
   const emit = async (draft: AssistantStreamDraft) => {
-    if (signal?.aborted) throw cancelledTurn();
-    if (!events) return;
+    if (cancelController.signal.aborted) throw cancelledTurn();
+    if (!events || clientGone) return;
     sequence += 1;
     try {
       await events(assistantStreamEventSchema.parse({ ...draft, sequence }));
     } catch (error) {
-      if (signal?.aborted) throw cancelledTurn();
-      throw error;
+      if (cancelController.signal.aborted) throw cancelledTurn();
+      clientGone = true;
+      if (error instanceof Error && error.name === 'AssistantCancelled') throw error;
     }
   };
   const text = createTextCoalescer(async (chunk) => {
@@ -270,10 +319,23 @@ export async function completeAssistantForUser(
   });
   if (gate.kind === 'replay') {
     if (events) {
-      await emit({ type: 'turn.started', conversationId: gate.response.conversationId });
-      await emit({ type: 'turn.completed', conversationId: gate.response.conversationId, parts: gate.response.parts });
+      await emit({
+        type: 'turn.started',
+        conversationId: gate.response.conversationId,
+        ...(gate.response.turnId ? { turnId: gate.response.turnId } : {}),
+      });
+      await emit({
+        type: 'turn.completed',
+        conversationId: gate.response.conversationId,
+        parts: gate.response.parts,
+        ...(gate.response.turnId ? { turnId: gate.response.turnId } : {}),
+      });
     }
     return gate.response;
+  }
+  if (gate.kind === 'inflight') {
+    if (events) await emit({ type: 'turn.started', conversationId: gate.status.conversationId, turnId: gate.status.id });
+    return new AssistantTurnInFlight(gate.status);
   }
   if (gate.kind === 'blocked') {
     if (events) {
@@ -302,8 +364,10 @@ export async function completeAssistantForUser(
     }));
   };
 
+  trackAssistantTurn(gate.turnId, cancelController);
+  const progress: AssistantPart[] = [];
   try {
-    await emit({ type: 'turn.started', conversationId: gate.conversationId });
+    await emit({ type: 'turn.started', conversationId: gate.conversationId, turnId: gate.turnId });
     const budget = resolveAssistantTurnBudget(runtime);
     const loop = await runAssistantLoop({
       db,
@@ -315,19 +379,28 @@ export async function completeAssistantForUser(
       now,
       maxSteps: budget.maxSteps,
       timeoutMs: budget.timeoutMs,
-      signal,
+      signal: cancelController.signal,
+      isCancelled: async () => {
+        const current = await withOrganisationTx(db, userId, (tx, ctx) => getAssistantTurnForActor(tx, ctx.organisationId, userId, gate.turnId));
+        return current?.status === 'cancelled';
+      },
       onToolStart: async (name) => {
         if (ASSISTANT_TOOL_EVENT_NAME.test(name)) await emit({ type: 'tool.started', name });
       },
       onToolResult: async (parts) => {
         const visible = parts.filter((part) => part.type !== 'proposal');
-        if (visible.length) await emit({ type: 'tool.result', parts: visible });
+        if (!visible.length) return;
+        progress.push(...visible);
+        await withOrganisationTx(db, userId, (tx, ctx) => saveAssistantTurnProgress(tx, ctx.organisationId, userId, gate.turnId, progress));
+        await emit({ type: 'tool.result', parts: visible });
       },
     });
     await text.flush();
     const costUsd = tokenCostUsd(loop.inputTokens, loop.outputTokens, limits);
-    const response: AssistantTurnResponse = { conversationId: gate.conversationId, parts: loop.parts };
+    const response: AssistantTurnResponse = { conversationId: gate.conversationId, parts: loop.parts, turnId: gate.turnId };
     await withOrganisationTx(db, userId, async (tx, ctx) => {
+      const finished = await finishAssistantTurn(tx, ctx.organisationId, userId, gate.turnId, { status: 'completed', parts: loop.parts });
+      if (!finished) throw cancelledTurn();
       await updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
         outcome: loop.outcome,
         toolNames: loop.toolNames,
@@ -345,13 +418,15 @@ export async function completeAssistantForUser(
     scheduleTitle();
     const storedProposals = response.parts.filter((part) => part.type === 'proposal');
     if (storedProposals.length) await emit({ type: 'tool.result', parts: storedProposals });
-    await emit({ type: 'turn.completed', conversationId: response.conversationId, parts: response.parts });
+    await emit({ type: 'turn.completed', conversationId: response.conversationId, parts: response.parts, turnId: gate.turnId });
     return response;
   } catch (error) {
-    const cancelled = signal?.aborted || (error instanceof Error && error.name === 'AssistantCancelled');
+    const cancelled = cancelController.signal.aborted || (error instanceof Error && error.name === 'AssistantCancelled');
     if (cancelled) {
+      await withOrganisationTx(db, userId, (tx, ctx) => finishAssistantTurn(tx, ctx.organisationId, userId, gate.turnId, { status: 'cancelled' }));
       scheduleTitle();
-      return undefined;
+      const status = await withOrganisationTx(db, userId, (tx, ctx) => getAssistantTurnForActor(tx, ctx.organisationId, userId, gate.turnId));
+      return status ? new AssistantTurnInFlight(status) : undefined;
     }
     try {
       await text.flush();
@@ -360,9 +435,18 @@ export async function completeAssistantForUser(
     }
     const outcome = failureOutcome(error);
     if (outcome) {
-      await withOrganisationTx(db, userId, (tx, ctx) => updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
-        outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
-      }));
+      const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
+      const message = (error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.').slice(0, 500);
+      await withOrganisationTx(db, userId, async (tx, ctx) => {
+        await finishAssistantTurn(tx, ctx.organisationId, userId, gate.turnId, {
+          status: 'failed',
+          errorCode: code,
+          errorMessage: message,
+        });
+        await updateAssistantEvent(tx, ctx.organisationId, gate.eventId, {
+          outcome, toolNames: [], inputTokens: 0, outputTokens: 0, costUsd: gate.reservedCost,
+        });
+      });
     }
     scheduleTitle();
     if (!outcome) throw error;
@@ -374,7 +458,28 @@ export async function completeAssistantForUser(
       return undefined;
     }
     throw new AssistantTurnFailure(status, code, message, gate.conversationId);
+  } finally {
+    stopTrackingAssistantTurn(gate.turnId);
   }
+}
+
+export async function readAssistantTurnForUser(db: Database, userId: string, turnId: string): Promise<AssistantTurnStatus | undefined> {
+  const status = await withOrganisationTx(db, userId, (tx, ctx) => getAssistantTurnForActor(tx, ctx.organisationId, userId, turnId));
+  return status ? assistantTurnStatusSchema.parse(status) : undefined;
+}
+
+export async function cancelAssistantTurnForUser(db: Database, userId: string, turnId: string): Promise<AssistantTurnStatus | undefined> {
+  const status = await withOrganisationTx(db, userId, async (tx, ctx) => {
+    const current = await getAssistantTurnForActor(tx, ctx.organisationId, userId, turnId);
+    if (!current) return undefined;
+    if (current.status === 'running' || current.status === 'queued') {
+      await finishAssistantTurn(tx, ctx.organisationId, userId, turnId, { status: 'cancelled' });
+      abortAssistantTurn(turnId);
+      return getAssistantTurnForActor(tx, ctx.organisationId, userId, turnId);
+    }
+    return current;
+  });
+  return status ? assistantTurnStatusSchema.parse(status) : undefined;
 }
 
 function failureOutcome(error: unknown): Extract<AssistantOutcome, 'timeout' | 'invalid_output'> | undefined {

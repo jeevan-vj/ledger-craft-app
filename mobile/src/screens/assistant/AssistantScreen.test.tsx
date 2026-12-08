@@ -6,8 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { AssistantProposal } from '@ledgercraft/contracts';
 import { AuthApiError } from '@/features/auth/api/http';
 import { getMe } from '@/features/auth/api/authApi';
-import { askAssistant, deleteAssistantConversation, getAssistantConversation, listAssistantConversations, previewAssistantProposal, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
-import { assistantConversationKey } from '@/features/assistant/model/assistantSession';
+import { askAssistant, cancelAssistantTurn, deleteAssistantConversation, getAssistantConversation, getAssistantTurn, listAssistantConversations, previewAssistantProposal, saveAssistantDraft } from '@/features/assistant/api/assistantApi';
+import { assistantConversationKey, assistantTurnKey, writeAssistantTurnId } from '@/features/assistant/model/assistantSession';
 import { proposalEditsKey } from '@/features/assistant/model/proposalEditsStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getServerCapabilities } from '@/services/capabilitiesService';
@@ -15,12 +15,24 @@ import { darkPalette } from '@/theme/tokens';
 import AssistantScreen from './AssistantScreen';
 
 jest.mock('@/features/assistant/api/assistantApi', () => ({
+  AssistantTurnPending: class AssistantTurnPending extends Error {
+    turnId: string;
+    conversationId: string;
+    constructor(turnId: string, conversationId: string) {
+      super('The assistant turn is still running.');
+      this.name = 'AssistantTurnPending';
+      this.turnId = turnId;
+      this.conversationId = conversationId;
+    }
+  },
   askAssistant: jest.fn(),
   saveAssistantDraft: jest.fn(),
   previewAssistantProposal: jest.fn(),
   listAssistantConversations: jest.fn(async () => []),
   getAssistantConversation: jest.fn(async () => null),
   deleteAssistantConversation: jest.fn(async () => undefined),
+  getAssistantTurn: jest.fn(async () => null),
+  cancelAssistantTurn: jest.fn(async () => null),
   partsFromMetadata: jest.fn((metadata: { parts?: unknown } | null, fallback: string) => (
     Array.isArray(metadata?.parts) ? metadata.parts : [{ type: 'text', text: fallback }]
   )),
@@ -238,6 +250,10 @@ describe('assistant chat', () => {
     jest.mocked(getAssistantConversation).mockResolvedValue(null);
     jest.mocked(deleteAssistantConversation).mockReset();
     jest.mocked(deleteAssistantConversation).mockResolvedValue(undefined);
+    jest.mocked(getAssistantTurn).mockReset();
+    jest.mocked(getAssistantTurn).mockResolvedValue(null);
+    jest.mocked(cancelAssistantTurn).mockReset();
+    jest.mocked(cancelAssistantTurn).mockResolvedValue(null);
     jest.mocked(getMe).mockReset();
     jest.mocked(getMe).mockResolvedValue(null);
     await AsyncStorage.clear();
@@ -749,6 +765,60 @@ describe('assistant chat', () => {
     expect(screen.getByText('No outstanding invoices.')).toBeTruthy();
     expect(screen.queryByText('Checking the books')).toBeNull();
     expect(screen.queryByText('Using list_outstanding')).toBeNull();
+  });
+
+  it('recovers a finished turn after the screen remounts', async () => {
+    const turnId = '66666666-6666-4666-8666-666666666666';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await writeAssistantTurnId('user-1', '11111111-1111-4111-8111-111111111111', turnId);
+    jest.mocked(getAssistantTurn)
+      .mockResolvedValueOnce({ id: turnId, conversationId, status: 'running', parts: [], error: null })
+      .mockResolvedValueOnce({ id: turnId, conversationId, status: 'completed', parts: [{ type: 'text', text: 'No outstanding invoices.' }], error: null });
+    const screen = renderScreen();
+    expect(await screen.findByText('Recovering this turn')).toBeTruthy();
+    expect(await screen.findByText('No outstanding invoices.')).toBeTruthy();
+  });
+
+  it('shows a failed turn and stops polling', async () => {
+    const turnId = '77777777-7777-4777-8777-777777777777';
+    jest.mocked(getMe).mockResolvedValue({
+      user: { id: 'user-1', email: 'owner@example.test', name: 'Owner' },
+      organisation: { id: '11111111-1111-4111-8111-111111111111', name: 'Kauri' },
+      membership: { role: 'owner' },
+      permissions: [],
+    } as never);
+    await writeAssistantTurnId('user-1', '11111111-1111-4111-8111-111111111111', turnId);
+    jest.mocked(getAssistantTurn).mockResolvedValue({
+      id: turnId,
+      conversationId,
+      status: 'failed',
+      parts: [],
+      error: { code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' },
+    });
+    const screen = renderScreen();
+    expect(await screen.findByText('The assistant took too long. Nothing was saved. Use Invoices to continue.')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(jest.mocked(getAssistantTurn)).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the server to cancel the running turn', async () => {
+    const turnId = '66666666-6666-4666-8666-666666666666';
+    jest.mocked(askAssistant).mockImplementation(async (_body, signal, _key, onEvent) => {
+      onEvent?.({ sequence: 1, type: 'turn.started', conversationId, turnId });
+      await new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+      return { conversationId, parts: [{ type: 'text', text: 'Done.' }] };
+    });
+    const screen = await ask('Who owes me money?');
+    fireEvent.press(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(jest.mocked(cancelAssistantTurn)).toHaveBeenCalledWith(turnId));
+    expect(await screen.findByText('This turn was cancelled. Nothing was saved.')).toBeTruthy();
   });
 });
 

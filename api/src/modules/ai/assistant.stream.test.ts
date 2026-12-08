@@ -3,6 +3,7 @@ import type { AssistantTurnResponse } from '@ledgercraft/contracts';
 import { assistantTurnResponseSchema } from '@ledgercraft/contracts';
 import { eq } from 'drizzle-orm';
 import { beforeAll } from 'vitest';
+import { assistantTurns } from '../../db/schema/assistant-turns';
 import { conversationMessages } from '../../db/schema/conversations';
 import { apiError } from '../../http-error';
 import { assertLocalDatabaseReachable } from '../../test/harness';
@@ -173,22 +174,40 @@ describe('assistant event stream', () => {
     });
   });
 
-  it('does not report cancel as a timeout when the model rejects the abort', async () => {
-    await withAssistantClient({ model: timeoutOnAbortModel(), timeoutMs: 5_000 }, async ({ app, db, cookie }) => {
+  it('finishes the turn after the client disconnects', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const model: AssistantModel = {
+      async complete() {
+        await held;
+        return { text: 'Noted.', toolCalls: [], inputTokens: 1, outputTokens: 1 };
+      },
+    };
+    await withAssistantClient({ model, timeoutMs: 5_000 }, async ({ app, db, cookie }) => {
       const controller = new AbortController();
       const pending = Promise.resolve(app.fetch(new Request('http://localhost:8080/api/ai/assistant', {
         method: 'POST',
         signal: controller.signal,
         headers: { Origin: 'http://localhost:8080', 'Content-Type': 'application/json', Cookie: cookie, ...STREAM },
-        body: JSON.stringify({ message: 'Invoice Sarah for plumbing' }),
+        body: JSON.stringify({ message: 'Who is owed money?' }),
       })));
       await new Promise((resolve) => setTimeout(resolve, 40));
       controller.abort();
-      const response = await pending.catch((error: unknown) => error);
-      if (response instanceof Response) {
-        const events = parseSse(await response.text().catch(() => ''));
-        expect(events.some((event) => event.code === 'ASSISTANT_TIMEOUT')).toBe(false);
+      await pending.catch(() => undefined);
+      release();
+      let turnId = '';
+      for (let attempt = 0; attempt < 40 && !turnId; attempt += 1) {
+        const rows = await db.select().from(assistantTurns);
+        const completed = rows.find((row) => row.status === 'completed');
+        if (completed) turnId = completed.id;
+        else await new Promise((resolve) => setTimeout(resolve, 25));
       }
+      expect(turnId).toMatch(/^[0-9a-f-]{36}$/i);
+      const status = await app.request(`/api/ai/assistant/turns/${turnId}`, { headers: { Cookie: cookie } });
+      expect(status.status).toBe(200);
+      const body = await status.json() as { status: string; parts: Array<{ type: string; text?: string }> };
+      expect(body.status).toBe('completed');
+      expect(body.parts.some((part) => part.type === 'text')).toBe(true);
       const rows = await assistantRows(db);
       expect(rows.invoices).toBe(0);
       expect(rows.proposals).toHaveLength(0);

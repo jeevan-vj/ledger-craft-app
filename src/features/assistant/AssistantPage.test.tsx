@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { resetServerCapabilitiesForTests } from '@/services/capabilitiesService';
 import { AssistantPage } from './AssistantPage';
+import { assistantTurnKey } from './assistantSession';
 
 vi.mock('@/context/StableAuthContext', () => ({
   useAuth: () => ({
@@ -818,6 +819,87 @@ describe('Assistant page', () => {
     expect(message).toHaveValue('Who owes me money?');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(rejectTurn).toBeTypeOf('function');
+  });
+
+  it('recovers a finished turn after reload', async () => {
+    const turnId = '66666666-6666-4666-8666-666666666666';
+    localStorage.setItem(assistantTurnKey('user-1', 'org-1'), turnId);
+    let reads = 0;
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes(`/api/ai/assistant/turns/${turnId}`)) {
+        reads += 1;
+        if (reads === 1) return json({ id: turnId, conversationId: CONVO, status: 'running', parts: [], error: null });
+        return json({
+          id: turnId,
+          conversationId: CONVO,
+          status: 'completed',
+          parts: [{ type: 'text', text: 'No outstanding invoices.' }],
+          error: null,
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    expect(await screen.findByText('Recovering this turn')).toBeInTheDocument();
+    expect(await screen.findByText('No outstanding invoices.')).toBeInTheDocument();
+  });
+
+  it('stops polling when a recovered turn has failed', async () => {
+    const turnId = '77777777-7777-4777-8777-777777777777';
+    localStorage.setItem(assistantTurnKey('user-1', 'org-1'), turnId);
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes(`/api/ai/assistant/turns/${turnId}`)) {
+        return json({
+          id: turnId,
+          conversationId: CONVO,
+          status: 'failed',
+          parts: [],
+          error: { code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' },
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The assistant took too long. Nothing was saved. Use Invoices to continue.');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const reads = fetchMock.mock.calls.filter((call) => String(call[0]).includes(`/api/ai/assistant/turns/${turnId}`));
+    expect(reads).toHaveLength(1);
+  });
+
+  it('asks the server to cancel the running turn', async () => {
+    const turnId = '66666666-6666-4666-8666-666666666666';
+    const encoder = new TextEncoder();
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes('/cancel')) {
+        return json({ id: turnId, conversationId: CONVO, status: 'cancelled', parts: [], error: null });
+      }
+      if (url.endsWith('/api/ai/assistant')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sequence: 1, type: 'turn.started', conversationId: CONVO, turnId })}\n\n`));
+            init?.signal?.addEventListener('abort', () => {
+              try { controller.close(); } catch { /* The reader already stopped. */ }
+            });
+          },
+        });
+        return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = userEvent.setup();
+    const message = await screen.findByRole('textbox', { name: 'Message' });
+    await user.type(message, 'Who owes me money?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some((call) => String(call[0]).includes(`/api/ai/assistant/turns/${turnId}/cancel`) && (call[1] as RequestInit | undefined)?.method === 'POST')).toBe(true));
+    expect(await screen.findByText('This turn was cancelled. Nothing was saved.')).toBeInTheDocument();
   });
 
   it('hides the shell entry and offers the invoice form when the assistant is off', async () => {

@@ -13,6 +13,13 @@ export const ASSISTANT_DEFAULTS = {
   retentionDays: 90,
 } as const;
 
+/** A running row older than the turn budget plus this margin is treated as timed out. */
+export const ASSISTANT_TURN_STALE_MARGIN_MS = 5_000;
+
+export function assistantTurnStaleAfterMs(): number {
+  return ASSISTANT_DEFAULTS.timeoutMs + ASSISTANT_TURN_STALE_MARGIN_MS;
+}
+
 export type AssistantLimits = {
   dailyMessages: number;
   perMinute: number;

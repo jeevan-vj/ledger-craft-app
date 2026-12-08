@@ -3,6 +3,7 @@ import {
   assistantPartSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
+  assistantTurnStatusSchema,
   conversationSchema,
   invoiceSchema,
   previewAssistantProposalRequestSchema,
@@ -14,6 +15,7 @@ import {
   type AssistantTurnRequest,
   type ConversationDto,
   type AssistantTurnResponse,
+  type AssistantTurnStatus,
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
   type SaveAssistantDraftRequest,
@@ -23,6 +25,18 @@ import { apiFetch, apiRequest, AuthApiError, rejectFailedResponse } from '@/feat
 import { takeAssistantSseEvents } from '@/features/assistant/model/assistantStream';
 
 const savedDraftSchema = invoiceSchema.pick({ id: true, status: true });
+
+export class AssistantTurnPending extends Error {
+  readonly turnId: string;
+  readonly conversationId: string;
+
+  constructor(turnId: string, conversationId: string) {
+    super('The assistant turn is still running.');
+    this.name = 'AssistantTurnPending';
+    this.turnId = turnId;
+    this.conversationId = conversationId;
+  }
+}
 
 export type SavedAssistantDraft = { id: string; status: string };
 
@@ -39,11 +53,13 @@ async function readAssistantEventStream(response: Response, onEvent: (event: Ass
   let rest = '';
   let turn: AssistantTurnResponse | undefined;
   let failed: { code: string; message: string; conversationId?: string } | undefined;
+  let started: { turnId: string; conversationId: string } | undefined;
   const apply = (chunk: string, ended: boolean) => {
     const taken = takeAssistantSseEvents(`${rest}${chunk}`, onEvent, ended);
     rest = taken.rest;
     if (taken.response) turn = taken.response;
     if (taken.failure) failed = taken.failure;
+    if (taken.started) started = taken.started;
   };
   if (!reader) apply(await response.text(), true);
   else {
@@ -57,6 +73,7 @@ async function readAssistantEventStream(response: Response, onEvent: (event: Ass
     }
   }
   if (failed) throw new AuthApiError(failed.message, streamFailureStatus(failed.code), failed.code, undefined, failed.conversationId);
+  if (!turn && started) throw new AssistantTurnPending(started.turnId, started.conversationId);
   if (!turn) {
     throw new AuthApiError('The assistant returned an unusable response. Nothing was saved.', response.status, 'ASSISTANT_OUTPUT_INVALID');
   }
@@ -84,6 +101,27 @@ export async function askAssistant(
     return readAssistantEventStream(response, onEvent ?? (() => undefined));
   }
   return assistantTurnResponseSchema.parse(await response.json());
+}
+
+export async function getAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
+  try {
+    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}`));
+  } catch (error) {
+    if (error instanceof AuthApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function cancelAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
+  try {
+    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}/cancel`, {
+      method: 'POST',
+      body: '{}',
+    }));
+  } catch (error) {
+    if (error instanceof AuthApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export async function saveAssistantDraft(input: SaveAssistantDraftRequest, idempotencyKey: string): Promise<SavedAssistantDraft> {

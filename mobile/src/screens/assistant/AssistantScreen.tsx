@@ -20,14 +20,17 @@ import { ProposalCard } from '@/components/assistant/ProposalCard';
 import { getMe } from '@/features/auth/api/authApi';
 import { AuthApiError } from '@/features/auth/api/http';
 import {
+  AssistantTurnPending,
   askAssistant,
+  cancelAssistantTurn,
   deleteAssistantConversation,
   getAssistantConversation,
+  getAssistantTurn,
   listAssistantConversations,
   partsFromMetadata,
   saveAssistantDraft,
 } from '@/features/assistant/api/assistantApi';
-import { assistantSessionLabel, clearAssistantConversationId, readAssistantConversationId, writeAssistantConversationId } from '@/features/assistant/model/assistantSession';
+import { assistantSessionLabel, clearAssistantConversationId, clearAssistantTurnId, readAssistantConversationId, readAssistantTurnId, writeAssistantConversationId, writeAssistantTurnId } from '@/features/assistant/model/assistantSession';
 import { assistantScreenLink } from '@/features/assistant/model/assistantLinks';
 import { readAssistantFailure, type AssistantFailure } from '@/features/assistant/model/assistantFailure';
 import { applyAssistantStreamEvent } from '@/features/assistant/model/assistantStream';
@@ -132,6 +135,10 @@ export default function AssistantScreen() {
   const saveKeys = useRef(new Map<string, string>());
   const askAttempt = useRef<{ stamp: string; key: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const turnIdRef = useRef<string | null>(null);
+  const recoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoverGeneration = useRef(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const scopeRef = useRef<{ userId: string; organisationId: string } | null>(null);
   const conversationIdRef = useRef(conversationId);
   const itemsRef = useRef(items);
@@ -183,6 +190,11 @@ export default function AssistantScreen() {
     setDrafts(nextDrafts);
   };
 
+  useEffect(() => () => {
+    recoverGeneration.current += 1;
+    if (recoverTimer.current) clearTimeout(recoverTimer.current);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void getMe().then(async (me) => {
@@ -190,6 +202,8 @@ export default function AssistantScreen() {
       const scope = { userId: me.user.id, organisationId: me.organisation.id };
       scopeRef.current = scope;
       setScope(scope);
+      const storedTurn = await readAssistantTurnId(scope.userId, scope.organisationId);
+      if (!cancelled && storedTurn) void recoverTurn(scope, storedTurn);
       const stored = await readAssistantConversationId(scope.userId, scope.organisationId);
       if (cancelled || !stored) return;
       const conversation = await getAssistantConversation(stored);
@@ -262,6 +276,10 @@ export default function AssistantScreen() {
       const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey, (event) => {
         if (event.type === 'turn.started') {
           setConversationId(event.conversationId);
+          if (event.turnId) {
+            turnIdRef.current = event.turnId;
+            if (scopeRef.current) void writeAssistantTurnId(scopeRef.current.userId, scopeRef.current.organisationId, event.turnId);
+          }
           if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, event.conversationId);
         }
         if (event.type === 'tool.result' || event.type === 'turn.completed') void seedDrafts(event.parts);
@@ -282,6 +300,8 @@ export default function AssistantScreen() {
         }));
       });
       askAttempt.current = null;
+      turnIdRef.current = null;
+      if (scopeRef.current) void clearAssistantTurnId(scopeRef.current.userId, scopeRef.current.organisationId);
       if (scopeRef.current) void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, reply.conversationId);
       setConversationId(reply.conversationId);
       await seedDrafts(reply.parts);
@@ -291,6 +311,13 @@ export default function AssistantScreen() {
           : item
       )));
     } catch (error) {
+      if (error instanceof AssistantTurnPending) {
+        turnIdRef.current = error.turnId;
+        if (scopeRef.current) void writeAssistantTurnId(scopeRef.current.userId, scopeRef.current.organisationId, error.turnId);
+        setConversationId(error.conversationId);
+        void recoverTurn(scopeRef.current, error.turnId);
+        return;
+      }
       setItems((current) => current.filter((item) => item.id !== id && item.id !== liveId));
       setComposer(message);
       if (error instanceof AuthApiError && error.conversationId && scopeRef.current) {
@@ -304,11 +331,77 @@ export default function AssistantScreen() {
     }
   };
 
-  const cancel = () => abortRef.current?.abort();
+  const recoverTurn = async (
+    scope: { userId: string; organisationId: string } | null,
+    turnId: string,
+    generation = recoverGeneration.current,
+    attempt = 0,
+    startedAt = Date.now(),
+  ) => {
+    if (generation !== recoverGeneration.current) return;
+    const turn = await getAssistantTurn(turnId).catch(() => null);
+    if (generation !== recoverGeneration.current) return;
+    if (recoverTimer.current) clearTimeout(recoverTimer.current);
+    if (!turn) {
+      if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
+      setRunning(false);
+      return;
+    }
+    if (turn.status === 'running' || turn.status === 'queued') {
+      if (Date.now() - startedAt >= 40_000 || attempt >= 12) {
+        setRunning(false);
+        turnIdRef.current = null;
+        if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
+        setFailure({ code: 'ASSISTANT_TIMEOUT', message: 'The assistant took too long. Nothing was saved. Use Invoices to continue.' });
+        return;
+      }
+      setRunning(true);
+      setConversationId(turn.conversationId);
+      setItems((current) => current.some((item) => item.id === turnId) ? current : [
+        ...current,
+        { kind: 'assistant', id: turnId, conversationId: turn.conversationId, parts: turn.parts.map((part) => ({ id: randomId(), part })), status: 'Recovering this turn' },
+      ]);
+      const delay = [400, 800, 1_600, 3_200][Math.min(attempt, 3)] ?? 3_200;
+      recoverTimer.current = setTimeout(() => { void recoverTurn(scope, turnId, generation, attempt + 1, startedAt); }, delay);
+      return;
+    }
+    setRunning(false);
+    turnIdRef.current = null;
+    if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
+    if (turn.status === 'completed' && turn.parts.length > 0) {
+      setConversationId(turn.conversationId);
+      setItems((current) => {
+        const reply = { kind: 'assistant' as const, id: turnId, conversationId: turn.conversationId, parts: turn.parts.map((part) => ({ id: randomId(), part })) };
+        return current.some((item) => item.id === turnId) ? current.map((item) => item.id === turnId ? reply : item) : [...current, reply];
+      });
+      return;
+    }
+    if (turn.status === 'cancelled') setNotice('This turn was cancelled. Nothing was saved.');
+    if (turn.status === 'failed') {
+      setFailure({
+        code: turn.error?.code ?? 'ASSISTANT_TIMEOUT',
+        message: turn.error?.message ?? 'The assistant took too long. Nothing was saved. Use Invoices to continue.',
+      });
+    }
+  };
+
+  const cancel = () => {
+    const id = turnIdRef.current;
+    if (id) {
+      void cancelAssistantTurn(id);
+      setNotice('This turn was cancelled. Nothing was saved.');
+    }
+    abortRef.current?.abort();
+  };
 
   const clearChat = () => {
     const scope = scopeRef.current;
-    if (scope) void clearAssistantConversationId(scope.userId, scope.organisationId);
+    if (scope) {
+      void clearAssistantConversationId(scope.userId, scope.organisationId);
+      void clearAssistantTurnId(scope.userId, scope.organisationId);
+    }
+    turnIdRef.current = null;
+    setNotice(null);
     setConversationId(undefined);
     setItems([]);
     setDrafts({});
@@ -453,6 +546,7 @@ export default function AssistantScreen() {
             <PillButton label="Cancel" variant="secondary" onPress={cancel} />
           </View>
         ) : null}
+        {notice ? <Text style={theme.type.body}>{notice}</Text> : null}
         {failure ? (
           <View accessibilityRole="alert" style={[styles.error, { backgroundColor: theme.colors.dangerFill }]}>
             <Text style={[theme.type.body, { color: theme.colors.danger }]}>{failure.message}</Text>
