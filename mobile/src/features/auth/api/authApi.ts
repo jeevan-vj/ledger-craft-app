@@ -162,8 +162,8 @@ export async function settleGoogleReturn(url: string | null | undefined): Promis
 export async function signInWithGoogle(open: (url: string) => Promise<string | null> = openGoogleBrowser): Promise<void> {
   const providers = await getAuthProviders();
   if (!providers.google) throw new GoogleSignInError('Google sign-in is not available.', 'disabled');
-  const state = randomGoogleSecret();
-  const verifier = randomGoogleSecret();
+  const state = await randomGoogleSecret();
+  const verifier = await randomGoogleSecret();
   await savePendingGoogleSignIn({ state, verifier });
   const callbackURL = `${googleCallbackUrl}?state=${encodeURIComponent(state)}`;
   const response = await apiFetch('/api/auth/sign-in/social', {

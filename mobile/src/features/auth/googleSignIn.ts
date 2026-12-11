@@ -1,4 +1,5 @@
 import { AppState, Linking } from 'react-native';
+import * as ExpoCrypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 export const googleCallbackUrl = 'easybizinvoice://auth/google';
@@ -96,21 +97,37 @@ export function googleCallbackKind(error: string | null, description?: string | 
   return 'failed';
 }
 
+const base64UrlAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  let output = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const first = bytes[index]!;
+    const second = index + 1 < bytes.length ? bytes[index + 1]! : 0;
+    const third = index + 2 < bytes.length ? bytes[index + 2]! : 0;
+    const chunk = (first << 16) | (second << 8) | third;
+    output += base64UrlAlphabet[(chunk >> 18) & 63];
+    output += base64UrlAlphabet[(chunk >> 12) & 63];
+    if (index + 1 < bytes.length) output += base64UrlAlphabet[(chunk >> 6) & 63];
+    if (index + 2 < bytes.length) output += base64UrlAlphabet[chunk & 63];
+  }
+  return output;
 }
 
-export function randomGoogleSecret(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
+// Hermes has no global Web Crypto. getRandomBytesAsync uses the platform CSPRNG
+// and does not fall back to Math.random. SHA-256 is the platform digest.
+export async function randomGoogleSecret(): Promise<string> {
+  const bytes = await ExpoCrypto.getRandomBytesAsync(32);
   return bytesToBase64Url(bytes);
 }
 
 export async function sha256Base64Url(value: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
-  return bytesToBase64Url(digest);
+  const digest = await ExpoCrypto.digestStringAsync(
+    ExpoCrypto.CryptoDigestAlgorithm.SHA256,
+    value,
+    { encoding: ExpoCrypto.CryptoEncoding.BASE64 },
+  );
+  return digest.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
 export function openGoogleBrowser(url: string): Promise<string | null> {

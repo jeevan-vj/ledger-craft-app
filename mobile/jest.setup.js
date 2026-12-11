@@ -26,6 +26,32 @@ restoreWinterGlobal('structuredClone', () => nodeUtil.structuredClone ?? ((value
 // Note: @testing-library/jest-native is deprecated, matchers are built-in since v12.4+
 // No need to import extend-expect anymore
 
+// Hermes has no global crypto. Tests hide it and still need a real CSPRNG and SHA-256.
+// node:crypto is the Jest stand-in for expo-crypto's native module.
+jest.mock('expo-crypto', () => {
+  const { createHash, randomBytes } = require('node:crypto');
+  return {
+    CryptoDigestAlgorithm: {
+      SHA1: 'SHA-1',
+      SHA256: 'SHA-256',
+      SHA384: 'SHA-384',
+      SHA512: 'SHA-512',
+      MD2: 'MD2',
+      MD4: 'MD4',
+      MD5: 'MD5',
+    },
+    CryptoEncoding: { HEX: 'hex', BASE64: 'base64' },
+    getRandomBytesAsync(byteCount) {
+      return Promise.resolve(Uint8Array.from(randomBytes(byteCount)));
+    },
+    async digestStringAsync(algorithm, data, options) {
+      if (algorithm !== 'SHA-256') throw new Error(`Unexpected digest algorithm ${algorithm}`);
+      const encoding = options && options.encoding === 'base64' ? 'base64' : 'hex';
+      return createHash('sha256').update(data).digest(encoding);
+    },
+  };
+});
+
 // Mock Expo SecureStore
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(),
