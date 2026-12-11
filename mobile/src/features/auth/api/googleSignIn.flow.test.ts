@@ -1,6 +1,29 @@
+import { createHash } from 'node:crypto';
 import { clearCookies, getCookieHeader } from './cookieJar';
 import { GoogleSignInError, signInWithGoogle } from './authApi';
-import { clearPendingGoogleSignIn, loadPendingGoogleSignIn } from '../googleSignIn';
+import { clearPendingGoogleSignIn, loadPendingGoogleSignIn, randomGoogleSecret, sha256Base64Url } from '../googleSignIn';
+
+function sha256Base64UrlWithNode(value: string): string {
+  return createHash('sha256').update(value).digest('base64url');
+}
+
+// Hermes throws ReferenceError "Property 'crypto' doesn't exist" for a bare
+// `crypto` identifier. Node's Jest global is the same lookup, so replace it
+// with a getter that throws that message.
+function hideGlobalCrypto(): () => void {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      throw new ReferenceError("Property 'crypto' doesn't exist");
+    },
+  });
+  return () => {
+    if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+    else delete (globalThis as { crypto?: unknown }).crypto;
+  };
+}
 
 function jsonResponse(body: unknown, status = 200, setCookie?: string[]): Response {
   const cookies = setCookie ?? [];
@@ -75,5 +98,44 @@ describe('mobile Google sign-in flow', () => {
     expect(exchangeBody.code).toBe('one-time');
     expect(exchangeBody.verifier).toEqual(expect.any(String));
     expect(await getCookieHeader()).toBe('better-auth.session_token=sess_google');
+  });
+
+  it('continues Google sign-in when the runtime has no global crypto', async () => {
+    const restore = hideGlobalCrypto();
+    try {
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse({ google: true }))
+        .mockResolvedValueOnce(jsonResponse({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc' }));
+      await expect(signInWithGoogle(async () => null)).rejects.toMatchObject({
+        code: 'cancelled',
+        message: 'Google sign-in was cancelled.',
+      });
+      const pending = await loadPendingGoogleSignIn();
+      expect(pending?.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(pending?.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(pending?.state).not.toBe(pending?.verifier);
+      const social = (global.fetch as jest.Mock).mock.calls[1];
+      const body = JSON.parse(String(social[1].body)) as { additionalData: { verifierHash: string } };
+      expect(body.additionalData.verifierHash).toBe(sha256Base64UrlWithNode(pending!.verifier));
+      expect(await getCookieHeader()).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('hashes the PKCE verifier with SHA-256 when global crypto is missing', async () => {
+    const restore = hideGlobalCrypto();
+    try {
+      const first = await randomGoogleSecret();
+      const second = await randomGoogleSecret();
+      expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(second).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(first).not.toBe(second);
+      expect(await sha256Base64Url('abc')).toBe(sha256Base64UrlWithNode('abc'));
+      expect(await sha256Base64Url('£')).toBe(sha256Base64UrlWithNode('£'));
+      expect(await sha256Base64Url('verifier')).toBe(sha256Base64UrlWithNode('verifier'));
+    } finally {
+      restore();
+    }
   });
 });
