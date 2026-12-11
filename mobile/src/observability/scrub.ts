@@ -26,6 +26,8 @@ const SENSITIVE_KEYS = new Set([
   'ipaddress',
   'email',
   'username',
+  'verifier',
+  'verifierhash',
 ]);
 
 export interface ScrubbableBreadcrumb {
@@ -61,6 +63,7 @@ export function redactSecrets(value: string): string {
     .replace(/(\/(?:shared\/(?:invoice|quote|statement)|pay|api\/public\/(?:invoices|quotes|customer-statements|pay))\/)([^/?#\s"'<>]+)/gi, `$1${REDACTED}`)
     .replace(/(\/api\/auth\/reset-password\/)([^/?#\s"'<>]+)/gi, `$1${REDACTED}`)
     .replace(/([?&](?:token|verificationToken|resetToken|shareToken|share_token)=)([^&#\s"'<>]+)/gi, `$1${REDACTED}`)
+    .replace(/([?&](?:code|state|verifier|verifierHash|verifier_hash)=)([^&#\s"'<>]+)/gi, `$1${REDACTED}`)
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [redacted]');
 }
 

@@ -98,6 +98,51 @@ export function setSentryUser(userId: string | null | undefined): void {
   }
 }
 
+function textTag(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+export function isGoogleCancellation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const record = error as { name?: unknown; code?: unknown };
+  return record.name === 'GoogleSignInError' && record.code === 'cancelled';
+}
+
+export function googleSignInFailureTags(error: unknown): Record<string, string> {
+  const tags: Record<string, string> = { source: 'google-sign-in' };
+  if (!error || typeof error !== 'object') {
+    tags['google.code'] = 'unknown';
+    return tags;
+  }
+  const record = error as { code?: unknown; status?: unknown; requestId?: unknown; name?: unknown };
+  tags['google.code'] = textTag(record.code) ?? textTag(record.name) ?? 'unknown';
+  if (typeof record.status === 'number') tags['http.status'] = String(record.status);
+  const requestId = textTag(record.requestId);
+  if (requestId) tags.requestId = requestId;
+  return tags;
+}
+
+const reportedGoogleSignInFailures = new WeakSet<object>();
+
+export function captureGoogleSignInFailure(error: unknown): void {
+  if (!readSentryDsn() || isGoogleCancellation(error)) return;
+  if (error && typeof error === 'object') {
+    if (reportedGoogleSignInFailures.has(error)) return;
+    reportedGoogleSignInFailures.add(error);
+  }
+  try {
+    const Sentry = loadSentry();
+    Sentry.withScope((scope) => {
+      for (const [key, value] of Object.entries(googleSignInFailureTags(error))) {
+        scope.setTag(key, value);
+      }
+      Sentry.captureException(error);
+    });
+  } catch {
+    // The sign-in alert still has to be shown.
+  }
+}
+
 export function captureApiError(error: unknown, status: number, requestId?: string): void {
   if (!readSentryDsn()) return;
   try {

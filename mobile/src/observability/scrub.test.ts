@@ -79,6 +79,32 @@ describe('sentry scrubber', () => {
     expect(JSON.stringify(event)).not.toContain('203.0.113.8');
   });
 
+  it('redacts Google one-time codes, state, and verifiers from captured text', () => {
+    const leaked = 'Google return easybizinvoice://auth/google?code=one-time-code&state=state-secret&verifier=verifier-secret&verifierHash=hash-secret';
+    const scrubbed = redactSecrets(leaked);
+    expect(scrubbed).toContain('code=[redacted]');
+    expect(scrubbed).toContain('state=[redacted]');
+    expect(scrubbed).toContain('verifier=[redacted]');
+    expect(scrubbed).toContain('verifierHash=[redacted]');
+    expect(scrubbed).not.toContain('one-time-code');
+    expect(scrubbed).not.toContain('state-secret');
+    expect(scrubbed).not.toContain('verifier-secret');
+    expect(scrubbed).not.toContain('hash-secret');
+    const event = scrubSentryEvent({
+      exception: { values: [{ type: 'AuthApiError', value: leaked }] },
+      extra: { email: 'person@example.com', cookie: 'session=abc' },
+    });
+    expect(JSON.stringify(event)).not.toContain('one-time-code');
+    expect(JSON.stringify(event)).not.toContain('person@example.com');
+    expect(JSON.stringify(event)).not.toContain('session=abc');
+    const fields = scrubSentryEvent({
+      extra: { verifier: 'verifier-secret', verifierHash: 'hash-secret', code: 'GOOGLE_SIGN_IN_EXPIRED' },
+    });
+    expect(JSON.stringify(fields)).not.toContain('verifier-secret');
+    expect(JSON.stringify(fields)).not.toContain('hash-secret');
+    expect(JSON.stringify(fields)).toContain('GOOGLE_SIGN_IN_EXPIRED');
+  });
+
   it('drops console breadcrumbs that carry error objects or server messages', () => {
     const dumped = scrubBreadcrumb({
       category: 'console',
