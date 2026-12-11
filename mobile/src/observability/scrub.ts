@@ -26,6 +26,8 @@ const SENSITIVE_KEYS = new Set([
   'ipaddress',
   'email',
   'username',
+  'verifier',
+  'verifierhash',
 ]);
 
 export interface ScrubbableBreadcrumb {

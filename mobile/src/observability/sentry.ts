@@ -122,8 +122,14 @@ export function googleSignInFailureTags(error: unknown): Record<string, string> 
   return tags;
 }
 
+const reportedGoogleSignInFailures = new WeakSet<object>();
+
 export function captureGoogleSignInFailure(error: unknown): void {
   if (!readSentryDsn() || isGoogleCancellation(error)) return;
+  if (error && typeof error === 'object') {
+    if (reportedGoogleSignInFailures.has(error)) return;
+    reportedGoogleSignInFailures.add(error);
+  }
   try {
     const Sentry = loadSentry();
     Sentry.withScope((scope) => {

@@ -3,6 +3,7 @@ import {
   clearPendingGoogleSignIn,
   googleCallbackKind,
   googleCallbackUrl,
+  googlePendingTtlMs,
   googleSignInErrorMessage,
   loadPendingGoogleSignIn,
   openGoogleBrowser,
@@ -11,6 +12,7 @@ import {
   savePendingGoogleSignIn,
   sha256Base64Url,
 } from '../googleSignIn';
+import { captureGoogleSignInFailure } from '@/observability/sentry';
 import { apiBase, apiFetch, apiRequest, AuthApiError, clearSessionCookies, parseError, rejectFailedResponse } from './http';
 
 export { AuthApiError };
@@ -137,7 +139,10 @@ export async function getAuthProviders(): Promise<{ google: boolean }> {
 }
 
 const inflightGoogleReturns = new Map<string, Promise<boolean>>();
-const finishedGoogleReturns = new Set<string>();
+
+type SettledGoogleReturn = { expiresAt: number; ok: true } | { expiresAt: number; ok: false; error: unknown };
+
+const settledGoogleReturns = new Map<string, SettledGoogleReturn>();
 
 function googleReturnKey(url: string): string | null {
   const callback = readExactGoogleReturn(url);
@@ -153,7 +158,9 @@ async function exchangeGoogleReturn(url: string): Promise<boolean> {
   const message = googleSignInErrorMessage(callback.error, callback.errorDescription);
   if (message) {
     await clearPendingGoogleSignIn();
-    throw new GoogleSignInError(message, googleCallbackKind(callback.error, callback.errorDescription) ?? 'failed');
+    const error = new GoogleSignInError(message, googleCallbackKind(callback.error, callback.errorDescription) ?? 'failed');
+    captureGoogleSignInFailure(error);
+    throw error;
   }
   const pending = await loadPendingGoogleSignIn();
   if (!pending || !callback.code || callback.state !== pending.state) return false;
@@ -164,9 +171,34 @@ async function exchangeGoogleReturn(url: string): Promise<boolean> {
   await clearPendingGoogleSignIn();
   if (!response.ok) {
     const parsed = await parseError(response);
-    throw new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
+    const error = new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
+    captureGoogleSignInFailure(error);
+    throw error;
   }
   return true;
+}
+
+function pruneSettledGoogleReturns(now: number): void {
+  for (const [key, value] of settledGoogleReturns) {
+    if (value.expiresAt <= now) settledGoogleReturns.delete(key);
+  }
+}
+
+function rememberGoogleReturn(key: string, outcome: SettledGoogleReturn): void {
+  const now = Date.now();
+  pruneSettledGoogleReturns(now);
+  settledGoogleReturns.set(key, outcome);
+}
+
+function replayGoogleReturn(key: string): Promise<boolean> | undefined {
+  const found = settledGoogleReturns.get(key);
+  if (!found) return undefined;
+  if (found.expiresAt <= Date.now()) {
+    settledGoogleReturns.delete(key);
+    return undefined;
+  }
+  if (found.ok) return Promise.resolve(true);
+  return Promise.reject(found.error);
 }
 
 // The in-app browser return is delivered to the waiting sign-in and to the
@@ -175,20 +207,21 @@ export function settleGoogleReturn(url: string | null | undefined): Promise<bool
   if (!url) return Promise.resolve(false);
   const key = googleReturnKey(url);
   if (!key) return exchangeGoogleReturn(url);
-  if (finishedGoogleReturns.has(key)) return Promise.resolve(true);
+  const replayed = replayGoogleReturn(key);
+  if (replayed) return replayed;
   const existing = inflightGoogleReturns.get(key);
   if (existing) return existing;
-  const run = exchangeGoogleReturn(url).then((ok) => {
-    if (ok) {
-      finishedGoogleReturns.add(key);
-      while (finishedGoogleReturns.size > 8) {
-        const oldest = finishedGoogleReturns.values().next().value;
-        if (!oldest) break;
-        finishedGoogleReturns.delete(oldest);
-      }
-    }
-    return ok;
-  }).finally(() => {
+  const expiresAt = Date.now() + googlePendingTtlMs;
+  const run = exchangeGoogleReturn(url).then(
+    (ok) => {
+      if (ok) rememberGoogleReturn(key, { ok: true, expiresAt });
+      return ok;
+    },
+    (error: unknown) => {
+      rememberGoogleReturn(key, { ok: false, error, expiresAt });
+      throw error;
+    },
+  ).finally(() => {
     inflightGoogleReturns.delete(key);
   });
   inflightGoogleReturns.set(key, run);

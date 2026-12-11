@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { clearCookies, getCookieHeader } from './cookieJar';
 import { GoogleSignInError, settleGoogleReturn, signInWithGoogle } from './authApi';
-import { clearPendingGoogleSignIn, loadPendingGoogleSignIn, randomGoogleSecret, sha256Base64Url } from '../googleSignIn';
+import { clearPendingGoogleSignIn, loadPendingGoogleSignIn, randomGoogleSecret, savePendingGoogleSignIn, sha256Base64Url } from '../googleSignIn';
 
 function sha256Base64UrlWithNode(value: string): string {
   return createHash('sha256').update(value).digest('base64url');
@@ -173,5 +173,32 @@ describe('mobile Google sign-in flow', () => {
 
     expect(mobilePosts).toBe(1);
     expect(await getCookieHeader()).toBe('better-auth.session_token=sess_google');
+  });
+
+  it('replays a rejected exchange after the first promise has settled', async () => {
+    await savePendingGoogleSignIn({ state: 'state-1', verifier: 'verifier-1' });
+    let posts = 0;
+    (global.fetch as jest.Mock).mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (!url.endsWith('/api/auth/google/mobile-session')) throw new Error(`unexpected ${url}`);
+      posts += 1;
+      return jsonResponse({
+        message: 'Google sign-in did not finish. Try again.',
+        code: 'GOOGLE_SIGN_IN_EXPIRED',
+        requestId: 'req_replay',
+      }, 401);
+    });
+    const returned = 'easybizinvoice://auth/google?code=one-time&state=state-1';
+    await expect(settleGoogleReturn(returned)).rejects.toMatchObject({
+      status: 401,
+      code: 'GOOGLE_SIGN_IN_EXPIRED',
+      requestId: 'req_replay',
+    });
+    await expect(settleGoogleReturn(returned)).rejects.toMatchObject({
+      status: 401,
+      code: 'GOOGLE_SIGN_IN_EXPIRED',
+      requestId: 'req_replay',
+    });
+    expect(posts).toBe(1);
   });
 });

@@ -97,6 +97,12 @@ describe('sentry scrubber', () => {
     expect(JSON.stringify(event)).not.toContain('one-time-code');
     expect(JSON.stringify(event)).not.toContain('person@example.com');
     expect(JSON.stringify(event)).not.toContain('session=abc');
+    const fields = scrubSentryEvent({
+      extra: { verifier: 'verifier-secret', verifierHash: 'hash-secret', code: 'GOOGLE_SIGN_IN_EXPIRED' },
+    });
+    expect(JSON.stringify(fields)).not.toContain('verifier-secret');
+    expect(JSON.stringify(fields)).not.toContain('hash-secret');
+    expect(JSON.stringify(fields)).toContain('GOOGLE_SIGN_IN_EXPIRED');
   });
 
   it('drops console breadcrumbs that carry error objects or server messages', () => {
