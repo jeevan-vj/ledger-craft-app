@@ -17,6 +17,7 @@ import {
 } from '@/features/auth/api/authApi';
 import { clearServerState } from '@/lib/queryClient';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
+import { captureGoogleSignInFailure } from '@/observability/sentry';
 
 export type AuthUser = {
   id: string;
@@ -171,6 +172,7 @@ export const createAuthSlice: StateCreator<AuthSlice> = (set, get) => ({
         set({ loading: false, error: null });
         return { error: null, cancelled: true };
       }
+      captureGoogleSignInFailure(error);
       const authError = toAuthError(error);
       set({ loading: false, error: authError.message });
       return { error: authError };

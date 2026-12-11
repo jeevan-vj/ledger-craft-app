@@ -136,8 +136,18 @@ export async function getAuthProviders(): Promise<{ google: boolean }> {
   return parsed.success ? parsed.data : { google: false };
 }
 
-export async function settleGoogleReturn(url: string | null | undefined): Promise<boolean> {
-  if (!url) return false;
+const inflightGoogleReturns = new Map<string, Promise<boolean>>();
+const finishedGoogleReturns = new Set<string>();
+
+function googleReturnKey(url: string): string | null {
+  const callback = readExactGoogleReturn(url);
+  if (!callback) return null;
+  if (callback.error) return `error:${callback.error}:${callback.state ?? ''}`;
+  if (!callback.code || !callback.state) return null;
+  return `code:${callback.code}:${callback.state}`;
+}
+
+async function exchangeGoogleReturn(url: string): Promise<boolean> {
   const callback = readExactGoogleReturn(url);
   if (!callback) return false;
   const message = googleSignInErrorMessage(callback.error, callback.errorDescription);
@@ -157,6 +167,32 @@ export async function settleGoogleReturn(url: string | null | undefined): Promis
     throw new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
   }
   return true;
+}
+
+// The in-app browser return is delivered to the waiting sign-in and to the
+// navigation listener. The mobile code can be exchanged once.
+export function settleGoogleReturn(url: string | null | undefined): Promise<boolean> {
+  if (!url) return Promise.resolve(false);
+  const key = googleReturnKey(url);
+  if (!key) return exchangeGoogleReturn(url);
+  if (finishedGoogleReturns.has(key)) return Promise.resolve(true);
+  const existing = inflightGoogleReturns.get(key);
+  if (existing) return existing;
+  const run = exchangeGoogleReturn(url).then((ok) => {
+    if (ok) {
+      finishedGoogleReturns.add(key);
+      while (finishedGoogleReturns.size > 8) {
+        const oldest = finishedGoogleReturns.values().next().value;
+        if (!oldest) break;
+        finishedGoogleReturns.delete(oldest);
+      }
+    }
+    return ok;
+  }).finally(() => {
+    inflightGoogleReturns.delete(key);
+  });
+  inflightGoogleReturns.set(key, run);
+  return run;
 }
 
 export async function signInWithGoogle(open: (url: string) => Promise<string | null> = openGoogleBrowser): Promise<void> {

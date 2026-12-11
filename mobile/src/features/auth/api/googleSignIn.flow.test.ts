@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { clearCookies, getCookieHeader } from './cookieJar';
-import { GoogleSignInError, signInWithGoogle } from './authApi';
+import { GoogleSignInError, settleGoogleReturn, signInWithGoogle } from './authApi';
 import { clearPendingGoogleSignIn, loadPendingGoogleSignIn, randomGoogleSecret, sha256Base64Url } from '../googleSignIn';
 
 function sha256Base64UrlWithNode(value: string): string {
@@ -137,5 +137,41 @@ describe('mobile Google sign-in flow', () => {
     } finally {
       restore();
     }
+  });
+
+  it('finishes when navigation and the waiting sign-in both receive the same Google return', async () => {
+    let mobilePosts = 0;
+    (global.fetch as jest.Mock).mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/providers')) return jsonResponse({ google: true });
+      if (url.endsWith('/api/auth/sign-in/social')) {
+        return jsonResponse({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc' });
+      }
+      if (url.endsWith('/api/auth/google/mobile-session')) {
+        mobilePosts += 1;
+        if (mobilePosts === 1) {
+          return jsonResponse({ status: true }, 200, ['better-auth.session_token=sess_google; Max-Age=604800; Path=/; HttpOnly']);
+        }
+        return jsonResponse({
+          message: 'Google sign-in did not finish. Try again.',
+          code: 'GOOGLE_SIGN_IN_EXPIRED',
+          requestId: 'req_replay',
+        }, 401);
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    let returned = '';
+    await signInWithGoogle(async () => {
+      const social = (global.fetch as jest.Mock).mock.calls.find((call) => String(call[0]).includes('/sign-in/social'));
+      const state = new URL(JSON.parse(String(social?.[1]?.body)).callbackURL).searchParams.get('state');
+      returned = `easybizinvoice://auth/google?code=one-time&state=${state}`;
+      void settleGoogleReturn(returned);
+      return returned;
+    });
+    await expect(settleGoogleReturn(returned)).resolves.toBe(true);
+
+    expect(mobilePosts).toBe(1);
+    expect(await getCookieHeader()).toBe('better-auth.session_token=sess_google');
   });
 });

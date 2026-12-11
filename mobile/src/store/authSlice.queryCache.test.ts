@@ -2,16 +2,32 @@ import { createStore } from 'zustand/vanilla';
 import { appQueryClient } from '@/lib/queryClient';
 import { createAuthSlice, type AuthSlice } from './authSlice';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
+import { captureGoogleSignInFailure } from '@/observability/sentry';
 
-jest.mock('@/features/auth/api/authApi', () => ({
-  AuthApiError: class AuthApiError extends Error {},
-  getMe: jest.fn(),
-  settleGoogleReturn: jest.fn(async () => false),
-  signInEmail: jest.fn(),
-  signInWithGoogle: jest.fn(),
-  signOutSession: jest.fn().mockResolvedValue(undefined),
-  signUpEmail: jest.fn(),
+jest.mock('@/observability/sentry', () => ({
+  captureGoogleSignInFailure: jest.fn(),
 }));
+
+jest.mock('@/features/auth/api/authApi', () => {
+  class GoogleSignInError extends Error {
+    code: string;
+    constructor(message: string, code: string) {
+      super(message);
+      this.name = 'GoogleSignInError';
+      this.code = code;
+    }
+  }
+  return {
+    AuthApiError: class AuthApiError extends Error {},
+    GoogleSignInError,
+    getMe: jest.fn(),
+    settleGoogleReturn: jest.fn(async () => false),
+    signInEmail: jest.fn(),
+    signInWithGoogle: jest.fn(),
+    signOutSession: jest.fn().mockResolvedValue(undefined),
+    signUpEmail: jest.fn(),
+  };
+});
 
 jest.mock('@/features/business-profile/api/businessProfileApi', () => ({
   businessProfileApi: { get: jest.fn() },
@@ -134,6 +150,36 @@ describe('auth session cache isolation', () => {
     await store.getState().signOut();
 
     expect(store.getState().permissions).toEqual([]);
+  });
+
+  it('reports a failed Google sign-in and skips a cancellation', async () => {
+    const authApi = jest.requireMock('@/features/auth/api/authApi') as {
+      signInWithGoogle: jest.Mock;
+      GoogleSignInError: new (message: string, code: string) => Error;
+    };
+    const report = captureGoogleSignInFailure as jest.Mock;
+    report.mockClear();
+    authApi.signInWithGoogle.mockRejectedValueOnce(Object.assign(new Error('Google sign-in did not finish. Try again.'), {
+      name: 'AuthApiError',
+      status: 401,
+      code: 'GOOGLE_SIGN_IN_EXPIRED',
+      requestId: 'req_replay',
+    }));
+    const store = createStore<AuthSlice>()(createAuthSlice);
+
+    const failed = await store.getState().signInWithGoogle();
+
+    expect(failed.error?.message).toBe('Google sign-in did not finish. Try again.');
+    expect(failed.cancelled).toBeUndefined();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(report.mock.calls)).not.toContain('one-time-code');
+    expect(JSON.stringify(report.mock.calls)).not.toContain('verifier-secret');
+
+    report.mockClear();
+    authApi.signInWithGoogle.mockRejectedValueOnce(new authApi.GoogleSignInError('Google sign-in was cancelled.', 'cancelled'));
+    const cancelled = await store.getState().signInWithGoogle();
+    expect(cancelled).toEqual({ error: null, cancelled: true });
+    expect(report).not.toHaveBeenCalled();
   });
 });
 
