@@ -201,4 +201,22 @@ describe('mobile Google sign-in flow', () => {
     });
     expect(posts).toBe(1);
   });
+
+  it('opens the browser handoff on the OAuth callback host when the API is on workers.dev', async () => {
+    process.env.EXPO_PUBLIC_API_URL = 'https://ledgercraft-api.example.workers.dev';
+    const redirect = 'https://easybiz.iamjeevan.com/api/auth/callback/google';
+    const authorization = `https://accounts.google.com/o/oauth2/v2/auth?client_id=test-google-client&redirect_uri=${encodeURIComponent(redirect)}&state=oauth-state`;
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ google: true }))
+      .mockResolvedValueOnce(jsonResponse({ url: authorization }));
+    let opened = '';
+    await expect(signInWithGoogle(async (url) => {
+      opened = url;
+      return null;
+    })).rejects.toMatchObject({ code: 'cancelled' });
+    const handoff = new URL(opened);
+    expect(handoff.origin).toBe('https://easybiz.iamjeevan.com');
+    expect(handoff.pathname).toBe('/api/auth/google/browser');
+    expect(new URL(handoff.searchParams.get('authorizationURL') ?? '').searchParams.get('redirect_uri')).toBe(redirect);
+  });
 });

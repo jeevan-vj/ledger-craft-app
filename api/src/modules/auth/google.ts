@@ -176,6 +176,17 @@ const googleProviderPlugin = () => ({
           code: 'INVALID_AUTHORIZATION_URL',
         });
       }
+      // The state cookie is host-only. A direct workers.dev handoff would set it
+      // there, while Google returns to BETTER_AUTH_URL, so the callback cannot
+      // read it. Pages-proxied requests already reached that public host.
+      const incoming = new URL(requestUrl);
+      const viaPages = Boolean(ctx.request?.headers.get('cf-worker'));
+      const workersHost = incoming.hostname === 'workers.dev' || incoming.hostname.endsWith('.workers.dev');
+      if (workersHost && !viaPages) {
+        const next = new URL('/api/auth/google/browser', getBetterAuthUrl());
+        next.searchParams.set('authorizationURL', authorizationURL);
+        throw ctx.redirect(next.toString());
+      }
       const state = new URL(authorizationURL).searchParams.get('state') ?? '';
       const stateCookie = ctx.context.createAuthCookie('state', { maxAge: 300 });
       await ctx.setSignedCookie(stateCookie.name, state, ctx.context.secret, stateCookie.attributes);
