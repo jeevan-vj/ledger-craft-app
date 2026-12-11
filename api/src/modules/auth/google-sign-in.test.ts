@@ -495,6 +495,33 @@ describe('Google sign-in', () => {
     });
   });
 
+  it('sends the mobile browser handoff to the callback host before setting the state cookie', async () => {
+    useGoogleCredentials(true);
+    const previous = process.env.BETTER_AUTH_URL;
+    process.env.BETTER_AUTH_URL = 'https://easybiz.iamjeevan.com';
+    try {
+      await withAuthApp(async (app) => {
+        const redirect = encodeURIComponent('https://easybiz.iamjeevan.com/api/auth/callback/google');
+        const authorization = `https://accounts.google.com/o/oauth2/v2/auth?client_id=test-google-client&redirect_uri=${redirect}&state=oauth-state&response_type=code`;
+        const workers = `https://ledgercraft-api.example.workers.dev/api/auth/google/browser?authorizationURL=${encodeURIComponent(authorization)}`;
+        const direct = await app.request(workers, { redirect: 'manual' });
+        expect(direct.status).toBe(302);
+        expect(direct.headers.get('location')).toBe(`https://easybiz.iamjeevan.com/api/auth/google/browser?authorizationURL=${encodeURIComponent(authorization)}`);
+        expect(cookieHeader(direct)).not.toContain('state');
+
+        const viaPages = await app.request(workers, {
+          redirect: 'manual',
+          headers: { 'cf-worker': 'ledger-craft-app.pages.dev' },
+        });
+        expect(viaPages.status).toBe(302);
+        expect(new URL(viaPages.headers.get('location') ?? '').origin).toBe('https://accounts.google.com');
+        expect(cookieHeader(viaPages).toLowerCase()).toContain('state');
+      });
+    } finally {
+      process.env.BETTER_AUTH_URL = previous ?? 'http://localhost:8080';
+    }
+  });
+
   it('rejects an untrusted callback and an open browser redirect, and disables Google when one secret is missing', async () => {
     useGoogleCredentials(true);
     await withAuthApp(async (app) => {

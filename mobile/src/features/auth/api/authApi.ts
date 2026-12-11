@@ -228,6 +228,23 @@ export function settleGoogleReturn(url: string | null | undefined): Promise<bool
   return run;
 }
 
+function googleBrowserHandoff(authorizationURL: string): string {
+  let origin = apiBase();
+  try {
+    const redirect = new URL(authorizationURL).searchParams.get('redirect_uri');
+    if (redirect) {
+      const callback = new URL(redirect);
+      const loopback = callback.hostname === 'localhost' || callback.hostname === '127.0.0.1';
+      if (callback.pathname === '/api/auth/callback/google' && (callback.protocol === 'https:' || (callback.protocol === 'http:' && loopback))) {
+        origin = callback.origin;
+      }
+    }
+  } catch {
+    origin = apiBase();
+  }
+  return `${origin}/api/auth/google/browser?authorizationURL=${encodeURIComponent(authorizationURL)}`;
+}
+
 export async function signInWithGoogle(open: (url: string) => Promise<string | null> = openGoogleBrowser): Promise<void> {
   const providers = await getAuthProviders();
   if (!providers.google) throw new GoogleSignInError('Google sign-in is not available.', 'disabled');
@@ -255,7 +272,7 @@ export async function signInWithGoogle(open: (url: string) => Promise<string | n
     throw new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
   }
   const body = z.object({ url: z.string().url() }).parse(await response.json());
-  const proxy = `${apiBase()}/api/auth/google/browser?authorizationURL=${encodeURIComponent(body.url)}`;
+  const proxy = googleBrowserHandoff(body.url);
   const returned = await open(proxy);
   if (!returned) {
     throw new GoogleSignInError('Google sign-in was cancelled.', 'cancelled');
