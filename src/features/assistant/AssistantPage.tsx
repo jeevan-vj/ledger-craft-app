@@ -570,7 +570,7 @@ export function AssistantPage() {
       {suggestedPrompts.length > 0 ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
           {suggestedPrompts.map((chip) => (
-            <Button key={chip.id} type="button" variant="outline" onClick={() => setMessage(chip.text)}>
+            <Button key={chip.id} type="button" variant="outline" className="h-auto min-h-10 max-w-full whitespace-normal text-left" onClick={() => setMessage(chip.text)}>
               {chip.text}
             </Button>
           ))}

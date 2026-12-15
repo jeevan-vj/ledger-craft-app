@@ -41,6 +41,44 @@ describe('next prompt chips', () => {
     expect(chips.length).toBeLessThanOrEqual(5);
   });
 
+  it('drops a prompt once the unsaved draft already has that field', () => {
+    const chips = nextPromptChips(
+      [{ type: 'proposal', proposal: proposal() }],
+      {
+        [proposalId]: {
+          customerId: '22222222-2222-4222-8222-222222222222',
+          dueDate: '',
+          taxInclusive: null,
+          lines: [
+            { description: 'Plumbing', rate: '120.00' },
+            { description: 'Parts', rate: '40' },
+          ],
+        },
+      },
+    );
+    const texts = chips.map((chip) => chip.text);
+    expect(texts).not.toContain('Add the customer');
+    expect(texts).not.toContain('Add a price for Parts');
+    expect(texts).toContain('Choose GST treatment');
+  });
+
+  it('does not offer save on a ready proposal', () => {
+    const chips = nextPromptChips([{
+      type: 'proposal',
+      proposal: proposal({
+        status: 'ready',
+        customerId: '22222222-2222-4222-8222-222222222222',
+        customerName: 'Sarah Chen',
+        dueDate: '2026-11-13',
+        taxInclusive: true,
+        missing: [],
+        lines: [{ description: 'Plumbing', quantity: '3', rate: '120.00', unit: 'h', itemId: null, missing: [] }],
+        totals: { subtotal: '313.04', taxAmount: '46.96', total: '360.00' },
+      }),
+    }]);
+    expect(chips).toEqual([]);
+  });
+
   it('does not invent a follow-up for a text reply that already links invoices', () => {
     const parts: AssistantPart[] = [
       { type: 'text', text: '1 outstanding invoice, 100.00 NZD.' },

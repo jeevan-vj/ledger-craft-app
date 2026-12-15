@@ -610,6 +610,6 @@ const styles = StyleSheet.create({
   composer: { gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  suggest: { borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
+  suggest: { maxWidth: '100%', flexShrink: 1, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
   input: { flex: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
 });
