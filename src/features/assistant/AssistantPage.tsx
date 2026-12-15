@@ -12,6 +12,7 @@ import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type Pr
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
 import { assistantConversationKey, assistantSessionLabel, assistantTurnKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
+import { nextPromptChips } from './nextPromptChips';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { useAssistantCapability } from './useAssistantCapability';
 
@@ -504,6 +505,11 @@ export function AssistantPage() {
     setMessage(field === 'customerId' ? `Use customer ${option.label}` : `Use item ${option.label}`);
   };
 
+  const latest = items.at(-1);
+  const suggestedPrompts = !pending && !error && message.trim() === '' && latest?.role === 'assistant'
+    ? nextPromptChips(latest.parts, drafts)
+    : [];
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <PageHeader
@@ -561,6 +567,15 @@ export function AssistantPage() {
         </p>
       )}
       {cancelledNote ? <p>{cancelledNote}</p> : null}
+      {suggestedPrompts.length > 0 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
+          {suggestedPrompts.map((chip) => (
+            <Button key={chip.id} type="button" variant="outline" onClick={() => setMessage(chip.text)}>
+              {chip.text}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       {error && (
         <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface focus:outline-none focus:ring-2 focus:ring-ring">
           <p>{error}</p>

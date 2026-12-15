@@ -45,6 +45,7 @@ import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, 
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { useTheme } from '@/theme';
+import { nextPromptChips } from '@/features/assistant/model/nextPromptChips';
 import { randomId } from '@/utils/id';
 
 type AssistantNavigation = CompositeNavigationProp<
@@ -492,6 +493,11 @@ export default function AssistantScreen() {
     );
   }
 
+  const latest = items.at(-1);
+  const suggestedPrompts = !running && !failure && composer.trim() === '' && latest?.kind === 'assistant'
+    ? nextPromptChips(latest.parts.map((entry) => entry.part), drafts)
+    : [];
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: theme.colors.background }]}
@@ -555,6 +561,22 @@ export default function AssistantScreen() {
         ) : null}
       </ScrollView>
       <View style={[styles.composer, { borderTopColor: theme.colors.separator, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        {suggestedPrompts.length > 0 ? (
+          <View accessibilityLabel="Suggested next prompts" style={styles.suggestRow}>
+            {suggestedPrompts.map((chip) => (
+              <AppPressable
+                key={chip.id}
+                accessibilityRole="button"
+                accessibilityLabel={chip.text}
+                onPress={() => setComposer(chip.text)}
+                style={[styles.suggest, { backgroundColor: theme.colors.fill, borderColor: theme.colors.border, minHeight: theme.control.default }]}
+              >
+                <Text style={[theme.type.callout, { color: theme.colors.text }]}>{chip.text}</Text>
+              </AppPressable>
+            ))}
+          </View>
+        ) : null}
+        <View style={styles.composerRow}>
         <TextInput
           accessibilityLabel="Message"
           value={composer}
@@ -566,6 +588,7 @@ export default function AssistantScreen() {
           multiline
         />
         <PillButton label="Ask" disabled={running || composer.trim().length === 0} onPress={() => { void submit(composer); }} />
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -584,6 +607,9 @@ const styles = StyleSheet.create({
   link: { minHeight: 48, justifyContent: 'center' },
   progress: { gap: 8 },
   error: { borderRadius: 16, padding: 12, gap: 8 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  composer: { gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggest: { borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
   input: { flex: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
 });
