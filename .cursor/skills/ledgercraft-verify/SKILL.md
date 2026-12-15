@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-verify
-description: Verify a LedgerCraft change locally with the same commands as CI before opening or updating a pull request. Use for verify, verify before PR, CI parity, smoke, healthz, risk labels, auto-merge, or evidence. Paste real command output. When .github/workflows/ci.yml changes, update this skill in the same pull request.
+description: CI checks before a pull request. Paste command output.
 ---
 
 # Verify before a pull request
@@ -47,7 +47,7 @@ Job **Web lint**. `pnpm lint` is `eslint .` and must exit 0. Any ESLint error fa
 pnpm lint
 ```
 
-Pass: exit 0 with zero ESLint errors. Paste the warnings count too; a warning is not a claim of an error-free warning report.
+Pass: exit 0. Paste the warnings count. A warning is not an error.
 
 ### 2. Web typecheck (Node 22)
 
@@ -58,7 +58,7 @@ pnpm exec tsc --noEmit -p tsconfig.app.json --pretty false
 pnpm exec tsc --noEmit -p tsconfig.node.json --pretty false
 ```
 
-Pass: both commands exit 0 with no TypeScript errors. Any compiler error fails CI and release verification directly; no error budget or baseline helper is used.
+Pass: both exit 0. Any compiler error fails the job. There is no error budget.
 
 ### 3. Web unit tests (Node 22)
 
@@ -68,7 +68,7 @@ Job **Web unit tests**. Exit 0.
 pnpm test:run
 ```
 
-Pass: the Vitest summary line and exit 0. A failed test fails the job. There is no baseline.
+Pass: the Vitest summary line and exit 0.
 
 ### 4. Web build (Node 22)
 
@@ -145,35 +145,7 @@ Health is `{ "status": "ok" }`. Unauthenticated `/api/me` is 401 `{ error: { cod
 
 ## Risk label
 
-`docs/PIPELINE.md` is the only path list and the only stage-6 rule. Highest matching rule wins. Explain the choice in the pull request. Apply labels when the token can write them. If it cannot, list them in the body as not applied.
-
-| Label | When |
-| --- | --- |
-| `risk:high` | Any path in the `docs/PIPELINE.md` risk list, including this skill, `ledgercraft-reviewer`, `ledgercraft-invariants`, the pull request template, a lint or typecheck baseline, and `.github/scripts/ci-baseline-gate.mjs` |
-| `risk:medium` | Product behaviour that matches none of that list |
-| `risk:low` | Docs, copy, or a local change that matches none of that list |
-
-Do not copy the paths into this skill. A second list will drift.
-
-Also apply one `type:*`, the `area:*` values that fit, one `priority:*`, and one `size:*`. Set `agent:review` when the pull request is ready. Do not set `review-passed` or `auto-merge-eligible` on your own pull request.
-
-`auto-merge-eligible` may be applied only by the reviewer skill, and only when every stage-6 condition in `docs/PIPELINE.md` holds. `review-passed` plus `risk:low` is not enough. The GitHub merge gate is not implemented. The conditions are:
-
-- `risk:low`, and no changed file matches a CODEOWNERS path
-- every CI job in this skill is green
-- `review-passed` was applied by a different agent session
-- no unresolved review threads
-- line count under 300 and file count under 15
-
-Count lines and files with three dots, from the merge base to `HEAD`:
-
-```bash
-git diff --numstat origin/main...HEAD
-```
-
-Sum both numeric columns on every row. That sum is the line count. The number of rows is the file count. A row `409 165 path` is 574 lines, not 409. Two-dot `git diff --numstat origin/main` is the wrong command: it includes commits that landed on main after the branch point.
-
-`risk:medium` and `risk:high` stay `needs-human`. A person merges them.
+`docs/PIPELINE.md` is the only path list and the only stage-6 rule. Do not copy it. Highest match wins. Apply `type:*`, `area:*`, `priority:*`, `size:*`, and `agent:review` when the token can write labels. The author does not apply `review-passed` or `auto-merge-eligible`. Count the diff with `git diff --numstat origin/main...HEAD` (three dots): sum both columns, and count rows. CI fails on the first lint or typecheck error. Do not add an error ceiling.
 
 ## Evidence
 

@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-reviewer
-description: Independent review of a LedgerCraft pull request before review-passed. Use when asked to review agent-written code, when a builder self-reviews before opening a pull request, or before auto-merge-eligible. The reviewer does not push, approve, or merge. The review loop is docs/PIPELINE.md.
+description: Independent review verdict. The loop is docs/PIPELINE.md.
 ---
 
 # Reviewer agent
@@ -53,8 +53,7 @@ On a revision, review only the delta since the last commit this review covered. 
 
 Before a `PASS` that recommends merge, confirm the review fixes are on the pull request head commit. Compare the head SHA (`gh pr view --json headRefOid`) with the commits that contain those fixes. A `PASS`, `review-passed`, or a merge recommendation recorded against an older SHA is not valid. If the head moved after the review, re-review that delta before recommending merge. This check is part of the review loop in `docs/PIPELINE.md`.
 
-- Apply `auto-merge-eligible` only when every stage-6 condition in `docs/PIPELINE.md` holds: `risk:low`, green CI jobs, `review-passed` from a different agent, no unresolved threads, line count under 300 and file count under 15 from `git diff --numstat origin/main...HEAD` (sum both columns), and no CODEOWNERS path. `review-passed` plus `risk:low` is not enough. You must not be the author.
-- Otherwise do not apply `auto-merge-eligible`. `risk:medium` and `risk:high` get `needs-human`. A diff that touches the verify skill, this skill, `ledgercraft-invariants`, `docs/PIPELINE.md`, the pull request template, a lint or typecheck baseline, or `.github/scripts/ci-baseline-gate.mjs` is `risk:high`. The merge gate is not in this repository. Do not merge to finish the review.
+- Apply `auto-merge-eligible` only when every stage-6 condition in `docs/PIPELINE.md` holds and you are not the author. Otherwise `needs-human`. A diff of `ledgercraft-verify`, this skill, `ledgercraft-invariants`, `docs/PIPELINE.md`, or the pull request template is `risk:high`. CI fails on the first lint or typecheck error. Do not add an error ceiling. Do not merge.
 
 ## Inline comments
 

@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-invariants
-description: LedgerCraft domain invariants for money, GST, invoice and quote totals, share-token redaction, idempotency, and SQLite migrations. Use before editing those paths or when reviewing a pull request that might touch them.
+description: Money, GST, dates, idempotency, and SQLite migrations.
 ---
 
 # Domain invariants
@@ -48,7 +48,7 @@ Tick every item the diff can affect. A new formula, a second totals helper, or a
 
 ## SQLite migrations
 
-- Stop for explicit approval before adding a migration. Then list `api/sqlite-migrations/*.sql` and use the next number after the highest prefix. At commit `04059068` the highest file is `0036_accounting-period-retained-actor.sql`; do not trust this sentence after a later migration lands. Never renumber, reorder, or edit an applied file. The migration notes are `api/sqlite-migrations/README.md`.
+- Stop for explicit approval before adding a migration. List `api/sqlite-migrations/*.sql` and use the next number after the highest prefix. Never renumber, reorder, or edit an applied file. The migration notes are `api/sqlite-migrations/README.md`.
 - Applied SQL is checksummed. A changed file throws `Applied migration was modified` from `api/src/db/migrate.ts` and from Durable Object startup in `api/src/cloudflare/storage.ts` (`storage.transactionSync`).
 - Changes are additive. Do not hand-run SQL inside a request.
 - After a new `.sql` file, run `node scripts/generate-sqlite-migrations.mjs` so `deploy/api/migrations.generated.ts` lists it. `pnpm deploy:check` runs that generator. Do not hand-edit checksums.

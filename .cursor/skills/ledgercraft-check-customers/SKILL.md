@@ -1,44 +1,26 @@
 ---
 name: ledgercraft-check-customers
-description: Verifies LedgerCraft customers and collections against local Hono persistence and business/accounting expectations, with fresh UI screenshots and explicit evidence gaps.
+description: Customers and collections.
 ---
 
 # Verify customers and collections
 
-Read `docs/feature-verification.md` for the common execution and evidence contract. This skill owns the customers and collections acceptance flow; it does not certify other features.
+Shared contract: `docs/feature-verification.md`. This skill is only the domain delta.
 
-## Business-user flow
+## Flow
 
 Create and edit a customer, create an invoice, view balance, archive and check historical documents.
 
 Start web at `/customers`; check `src/routes.tsx` for current routes. Use the corresponding Expo screen where present. Run with fresh synthetic companies on loopback only. Label API setup and provider mocks explicitly.
 
-## Accountant and expert acceptance
+## Accounting check
 
 Customer history remains intact; current outstanding amount agrees with invoice balances, not gross sales.
 
-Exercise empty, validation-error and success states. Reload the saved result and compare authenticated read-back to the independently specified expectation. Test forbidden access and a retry at the integration boundary. A screenshot alone does not confirm accounting correctness.
+## Test
 
-## Automated checks
+From the repository root, one command in the `docs/agent/TEST_MATRIX.md` shape:
 
-From the repository root, run:
-
-```sh
-pnpm --filter @ledgercraft/api exec vitest run src/modules/customers --maxWorkers=1
+```bash
+pnpm test:api -- src/modules/customers
 ```
-
-Inspect the related web/Expo tests before changing their behavior. Record actual exit codes, counts, Node version and source SHA. Existing test files:
-
-- `api/src/modules/customers/customers.test.ts`
-
-## Screenshot confirmation
-
-Capture the completed flow and persisted reload at 1440x900 and 390x844 for web, and separately label Expo web or native device. Save under `docs/evidence/feature-verification/<run>/customers/`. Each image needs action, expected result, observed result, source identity, date and platform in the run ledger. Redact session/share tokens and personal data. Show the image in the final report.
-
-Use statuses `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN` separately for API, web UI, Expo UI, device and provider. If any required flow is unrun, do not mark this feature wholly passed. Record a reproducible confirmed defect against existing GitHub issues before creating a duplicate; follow repository test-first fixes and rerun the failed flow.
-
-## Reusable UI drivers
-
-- `scripts/full-month-close-web-proof.mjs` — stages invoices. real business UI; shared sequential month-close scenario.
-
-Follow prerequisite stages and use a fresh isolated output directory. Driver availability is not a recorded pass.

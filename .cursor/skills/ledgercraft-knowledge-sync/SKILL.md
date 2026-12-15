@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-knowledge-sync
-description: Keeps LedgerCraft TARGET_ARCHITECTURE.md, AGENTS.md, and project skills/rules current after each reconstruction wave. Use at the end of a wave, after a schema or API cutover, or when an agent discovers drift between code and docs.
+description: Update docs when commands or status drift.
 ---
 
 # Knowledge sync
@@ -21,9 +21,9 @@ A wave is not done when tests pass if the docs still describe the lost Supabase 
 | `TARGET_ARCHITECTURE.md` | Current reconstruction status: what exists, what is still Lane A, next gate. Do not silently rewrite the end-state spec. |
 | `AGENTS.md` | Short router: stack, safety, commands, and links. Do not paste acceptance diaries back into it |
 | `docs/agent/CODEMAP.md` | Module paths when a domain moves. The path test is `scripts/agent-docs.test.mjs` |
-| `.cursor/skills/ledgercraft-bootstrap/SKILL.md` | Short start procedure and ports. Keep it in lockstep with AGENTS, not with the evidence diaries |
+| `.cursor/skills/ledgercraft-bootstrap/SKILL.md` | Pointer only. The procedure is `AGENTS.md` |
 | `.cursor/skills/*/SKILL.md` | Procedures that drifted; add a skill if the same prompt was pasted twice |
-| `.cursor/rules/*.mdc` | Only durable constraints (keep short) |
+| `.cursor/rules/start.mdc` | The only always-on rule. It points at `AGENTS.md` |
 | Reconstruction canvas | Wave todo status if the operating plan changed |
 
 ## Status language

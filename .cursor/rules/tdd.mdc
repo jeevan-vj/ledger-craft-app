@@ -1,14 +1,13 @@
 ---
-description: Require TDD for API, schema, RLS, and vertical-slice work.
+description: Require a failing test before API, schema, and service changes.
 globs: api/**/*.{ts,tsx},packages/contracts/**/*.ts,src/services/**/*.ts,mobile/src/services/**/*.ts
 alwaysApply: false
 ---
 
 # TDD
 
-Follow `.cursor/skills/ledgercraft-tdd/SKILL.md`.
+Follow the Tests section of `AGENTS.md`, then `.cursor/skills/ledgercraft-tdd/SKILL.md`.
 
-- Failing test before production code, including bug fixes (`ledgercraft-tdd`)
-- API SQL tests use the temp SQLite file (`api/src/test/harness.ts`). Do not mock Drizzle there. Do not start Docker Postgres for them.
-- Invoice create: numbering, lines, totals, journal, idempotency in one transaction
+- Failing test before production code, including bug fixes
+- API SQL tests use the temp SQLite file (`api/src/test/harness.ts`). Do not mock Drizzle there
 - Standard API error: `{ error: { code, message, requestId } }`

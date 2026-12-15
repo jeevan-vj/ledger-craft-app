@@ -1,7 +1,7 @@
 # Review owner for the software-factory risk paths.
 # GitHub uses the last matching pattern. Every path below was checked against this repo.
-# There is no quote module. Invoice and bill totals are the quote-equivalent calculations.
-# @jeevan-vj
+# Invoice and bill totals are owned below. Quote totals use the same invoice helper.
+# Ownership paths are unchanged in this file. @jeevan-vj
 
 # Keep the owner list from being edited without the owner.
 /.github/CODEOWNERS @jeevan-vj

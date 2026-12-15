@@ -1,0 +1,6 @@
+---
+description: Follow AGENTS.md.
+alwaysApply: true
+---
+
+Follow `AGENTS.md`. After an edit, run `node scripts/books-flow-check.mjs --run`.

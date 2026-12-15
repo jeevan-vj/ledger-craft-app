@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-architecture
-description: Enforces LedgerCraft TARGET_ARCHITECTURE.md non-negotiables for Hono, Drizzle, Better Auth, Query, and client boundaries. Use when adding API routes, data access, auth, storage, email, AI, or any feature that could talk to SQLite, Durable Objects, or providers.
+description: Hono, Drizzle, Better Auth, and client boundaries.
 ---
 
 # LedgerCraft architecture
