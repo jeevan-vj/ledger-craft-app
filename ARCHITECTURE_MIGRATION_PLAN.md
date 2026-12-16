@@ -1,5 +1,7 @@
 # 🚀 Architecture Refactor & Migration Plan
 
+Historical plan. `SimpleAppContext` and `ConversationContext` were removed with the unused chat client. The live assistant is `src/features/assistant/AssistantPage.tsx`.
+
 ## Current Issues Analysis
 
 ### 🚨 Critical Problems Identified:

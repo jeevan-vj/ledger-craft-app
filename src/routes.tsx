@@ -11,7 +11,6 @@ import { ToastProvider } from "@/hooks/use-toast";
 import { AppProvider } from "./context/StableAppContext";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { AuthProvider } from "./context/StableAuthContext";
-// ConversationProvider removed - now using conversationManager singleton
 import { Toaster } from "./components/ui/toaster";
 import { Toaster as Sonner } from "./components/ui/sonner";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";

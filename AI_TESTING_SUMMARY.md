@@ -1,5 +1,7 @@
 # AI Conversation System - Testing Summary & Validation
 
+This note describes the pre-Worker chat client that was removed. The live assistant is `src/features/assistant/AssistantPage.tsx` and `POST /api/ai/assistant`. `POST /api/ai/chat` remains for older chat-completion clients.
+
 ## 🎯 **Overall Status: 73% Functional** 
 **11 out of 15 diagnostic tests passed** - Core functionality is working!
 

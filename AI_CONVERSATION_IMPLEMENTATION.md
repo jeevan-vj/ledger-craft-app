@@ -1,5 +1,9 @@
 # AI Conversation Feature Implementation
 
+The live assistant is `src/features/assistant/AssistantPage.tsx` on the web, `mobile/src/screens/assistant/AssistantScreen.tsx` on mobile, and `POST /api/ai/assistant`. The pre-Worker chat UI and Supabase conversation client described below were removed because nothing in the product mounted them. `POST /api/ai/chat` remains for any older client that still posts a chat completion. Do not treat this document as the current implementation.
+
+
+
 ## Overview
 
 This implementation adds a comprehensive AI conversation system to Ledger Craft, allowing users to interact with their business data through natural language. Users can create invoices, manage customers, track expenses, and generate reports using conversational commands.
