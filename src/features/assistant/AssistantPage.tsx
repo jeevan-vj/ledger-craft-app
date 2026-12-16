@@ -516,6 +516,7 @@ export function AssistantPage() {
         title="Assistant"
         description="Ask in plain language. Invoice totals come from the server, and nothing is saved until you tap Save draft."
       />
+      <p className="text-sm text-muted-foreground">Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</p>
       <p className="text-sm text-muted-foreground">Prefer a form? <FormLink /></p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={openSessions}>Chats</Button>

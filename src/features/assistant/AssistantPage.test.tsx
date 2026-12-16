@@ -110,6 +110,11 @@ beforeEach(() => {
 });
 
 describe('Assistant page', () => {
+  it('says assistant messages and proposals older than 90 days are deleted, including archived chats, and saved invoices are kept', async () => {
+    mount();
+    expect(await screen.findByText('Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.')).toBeInTheDocument();
+  });
+
   it('shows a generated chat title and keeps a snippet for an untitled chat', async () => {
     const other = '88888888-8888-4888-8888-888888888888';
     fetchMock.mockImplementation((input: RequestInfo) => {

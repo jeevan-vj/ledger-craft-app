@@ -110,6 +110,11 @@ async function ask(message: string) {
 }
 
 describe('assistant chat', () => {
+  it('says assistant messages and proposals older than 90 days are deleted, including archived chats, and saved invoices are kept', async () => {
+    const screen = renderScreen();
+    expect(await screen.findByText('Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.')).toBeTruthy();
+  });
+
   it('shows a generated chat title and keeps a snippet for an untitled chat', async () => {
     jest.mocked(listAssistantConversations).mockResolvedValue([
       {
