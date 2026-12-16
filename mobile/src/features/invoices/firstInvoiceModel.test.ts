@@ -5,11 +5,20 @@ import {
   invoiceTotals,
   lineStepError,
   matchedCustomerId,
+  businessRequiresZeroRatedChoice,
   newInvoiceDefaults,
   parseMoneyInput,
 } from './firstInvoiceModel';
 
 describe('first invoice defaults', () => {
+  it('asks for a zero-rated or exempt choice only when the business is GST-registered', () => {
+    expect(businessRequiresZeroRatedChoice('registered')).toBe(true);
+    expect(businessRequiresZeroRatedChoice('not_registered')).toBe(false);
+    expect(businessRequiresZeroRatedChoice('unknown')).toBe(false);
+    expect(businessRequiresZeroRatedChoice(undefined)).toBe(false);
+    expect(businessRequiresZeroRatedChoice(null)).toBe(false);
+  });
+
   it('turns GST on only when the business said it is registered', () => {
     expect(newInvoiceDefaults({
       country: 'New Zealand',

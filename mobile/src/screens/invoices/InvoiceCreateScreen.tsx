@@ -26,7 +26,7 @@ import { Customer as CustomerType } from '@/services/customerService';
 import { ItemPicker } from '@/components/items/ItemPicker';
 import { Item } from '@/services/itemService';
 import { businessProfileService } from '@/services/businessProfileService';
-import { newInvoiceDefaults } from '@/features/invoices/firstInvoiceModel';
+import { businessRequiresZeroRatedChoice, newInvoiceDefaults } from '@/features/invoices/firstInvoiceModel';
 import GuidedInvoiceCreate from '@/screens/invoices/GuidedInvoiceCreate';
 import { formatMoney } from '@/utils/money';
 import { invoiceBuyerFix } from '@/utils/invoiceBuyerCompliance';
@@ -313,7 +313,7 @@ function InvoiceEditor() {
       return false;
     }
 
-    if (!taxEnabled && zeroRatedChoice == null) {
+    if (businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus) && !taxEnabled && zeroRatedChoice == null) {
       Alert.alert('GST', 'Choose zero-rated or exempt for a sale with no GST.');
       return false;
     }
@@ -628,7 +628,7 @@ function InvoiceEditor() {
           onTaxRateChange={setTaxRate}
           formatCurrency={formatCurrency}
           zeroRatedChoice={zeroRatedChoice}
-          onZeroRatedChoice={setZeroRatedChoice}
+          onZeroRatedChoice={businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus) ? setZeroRatedChoice : undefined}
         />
 
         {/* Notes Card */}

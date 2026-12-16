@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySalesTaxCode, lineSalesTaxCode } from './salesTaxCode';
+import { applySalesTaxCode, businessRequiresZeroRatedChoice, lineSalesTaxCode } from './salesTaxCode';
 import type { LineItem } from '@/types';
 
 const line = (patch: Partial<LineItem> = {}): LineItem => ({
@@ -12,6 +12,14 @@ describe('invoice line sales tax codes', () => {
     expect(lineSalesTaxCode(line({ taxCode: 'standard_15' }), false)).toBe('');
     expect(lineSalesTaxCode(line({ taxes: [] }), true)).toBe('');
     expect(lineSalesTaxCode(line({ taxCode: 'exempt', taxes: [] }), false)).toBe('exempt');
+  });
+
+  it('requires a zero-rated or exempt choice only for a registered business', () => {
+    expect(businessRequiresZeroRatedChoice('registered')).toBe(true);
+    expect(businessRequiresZeroRatedChoice('not_registered')).toBe(false);
+    expect(businessRequiresZeroRatedChoice('unknown')).toBe(false);
+    expect(businessRequiresZeroRatedChoice(undefined)).toBe(false);
+    expect(businessRequiresZeroRatedChoice(null)).toBe(false);
   });
 
   it('clears GST when the line is zero-rated or exempt', () => {

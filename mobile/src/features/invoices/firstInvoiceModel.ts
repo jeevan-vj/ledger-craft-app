@@ -29,6 +29,11 @@ export interface InvoiceDates {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MONEY_PATTERN = /^\d+(\.\d{1,2})?$/;
 
+/** A missing or unknown registration is not registered. Only a registered business must classify a 0% sale. */
+export function businessRequiresZeroRatedChoice(status: GstRegistrationStatus | null | undefined): boolean {
+  return status === 'registered';
+}
+
 export function newInvoiceDefaults(profile: NewInvoiceDefaultsInput | null | undefined): NewInvoiceDefaults {
   const country = profile?.country?.trim() || 'New Zealand';
   const currency = currencyForCountry(country);

@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Card, CardContent } from "@/components/ui/card";
 import { previewQuoteTotals } from '@/features/quotes/quoteTotals';
-import { applySalesTaxCode, lineSalesTaxCode, salesTaxCodeOptions } from '@/features/invoices/salesTaxCode';
+import { applySalesTaxCode, businessRequiresZeroRatedChoice, lineSalesTaxCode, salesTaxCodeOptions } from '@/features/invoices/salesTaxCode';
 import { useDocumentEditor } from '@/utils/documentEditor';
 import { calculateLineTotal } from '@/utils/invoiceUtils';
 import { getCompatibleUnits } from '@/utils/unitConversion';
@@ -778,13 +778,13 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                 className="w-full"
               />
             </div>
-            <div className="space-y-2">
+            {businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus) ? <div className="space-y-2">
               <label className="text-sm font-medium" htmlFor={`line-gst-${currentItem.id}`}>GST</label>
               <select id={`line-gst-${currentItem.id}`} className="flex h-11 w-full rounded-xl border border-input bg-background px-3 text-sm" value={lineSalesTaxCode(currentItem, isTaxEnabled)} onChange={(event) => setLineTaxCode(currentItemIndex, event.target.value)}>
                 {lineSalesTaxCode(currentItem, isTaxEnabled) === '' && <option value="">Choose zero-rated or exempt</option>}
                 {salesTaxCodeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
-            </div>
+            </div> : null}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-2">
@@ -922,11 +922,12 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
         item.rate >= 0
       );
       
+      const requireZeroRatedChoice = businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus);
       const stampedItems = items.map((item) => {
         const code = lineSalesTaxCode(item, isTaxEnabled);
         return code ? applySalesTaxCode(item, code) : item;
       });
-      if (stampedItems.some((item) => item.description?.trim() && item.quantity > 0 && lineSalesTaxCode(item, isTaxEnabled) === '')) {
+      if (requireZeroRatedChoice && stampedItems.some((item) => item.description?.trim() && item.quantity > 0 && lineSalesTaxCode(item, isTaxEnabled) === '')) {
         toast({
           title: "GST code",
           description: "Choose zero-rated or exempt for each line that does not carry GST.",
@@ -1707,10 +1708,10 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                                     refetch={() => setRefetchItemsTrigger((value) => value + 1)}
                                                   />
                                                 </div>
-                                                <select aria-label={`GST code for line ${index + 1}`} className="h-8 max-w-xs rounded-md border border-input bg-background px-2 text-sm" value={lineSalesTaxCode(item, isTaxEnabled)} onChange={(event) => setLineTaxCode(index, event.target.value)}>
+                                                {businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus) ? <select aria-label={`GST code for line ${index + 1}`} className="h-8 max-w-xs rounded-md border border-input bg-background px-2 text-sm" value={lineSalesTaxCode(item, isTaxEnabled)} onChange={(event) => setLineTaxCode(index, event.target.value)}>
                                                   {lineSalesTaxCode(item, isTaxEnabled) === '' && <option value="">Choose zero-rated or exempt</option>}
                                                   {salesTaxCodeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                                                </select>
+                                                </select> : null}
                                               </div>
                                             </td>
                                             <td className="py-2 px-2">

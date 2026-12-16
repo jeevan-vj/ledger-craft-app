@@ -23,6 +23,7 @@ import {
   invoiceTotals,
   lineStepError,
   matchedCustomerId,
+  businessRequiresZeroRatedChoice,
   newInvoiceDefaults,
   parseMoneyInput,
   type InvoiceDates,
@@ -229,7 +230,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
         setCustomers((current) => [...current, created]);
       }
 
-      if (!defaults.taxEnabled && zeroRatedChoice == null) {
+      if (businessRequiresZeroRatedChoice(profile.gstRegistrationStatus) && !defaults.taxEnabled && zeroRatedChoice == null) {
         setError('Choose zero-rated or exempt for a sale with no GST.');
         return;
       }
@@ -417,7 +418,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
               <Text style={styles.noteText}>{taxNote}</Text>
               <Text style={styles.noteText}>Amounts are in {defaults.currency}.</Text>
             </View>
-            {!defaults.taxEnabled ? (
+            {businessRequiresZeroRatedChoice(profile?.gstRegistrationStatus) && !defaults.taxEnabled ? (
               <View style={styles.choiceRow}>
                 {([
                   { id: 'zero_rated' as const, label: 'Zero-rated' },
