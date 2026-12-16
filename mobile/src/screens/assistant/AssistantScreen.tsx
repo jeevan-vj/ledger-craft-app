@@ -510,6 +510,7 @@ export default function AssistantScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.thread}
       >
+        <Text style={theme.type.footnote}>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</Text>
         <View style={styles.sessions}>
           <PillButton label="Chats" variant="secondary" onPress={openSessions} />
           <PillButton label="New chat" variant="secondary" onPress={clearChat} />
