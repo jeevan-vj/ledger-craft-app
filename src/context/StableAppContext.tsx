@@ -8,7 +8,6 @@
 import React, { createContext, useContext, useEffect, useMemo } from "react";
 import { useAuth } from "@/context/StableAuthContext";
 import { solidDataManager } from "@/services/DataManagerSOLID";
-import { conversationManager } from "@/services/conversationManager";
 
 // Simple, stable interface
 interface AppContextValue {
@@ -32,11 +31,8 @@ function AppProvider({ children }: { children: React.ReactNode }) {
     if (!loading && user) {
       // Initialize managers for this user
       solidDataManager.initialize(user.id);
-      conversationManager.initialize(user.id);
     } else if (!loading && !user) {
-      // Reset managers when user logs out
       solidDataManager.reset();
-      conversationManager.reset();
     }
   }, [user, loading]);
 

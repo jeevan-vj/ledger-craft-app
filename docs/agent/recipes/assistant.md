@@ -1,6 +1,6 @@
 # Assistant agent
 
-P1 is the API in `api/src/modules/ai`. Web and mobile chat UI are later phases. Send is not offered.
+The live UI is `src/features/assistant/AssistantPage.tsx` and `mobile/src/screens/assistant/AssistantScreen.tsx`. The old `ChatInterface` and `AIAssistantButton` are gone. `POST /api/ai/chat` is still mounted for older chat-completion clients. Send is not offered.
 
 ## Request path
 
