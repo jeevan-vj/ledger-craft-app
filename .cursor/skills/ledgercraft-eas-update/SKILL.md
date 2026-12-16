@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-eas-update
-description: Publish and verify compatible LedgerCraft mobile JavaScript, styling, and asset changes through EAS Update on existing TestFlight or store builds. Use for mobile OTA releases, runtime compatibility checks, update delivery verification, and rollback; route native changes to ledgercraft-mobile-release.
+description: EAS Update for JS and assets on an existing binary.
 ---
 
 # LedgerCraft EAS Update

@@ -16,7 +16,7 @@ Tick one level. The paths live only in `docs/PIPELINE.md`. Tick every high-risk 
   - [ ] Migrations or Drizzle
   - [ ] Money, GST, invoice, or quote calculation
   - [ ] Auth, including `api/src/index.ts`
-  - [ ] Workflows, release config, `.github/scripts/ci-baseline-gate.mjs`, or a lint/typecheck baseline
+  - [ ] Workflows or release config. CI fails on the first lint or typecheck error. Do not add an error ceiling.
   - [ ] Verification policy (`ledgercraft-verify`, `ledgercraft-reviewer`, `ledgercraft-invariants`, `docs/PIPELINE.md`, this template)
   - [ ] Secrets
   - [ ] Major dependency bumps

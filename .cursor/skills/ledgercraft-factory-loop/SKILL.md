@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-factory-loop
-description: Run LedgerCraft issues one at a time across Codex Cloud and a local MacBook, from claim through verified pull request and independent review. Use for factory, autonomous backlog, scheduled issue work, or cross-machine Codex handoffs.
+description: One issue at a time across Cloud and MacBook.
 ---
 
 # LedgerCraft factory loop

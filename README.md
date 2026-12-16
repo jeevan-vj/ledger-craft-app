@@ -16,7 +16,7 @@ Pages project `ledger-craft-app` also serves https://ledger-craft-app.pages.dev.
 | Mobile | Expo SDK 54 (`expo` `~54.0.20`), React Native 0.81.5, `@sentry/react-native` `~7.2.0`, in `mobile/`. Installed display name `easybizinvoice`. |
 | Workspace | pnpm `11.19.0` (`package.json` `packageManager`). `pnpm-workspace.yaml` includes `api` and `packages/contracts`. `mobile/` is outside the workspace and uses npm. |
 
-Reviewed SQLite SQL is in `api/sqlite-migrations/`. Deployment details, including what the free Cloudflare plan does and does not include, are in `deploy/cloudflare.md`. `docs/CLOUDFLARE_DEPLOYMENT.md` points at that runbook.
+Reviewed SQLite SQL is in `api/sqlite-migrations/`. Deployment details are in `deploy/cloudflare.md`. Email and server-side AI are optional Worker secrets, not required to boot the API.
 
 ## Monitoring
 
@@ -57,7 +57,7 @@ pnpm dev
 
 `pnpm dev:api` listens on `127.0.0.1:3001` (`API_PORT` overrides the port). `pnpm dev` starts Vite on port 8080 and proxies `/api` to `127.0.0.1:3001` (`vite.config.ts`).
 
-`.env.example` still lists Postgres URLs on port 55432. Those match `pnpm db:up` and `scripts/dev.sh`. The Node API opens SQLite, so a Postgres `DATABASE_URL` is the wrong file for `pnpm dev:api`. `pnpm dev:stack` and `pnpm start` both run `scripts/dev.sh`, which starts that Docker Postgres stack and then the API and Vite.
+The Node API opens SQLite only. `docker-compose.yml`, `pnpm db:up`, and `scripts/dev.sh` can start a Docker Postgres on port 55432. That database is not used by the Node API. Do not set `DATABASE_URL` to a `postgres://` URL for `pnpm dev:api`.
 
 To exercise the Worker and Durable Objects locally:
 

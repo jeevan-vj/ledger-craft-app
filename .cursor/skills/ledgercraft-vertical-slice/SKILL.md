@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-vertical-slice
-description: Migrates one LedgerCraft domain into a Hono vertical slice with shared Zod contracts and TanStack Query hooks. Use when adding or cutting over customers, items, invoices, expenses, payments, or similar domains.
+description: Add one Hono module with a Zod contract and a Query hook.
 ---
 
 # Vertical slice

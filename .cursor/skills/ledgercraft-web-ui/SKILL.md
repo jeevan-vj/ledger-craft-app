@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-web-ui
-description: Build, redesign, or review LedgerCraft web interfaces using its Revolut-inspired design system. Use for React/Vite pages, web components, responsive layouts, Tailwind styling, accessibility, and web visual QA; not for Expo-native UI.
+description: Web UI. DESIGN.md wins.
 ---
 
 # LedgerCraft web UI
@@ -15,7 +15,7 @@ Before editing, read:
 2. `src/design-system/revolut.css` for canonical semantic tokens.
 3. `tailwind.config.ts` and the relevant components in `src/components/ui/`.
 
-The current files above supersede legacy color, gradient, glassmorphism, emoji, and Supabase-era examples in `.cursor/rules/project-guide.mdc`. Preserve the product behavior and architecture in `AGENTS.md` and `TARGET_ARCHITECTURE.md`.
+`DESIGN.md` and `AGENTS.md` supersede older color, gradient, glassmorphism, emoji, and Supabase-era notes. Preserve the product behavior in `AGENTS.md`.
 
 ## Build decisions
 

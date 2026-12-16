@@ -8,8 +8,11 @@ its accounting records and attachments. The authenticated gateway chooses the
 organisation object; client-supplied tenant IDs do not grant access.
 
 This is the approved replacement for the earlier container/PostgreSQL proposal.
-It requires no D1, paid Containers, R2, PostgreSQL, Supabase, email provider,
-or AI provider to deploy; Resend and AI integrations are optional. Durable Objects provide the transaction boundary and
+Booting the Worker does not require D1, paid Containers, R2, PostgreSQL, or Supabase.
+Email (Resend) and server-side AI (OpenAI, xAI, or Workers AI) are part of the product
+when their Worker secrets are set. They are not required to boot. Without those secrets
+the API reports them unavailable. Do not describe the deploy as having no external email or AI.
+Durable Objects provide the transaction boundary and
 CPU budget needed by accounting operations and secure password hashing. Money
 is stored as decimal TEXT and calculated with exact server decimal helpers.
 Attachments are stored in SQLite with a 1 MB size limit; PDFs can be generated

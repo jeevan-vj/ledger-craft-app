@@ -2,7 +2,7 @@ import { readApiFailure } from '@/lib/api/readApiError';
 import type { ObjectDto, ObjectKind, UploadObjectRequest } from '@ledgercraft/contracts';
 
 export function storageApiEnabled(): boolean {
-  return import.meta.env.VITE_STORAGE_API === 'true';
+  return import.meta.env.VITE_STORAGE_API !== 'false';
 }
 
 export class ObjectsApiError extends Error {
