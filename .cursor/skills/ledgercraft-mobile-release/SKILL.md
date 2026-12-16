@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-mobile-release
-description: Builds, submits, and verifies LedgerCraft's Expo iOS releases with EAS and TestFlight. Use for iOS archives, EAS Build, App Store Connect, TestFlight installation, submission status, or mobile release handoff work in this repository.
+description: EAS and TestFlight iOS release.
 ---
 
 # LedgerCraft mobile release

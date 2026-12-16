@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-verify-ui
-description: Web browser, invoice-PDF, and Expo UI evidence for LedgerCraft. Use when a web or mobile UI change needs screenshots, a phone-width check, login, create, preview, a downloaded PDF, Jest or React Native Testing Library coverage, an emulator, simulator, or Expo web recording, or a pending device check.
+description: Web, PDF, and Expo UI evidence after exercising the flow.
 ---
 
 # LedgerCraft verify UI
@@ -70,7 +70,7 @@ A mobile UI change needs both of these:
 1. Jest and React Native Testing Library tests for the states this change can hit: loading, empty, error, and success.
 2. Screenshots or a short recording from an emulator, a simulator, or Expo web when a native run is not possible. Label the platform and how it was produced (Android emulator, iOS simulator, or Expo web).
 
-A mock or a static render is labelled as such. Do not fabricate device verification. A 390×844 screenshot of the Vite app belongs in the web Screenshots section of the evidence template.
+Do not fabricate device verification. A 390×844 screenshot of the Vite app belongs in the web Screenshots section.
 
 ### Platform-specific behaviour
 
@@ -92,4 +92,4 @@ Web:
 - `02-preview.png` and the PDF when the change touches an invoice or quote document
 - Whether the row came from Hono or from a mock
 
-Mobile: the screenshots or recording, the platform, how it was produced, and the **Device checks pending** line. A mock or static render is labelled as such.
+Mobile: the screenshots or recording, the platform, how it was produced, and the **Device checks pending** line.

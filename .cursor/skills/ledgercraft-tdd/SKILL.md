@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-tdd
-description: Test-driven workflow for LedgerCraft. Use when implementing a slice, fixing a bug, or changing money, GST, auth, or API behaviour. Write a failing test before production code.
+description: Failing test before production code.
 ---
 
 # LedgerCraft TDD

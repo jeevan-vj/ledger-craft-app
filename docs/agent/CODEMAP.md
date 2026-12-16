@@ -1,6 +1,6 @@
 # Module map
 
-Start here. One row is the entry for a task. Paths were taken from `api/src/app.ts`, `src/routes.tsx`, `packages/contracts/src`, `mobile/src/screens`, and `docs/feature-verification.json` at commit `04059068`. `node --test scripts/agent-docs.test.mjs` checks that every path in this file exists. Acceptance steps stay in the linked skill. Money, dates, and tenant rules stay in `ledgercraft-invariants`.
+Start here. One row is the entry for a task. `node --test scripts/agent-docs.test.mjs` checks that every path in this file, in `AGENTS.md`, and in the `docs/PIPELINE.md` risk list exists. Acceptance steps stay in the linked skill. Money, dates, and tenant rules stay in `ledgercraft-invariants`.
 
 | Domain | Web | Mobile | API | Contract | Focused test | Skill |
 | --- | --- | --- | --- | --- | --- | --- |

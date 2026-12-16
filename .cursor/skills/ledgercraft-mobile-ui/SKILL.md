@@ -1,6 +1,6 @@
 ---
 name: ledgercraft-mobile-ui
-description: Build, redesign, or review LedgerCraft Expo interfaces using its Wise-inspired native design system. Use for React Native screens, navigation chrome, mobile components, NativeWind or StyleSheet styling, accessibility, and device QA; not for web-only UI. Pull-request UI evidence is ledgercraft-verify-ui.
+description: Expo UI. Lime actions use forest text.
 ---
 
 # LedgerCraft mobile UI
@@ -15,7 +15,7 @@ Before editing, read:
 2. `mobile/src/theme/tokens.ts` for runtime tokens.
 3. `mobile/src/theme/navigation.ts`, `mobile/tailwind.config.js`, and relevant components in `mobile/src/components/ui/`.
 
-These current files supersede legacy blue-mobile, glassmorphism, emoji, and Supabase-era examples in `.cursor/rules/project-guide.mdc`. Preserve the product behavior and architecture in `AGENTS.md` and `TARGET_ARCHITECTURE.md`.
+`mobile/src/theme/tokens.ts` and `AGENTS.md` supersede older blue-mobile, glassmorphism, emoji, and Supabase-era notes. Lime actions use forest text.
 
 ## Build decisions
 
