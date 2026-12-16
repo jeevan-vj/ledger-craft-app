@@ -18,6 +18,7 @@ TanStack Router, an `apps/` move, and Postgres RLS are deferred (`docs/DECISIONS
 - Stored totals use `computeInvoiceTotals` and `roundMoney`. Bill lines use `calculateBillLines`. Quotes and drafts do not post journals.
 - No new Supabase, Edge Function, client `VITE_OPENAI_*`, second session, TanStack Router, or `apps/` move.
 - Do not mock Drizzle in SQL tests. Do not weaken CI, skip independent review, or merge to finish. Do not commit transcripts, secrets, or customer data.
+- Never touch git stashes. Never print or log secrets.
 
 ## Risk and the seven checks
 
