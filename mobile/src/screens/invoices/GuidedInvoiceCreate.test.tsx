@@ -203,6 +203,40 @@ describe('GuidedInvoiceCreate', () => {
   });
 });
 
+it('saves an unregistered business invoice with GST off and no zero-rated code', async () => {
+  (invoiceService.createInvoice as jest.Mock).mockClear();
+  (businessProfileService.getBusinessProfile as jest.Mock).mockResolvedValue({ ...profile, country: 'New Zealand', gstRegistrationStatus: 'not_registered', defaultTaxRate: 0 });
+  const screen = renderCreate('c-old');
+  await screen.findByText('Who is this invoice for?');
+  fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.changeText(await screen.findByLabelText('Description'), 'Consulting');
+  fireEvent.changeText(screen.getByLabelText('Amount'), '80');
+  expect(screen.queryByRole('button', { name: 'Zero-rated' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Exempt' })).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByText('Review and save');
+  fireEvent.press(screen.getByRole('button', { name: 'Create draft' }));
+  await waitFor(() => expect(invoiceService.createInvoice).toHaveBeenCalled());
+  expect(screen.queryByText('Choose zero-rated or exempt for a sale with no GST.')).toBeNull();
+});
+
+it('still asks a registered business to choose zero-rated or exempt when GST is off', async () => {
+  (invoiceService.createInvoice as jest.Mock).mockClear();
+  (businessProfileService.getBusinessProfile as jest.Mock).mockResolvedValue({ ...profile, country: 'Singapore', gstRegistrationStatus: 'registered', defaultTaxRate: 0 });
+  const screen = renderCreate('c-old');
+  await screen.findByText('Who is this invoice for?');
+  fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByRole('button', { name: 'Zero-rated' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Exempt' })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Description'), 'Consulting');
+  fireEvent.changeText(screen.getByLabelText('Amount'), '80');
+  fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByText('Review and save');
+  fireEvent.press(screen.getByRole('button', { name: 'Create draft' }));
+  expect(await screen.findByTestId('first-invoice-error')).toHaveTextContent('Choose zero-rated or exempt for a sale with no GST.');
+  expect(invoiceService.createInvoice).not.toHaveBeenCalled();
+});
+
 it('blocks an NZ tax invoice over1000 when the selected buyer lacks every identifier', async () => {
  (invoiceService.createInvoice as jest.Mock).mockClear();
  (invoiceService.fetchCustomers as jest.Mock).mockResolvedValue([{ id: 'no-id', name: 'Buyer without identifier', email: '' }]);

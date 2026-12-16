@@ -34,8 +34,10 @@ vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => false,
 }));
 
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
+
 vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: vi.fn() }),
+  useToast: () => ({ toast }),
 }));
 
 vi.mock('@/utils/pdfUtils', () => ({
@@ -180,6 +182,59 @@ describe('InvoiceForm Template Saving', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+  });
+
+  const lineWithoutGstCode = { ...readyLineItem, taxCode: undefined, taxes: undefined };
+  const gstOffInvoice: Partial<Invoice> = {
+    ...readyInvoice,
+    items: [lineWithoutGstCode],
+    subtotal: 100,
+    taxAmount: 0,
+    total: 100,
+  };
+
+  it('saves a GST-off invoice for an unregistered business without a zero-rated or exempt code', async () => {
+    const onSubmit = vi.fn();
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps}
+      businessProfile={{ ...mockBusinessProfile, gstRegistrationStatus: 'not_registered', defaultTaxRate: 0 }}
+      initialTaxRate={0}
+      initialValues={gstOffInvoice}
+      onSubmit={onSubmit} /></InvoiceFormWrapper>);
+    expect(screen.queryByRole('combobox', { name: 'GST code for line 1' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('GST code for line 1')).not.toBeInTheDocument();
+    clickSaveDraft();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({
+      description: 'Choose zero-rated or exempt for each line that does not carry GST.',
+    }));
+  });
+
+  it('treats a missing GST registration as not registered and still saves', async () => {
+    const onSubmit = vi.fn();
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps}
+      businessProfile={{ ...mockBusinessProfile, gstRegistrationStatus: undefined, defaultTaxRate: 0 }}
+      initialTaxRate={0}
+      initialValues={gstOffInvoice}
+      onSubmit={onSubmit} /></InvoiceFormWrapper>);
+    clickSaveDraft();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'GST code' }));
+  });
+
+  it('still blocks a registered business until each GST-off line is zero-rated or exempt', async () => {
+    const onSubmit = vi.fn();
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps}
+      businessProfile={{ ...mockBusinessProfile, country: 'NZ', gstRegistrationStatus: 'registered', taxId: '49098576', defaultTaxRate: 0 }}
+      initialTaxRate={0}
+      initialValues={gstOffInvoice}
+      onSubmit={onSubmit} /></InvoiceFormWrapper>);
+    expect(screen.getByLabelText('GST code for line 1')).toBeInTheDocument();
+    clickSaveDraft();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'GST code',
+      description: 'Choose zero-rated or exempt for each line that does not carry GST.',
+    })));
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('blocks saving a registered NZ tax invoice over1000 until the buyer has an identifier', async () => {

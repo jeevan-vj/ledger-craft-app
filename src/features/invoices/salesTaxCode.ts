@@ -13,6 +13,13 @@ export function lineCarriesGst(item: Pick<LineItem, 'taxes'>, taxEnabled: boolea
   return taxEnabled;
 }
 
+/** A missing or unknown registration is not registered. Only a registered business must classify a 0% line. */
+export function businessRequiresZeroRatedChoice(
+  status: 'unknown' | 'registered' | 'not_registered' | null | undefined,
+): boolean {
+  return status === 'registered';
+}
+
 /** Blank means a 0% line still needs an explicit zero-rated or exempt choice. */
 export function lineSalesTaxCode(item: Pick<LineItem, 'taxCode' | 'taxes'>, taxEnabled: boolean): SalesTaxCode | '' {
   if (!lineCarriesGst(item, taxEnabled)) {
