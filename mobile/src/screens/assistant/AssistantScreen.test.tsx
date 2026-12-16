@@ -289,6 +289,40 @@ describe('assistant chat', () => {
     expect(screen.getByRole('button', { name: 'Save draft' }).props.accessibilityState.disabled).toBe(true);
   });
 
+  it('inserts a suggested next prompt and hides the chips once the composer has text', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'text', text: 'Some invoice details are still missing.' },
+        {
+          type: 'proposal',
+          proposal: proposal({
+            status: 'needs_input',
+            customerId: null,
+            customerName: null,
+            taxInclusive: null,
+            totals: null,
+            missing: ['customer', 'lines.1.rate'],
+            lines: [
+              { description: 'Plumbing', quantity: '3', rate: '120.00', unit: 'h', itemId: null, missing: [] },
+              { description: 'Parts', quantity: '1', rate: null, unit: null, itemId: null, missing: ['rate'] },
+            ],
+          }),
+        },
+      ],
+    });
+    const screen = await ask('Invoice for plumbing and parts');
+    expect(await screen.findByRole('button', { name: 'Add the customer' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a price for Parts' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Message'), 'h');
+    expect(screen.queryByRole('button', { name: 'Add the customer' })).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Message'), '');
+    fireEvent.press(await screen.findByRole('button', { name: 'Add the customer' }));
+    expect(screen.getByLabelText('Message').props.value).toBe('Add the customer');
+    expect(screen.queryByRole('button', { name: 'Add a price for Parts' })).toBeNull();
+  });
+
   it('shows customer picks for an ambiguous Sarah', async () => {
     jest.mocked(askAssistant).mockResolvedValue({
       conversationId,

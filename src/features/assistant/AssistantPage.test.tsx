@@ -379,6 +379,46 @@ describe('Assistant page', () => {
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   });
 
+  it('inserts a suggested next prompt and hides the chips once the composer has text', async () => {
+    fetchMock.mockImplementation((input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'text', text: 'Some invoice details are still missing.' },
+          {
+            type: 'proposal',
+            proposal: proposal({
+              status: 'needs_input',
+              customerId: null,
+              customerName: null,
+              taxInclusive: null,
+              totals: null,
+              missing: ['customer', 'lines.1.rate'],
+              lines: [
+                { description: 'Plumbing', quantity: '3', rate: '120.00', unit: 'h', itemId: null, missing: [] },
+                { description: 'Parts', quantity: '1', rate: null, unit: null, itemId: null, missing: ['rate'] },
+              ],
+            }),
+          },
+        ],
+      });
+    });
+    mount();
+    const user = await ask('Invoice for plumbing and parts');
+    expect(await screen.findByRole('button', { name: 'Add the customer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a price for Parts' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save this draft' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'h');
+    expect(screen.queryByRole('button', { name: 'Add the customer' })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole('textbox', { name: 'Message' }));
+    await user.click(await screen.findByRole('button', { name: 'Add the customer' }));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Add the customer');
+    expect(screen.queryByRole('button', { name: 'Add a price for Parts' })).not.toBeInTheDocument();
+  });
+
   it('shows keyboard-accessible customer picks for an ambiguous Sarah', async () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
