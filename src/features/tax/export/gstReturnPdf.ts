@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { TaxReturnDto } from '@ledgercraft/contracts';
 import type { TaxReturn } from '@/types/payment';
+import { gstBox15Text, gstReturnBoxRows, type GstReturnBoxRow } from '../gstReturnBoxRows';
 
 function money(value: number | string): string {
   const [integer, fraction = ''] = String(value).split('.');
@@ -17,6 +18,16 @@ export async function downloadGstReturnPdf(taxReturn: TaxReturn | TaxReturnDto):
     next(); pdf.setFontSize(11); pdf.setFont('helvetica', 'normal'); pdf.text(label, left, y);
     pdf.setFont('helvetica', 'bold'); pdf.text(value, 192, y, { align: 'right' }); y += 9;
   };
+  const heading = (title: string) => {
+    next(); y += 2; pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12); pdf.text(title, left, y); y += 8;
+  };
+  const boxRow = (box: GstReturnBoxRow) => {
+    pdf.setFontSize(10); pdf.setFont('helvetica', 'normal');
+    const lines = pdf.splitTextToSize(`Box ${box.box}  ${box.label}`, 138) as string[];
+    next(); pdf.text(lines, left, y);
+    const amount = box.value === null ? 'Needs review' : box.box === '15' ? gstBox15Text(box.value).replace(/^([\d.,-]+)/, (n) => money(n)) : money(box.value);
+    pdf.setFont('helvetica', 'bold'); pdf.text(amount, 192, y, { align: 'right' }); y += 5 * lines.length + 3;
+  };
   pdf.setTextColor(30, 41, 59); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(20);
   pdf.text('GST return filing copy', left, y); y += 10;
   pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10);
@@ -31,13 +42,17 @@ export async function downloadGstReturnPdf(taxReturn: TaxReturn | TaxReturnDto):
   }
   if (taxReturn.submittedAt) row('Filed date', date(taxReturn.submittedAt));
   if (taxReturn.irdReference) row('IRD confirmation reference', taxReturn.irdReference);
-  row('Total sales (including GST)', money(taxReturn.totalSales)); row('GST on sales', money(taxReturn.gstOnSales));
-  row('Total purchases (including GST)', money(taxReturn.totalPurchases)); row('GST on purchases', money(taxReturn.gstOnPurchases));
-  const net = String(taxReturn.netGst); row('Net GST position', `${money(net.replace(/^-/, ''))} ${net.startsWith('-') ? 'refund' : 'to pay'}`);
   const calculation = taxReturn.returnData?.gstCalculation;
   if (calculation) {
+    heading('GST return boxes (copy into myIR)');
+    for (const box of gstReturnBoxRows(calculation.myIrBoxes)) boxRow(box);
+    heading('Ledger totals');
+  }
+  row('Total sales (including GST)', money(taxReturn.totalSales)); row('GST on sales', money(taxReturn.gstOnSales));
+  row('All purchases including GST, including exempt', money(taxReturn.totalPurchases)); row('GST on purchases', money(taxReturn.gstOnPurchases));
+  const net = String(taxReturn.netGst); row('Net GST position', `${money(net.replace(/^-/, ''))} ${net.startsWith('-') ? 'refund' : 'to pay'}`);
+  if (calculation) {
     row('Calculation version', calculation.version);
-    for (const [key, value] of Object.entries(calculation.myIrBoxes)) row(`myIR ${key}`, money(String(value)));
     for (const [kind, count] of Object.entries(calculation.sourceCounts)) row(`Included ${kind}`, String(count));
     const notes = [...(calculation.mappingStatus === 'requires_confirmation' ? ['Mapping requires confirmation: missing myIR boxes are not zero.'] : []), ...calculation.warnings];
     for (const note of notes) {
