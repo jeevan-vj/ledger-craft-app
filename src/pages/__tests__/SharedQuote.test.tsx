@@ -178,4 +178,10 @@ describe('SharedQuote', () => {
     const options = vi.mocked(generateInvoicePdf).mock.calls[0]?.[4];
     expect(options?.fileName).toBe('Quote-QUO-2026-0008.pdf');
   });
+
+  it('paints the quote on a light page so dark mode cannot hide its title or table headers', async () => {
+    mount();
+    const title = await screen.findByRole('heading', { name: 'QUOTE' });
+    expect(title.closest('.print-template-wrapper')).not.toBeNull();
+  });
 });

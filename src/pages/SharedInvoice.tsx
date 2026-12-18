@@ -236,7 +236,7 @@ const SharedInvoice: React.FC = () => {
       {/* Invoice Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
         <div className="bg-card rounded-2xl border border-border overflow-hidden">
-          <div ref={templateRef} className="p-2 sm:p-6 md:p-8">
+          <div ref={templateRef} className="print-template-wrapper p-2 sm:p-6 md:p-8">
             {renderTemplate()}
           </div>
         </div>

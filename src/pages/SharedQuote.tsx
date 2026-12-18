@@ -221,7 +221,7 @@ const SharedQuote: React.FC = () => {
 
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-6">
         <div className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div ref={templateRef} className="p-2 sm:p-6">
+          <div ref={templateRef} className="print-template-wrapper p-2 sm:p-6">
             {renderTemplateComponent(template, createTemplateData(preview, view.businessProfile, labels))}
           </div>
         </div>

@@ -6,7 +6,7 @@
       "title": "Account access and recovery",
       "module": "auth",
       "route": "/settings",
-      "skill": ".cursor/skills/ledgercraft-check-identity/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Sign up, sign in, inspect sessions, request reset, reject expired/reused reset, revoke another session.",
       "expectation": "Reset revokes old cookie and bearer sessions; neutral unknown-email response; do not expose tokens in screenshots.",
       "apiTests": [
@@ -35,7 +35,7 @@
       "title": "Companies and permissions",
       "module": "organisations",
       "route": "/settings",
-      "skill": ".cursor/skills/ledgercraft-check-companies/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create two synthetic companies, switch, invite a read-only member, attempt a forbidden write and cross-company read.",
       "expectation": "Each company retains separate books; revoked membership immediately loses access; invitations do not imply email delivery.",
       "apiTests": [
@@ -48,7 +48,7 @@
       "title": "Business settings and branding",
       "module": "business-profile",
       "route": "/settings",
-      "skill": ".cursor/skills/ledgercraft-check-profile/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Save business identity, valid logo and invoice palette, reload, preview an invoice; reject malformed and oversized logos.",
       "expectation": "Printed seller identity matches effective GST registration; failed photo reads must not save a broken profile.",
       "apiTests": [
@@ -69,7 +69,7 @@
       "title": "Customers and collections",
       "module": "customers",
       "route": "/customers",
-      "skill": ".cursor/skills/ledgercraft-check-customers/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create and edit a customer, create an invoice, view balance, archive and check historical documents.",
       "expectation": "Customer history remains intact; current outstanding amount agrees with invoice balances, not gross sales.",
       "apiTests": [
@@ -90,7 +90,7 @@
       "title": "Products and services",
       "module": "items",
       "route": "/items",
-      "skill": ".cursor/skills/ledgercraft-check-catalogue/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create an active priced service, edit price, use it on a draft, deactivate, inspect an existing invoice.",
       "expectation": "Historical invoice values remain unchanged; new selection respects active state and exact quantity/price.",
       "apiTests": [
@@ -108,7 +108,7 @@
       "title": "Quotes and estimates",
       "module": "quotes",
       "route": "/quotes",
-      "skill": ".cursor/skills/ledgercraft-check-quotes/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create, revise, share, accept and convert a quote; retry conversion; decline another quote.",
       "expectation": "Quote alone posts no journal; conversion creates one invoice; revoked/expired public links cannot act.",
       "apiTests": [
@@ -127,7 +127,7 @@
       "title": "Invoice lifecycle",
       "module": "invoices",
       "route": "/invoices",
-      "skill": ".cursor/skills/ledgercraft-check-invoices/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create a draft with discounts and multiple taxes, reload, issue, duplicate, cancel and restore; inspect audit history.",
       "expectation": "Server totals win; drafts do not post; cancellation/restoration is balanced and immutable; explicit exempt taxes remain empty.",
       "apiTests": [
@@ -164,7 +164,7 @@
       "title": "Payments and receipts",
       "module": "payments",
       "route": "/payments",
-      "skill": ".cursor/skills/ledgercraft-check-payments/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Part-pay an issued invoice, retry the same key, attempt overpayment, settle, inspect receipt, reverse with a dated reason.",
       "expectation": "Exactly one receipt/journal per accepted payment; balance cannot go negative; reversal preserves original payment and receipt.",
       "apiTests": [
@@ -191,7 +191,7 @@
       "title": "Customer credits and refunds",
       "module": "credit-notes",
       "route": "/invoices",
-      "skill": ".cursor/skills/ledgercraft-check-credit-notes/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Credit an unpaid invoice, allocate credit, credit a paid invoice and refund the correct receipt; attempt excess refund.",
       "expectation": "Credits and refunds have distinct source identities; remaining refundable value is checked live; originals remain visible.",
       "apiTests": [
@@ -212,7 +212,7 @@
       "title": "Vendors and bills",
       "module": "purchases",
       "route": "/bills",
-      "skill": ".cursor/skills/ledgercraft-check-purchases/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create vendor and draft bill, receive, split-pay, retry, cancel/restore where permitted; export vendors.",
       "expectation": "Draft bill posts nothing; AP equals unpaid received bills; duplicate payment cannot reduce AP twice; CSV neutralises formulas.",
       "apiTests": [
@@ -234,7 +234,7 @@
       "title": "Expenses and receipt capture",
       "module": "expenses",
       "route": "/expenses",
-      "skill": ".cursor/skills/ledgercraft-check-expenses/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create an expense with tax on/off, approve/pay, attach receipt, reload; review duplicate receipt and failed scan.",
       "expectation": "GST follows reviewed exact amount; failed AI must leave a reviewable draft, never silently post; retained source stays private.",
       "apiTests": [
@@ -256,7 +256,7 @@
       "title": "Bank accounts and transactions",
       "module": "bank",
       "route": "/bank-accounts",
-      "skill": ".cursor/skills/ledgercraft-check-banking/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create a bank account, record transfer, import a mapped CSV twice, review balances and saved statement. Prepare a bank ledger by selecting its bank name; preserve linked financial identity and retry without duplicate accounts.",
       "expectation": "Import changes displayed balance once; transfers net to zero across own accounts; foreign bank statements fail closed.",
       "apiTests": [
@@ -281,7 +281,7 @@
       "title": "Bank reconciliation",
       "module": "reconciliation",
       "route": "/reconciliation",
-      "skill": ".cursor/skills/ledgercraft-check-reconciliation/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Match bank lines to existing invoice receipts, supplier payment, paid expense and customer refund; undo/rematch and complete.",
       "expectation": "No second income/GST/cash posting; completed cutoff and linked account identity are protected; difference is zero.",
       "apiTests": [
@@ -309,7 +309,7 @@
       "title": "Chart of accounts and journals",
       "module": "journals",
       "route": "/journal-entries",
-      "skill": ".cursor/skills/ledgercraft-check-journals/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create accounts, post reviewed opening balances and multiline journal, retry, inspect/export every line; reject imbalance. Create chart accounts through UI; close a reviewed period, reject backdated mutations, reopen as owner/admin, and retain actor audit identity.",
       "expectation": "Debits equal credits exactly; posted entries immutable; opening and period turnover are distinct from closing balance.",
       "apiTests": [
@@ -336,7 +336,7 @@
       "title": "Financial reports and dashboards",
       "module": "reports",
       "route": "/financial-reports",
-      "skill": ".cursor/skills/ledgercraft-check-reports/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Run accrual/cash P&L, balance sheet, trial balance, cash flow, aging and monthly/quarterly columns; export PDF/CSV; settle next month and rerun prior month. Download an authenticated accountant ZIP; verify report membership, SHA-256 checksums and reports/banking permission boundaries. Reconcile the next month and financial-year rollover; distinguish period profit from accumulated earnings and retain earlier close evidence.",
       "expectation": "Use frozen Decimal working paper: TB 13680 each side, assets 12480 = liabilities 980 + equity 11500, profit 1500, cash 11380, AR 920, AP 575. Cash profit 1200; later settlement does not alter historical close.",
       "apiTests": [
@@ -370,7 +370,7 @@
       "title": "GST settings and returns",
       "module": "tax",
       "route": "/ird-reports",
-      "skill": ".cursor/skills/ledgercraft-check-gst/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Confirm registration date/basis/frequency, prepare each supported basis, retain/revise draft, record synthetic external-filing reference, inspect immutable snapshot.",
       "expectation": "October working paper gives invoice 225, payments 180, hybrid 300. Pre-registration sources stay excluded; unknown mappings block filing. This is preparation and recording, not IRD submission.",
       "apiTests": [
@@ -403,7 +403,7 @@
       "title": "Currency and reviewed FX",
       "module": "currency",
       "route": "/settings",
-      "skill": ".cursor/skills/ledgercraft-check-currency/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Set base currency/dated rate, create foreign source, review carrying settlement, post period-end revaluation and next-day reversal.",
       "expectation": "Used rates/snapshots immutable; report base restrictions remain explicit; unsupported foreign bank matching is rejected.",
       "apiTests": [
@@ -423,7 +423,7 @@
       "title": "Recurring documents",
       "module": "recurring",
       "route": "/recurring",
-      "skill": ".cursor/skills/ledgercraft-check-recurring/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Create invoice/bill templates, preview occurrence, pause/resume/end; exercise duplicate/catch-up and revoked permission.",
       "expectation": "One document per occurrence across retries/restarts; owning-company context and current permissions govern jobs; unavailable mail is not sent.",
       "apiTests": [
@@ -441,7 +441,7 @@
       "title": "Statements and reminders",
       "module": "customer-statements",
       "route": "/customer-statements",
-      "skill": ".cursor/skills/ledgercraft-check-statements/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Generate a dated customer statement, retain/share snapshot, download PDF, change source, inspect original snapshot, opt out and run reminder contract.",
       "expectation": "Snapshot remains unchanged; opt-out is respected; transport acceptance and live delivery are separate evidence.",
       "apiTests": [
@@ -460,7 +460,7 @@
       "title": "Invoice and document imports",
       "module": "invoice-imports",
       "route": "/invoices/import",
-      "skill": ".cursor/skills/ledgercraft-check-imports/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Import PDF/photo, review extracted lines/contact/duplicate, choose sales or purchase, commit draft, inspect locked original; reject over-limit and malicious input.",
       "expectation": "Only reviewed drafts are committed; no send/pay/post side effect; exact cents and document prompt boundaries hold; unavailable provider is visible.",
       "apiTests": [
@@ -486,7 +486,7 @@
       "title": "Quick sale",
       "module": "sales",
       "route": "/invoices",
-      "skill": ".cursor/skills/ledgercraft-check-quick-sale/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "On Expo enable Sell, arrange tiles, charge cart, double-tap/retry, view/share receipt, inspect day summary and offline error.",
       "expectation": "One invoice/full payment/receipt per persisted cart key; daily gross equals method totals; once-rounded cart total; named customer sale remains in day summary.",
       "apiTests": [
@@ -506,7 +506,7 @@
       "title": "Stripe payment operations",
       "module": "stripe",
       "route": "/settings",
-      "skill": ".cursor/skills/ledgercraft-check-stripe/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Use local mock onboarding/Checkout, deliver signed duplicate events, inspect settlement/refund and read-only daily verification; test unavailable capability.",
       "expectation": "Verified event creates one payment/clearing posting; paid capture is not bank payout; payout/dispute/excess-capture gaps remain explicit.",
       "apiTests": [
@@ -525,7 +525,7 @@
       "title": "Bank feed connections",
       "module": "bank-feeds",
       "route": "/bank-accounts",
-      "skill": ".cursor/skills/ledgercraft-check-bank-feeds/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Test disabled capability, internal Personal App gate, mocked import retry and disconnect; verify tenant scoping.",
       "expectation": "Never claim Full App OAuth/accreditation or live bank proof from mocks; credentials remain server-only.",
       "apiTests": [
@@ -546,7 +546,7 @@
       "title": "Assistant and scanned documents",
       "module": "ai",
       "route": "/expenses",
-      "skill": ".cursor/skills/ledgercraft-check-assistant/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Test unavailable provider and bounded receipt/PDF extraction; supply embedded prompt instructions; inspect reviewed draft.",
       "expectation": "Document content is untrusted; AI cannot silently post financial transactions; confidence and unavailable states remain visible.",
       "apiTests": [
@@ -562,7 +562,7 @@
       "title": "Dashboard and saved reports",
       "module": "dashboard",
       "route": "/",
-      "skill": ".cursor/skills/ledgercraft-check-dashboard/SKILL.md",
+      "skill": ".cursor/skills/ledgercraft-check/SKILL.md",
       "flow": "Change layout, save filter, reload/switch company, open linked source and compare summary to posted reports.",
       "expectation": "Operational activity is distinguished from ledger totals; per-user layouts and company-scoped saved filters do not leak.",
       "apiTests": [

@@ -57,7 +57,7 @@ pnpm dev
 
 `pnpm dev:api` listens on `127.0.0.1:3001` (`API_PORT` overrides the port). `pnpm dev` starts Vite on port 8080 and proxies `/api` to `127.0.0.1:3001` (`vite.config.ts`).
 
-The Node API opens SQLite only. `docker-compose.yml`, `pnpm db:up`, and `scripts/dev.sh` can start a Docker Postgres on port 55432. That database is not used by the Node API. Do not set `DATABASE_URL` to a `postgres://` URL for `pnpm dev:api`.
+The Node API opens SQLite only. `pnpm start` (`scripts/dev.sh`) migrates SQLite and starts the API and Vite; it needs no Docker. `docker-compose.yml` and `pnpm db:up` start an unused Postgres on port 55432. Do not set `DATABASE_URL` to a `postgres://` URL for `pnpm dev:api`.
 
 To exercise the Worker and Durable Objects locally:
 
