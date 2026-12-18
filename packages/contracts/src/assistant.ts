@@ -28,6 +28,12 @@ export const assistantQuickPickSchema = z.object({
   }).strict()).max(8),
 }).strict();
 
+/** No customer matched: the client offers a form to add one, prefilled with this name. Adding needs a tap. */
+export const assistantNewCustomerSchema = z.object({
+  type: z.literal('new_customer'),
+  name: z.string().min(1).max(200),
+}).strict();
+
 export const assistantLinkSchema = z.object({
   type: z.literal('link'),
   href: z.string().regex(/^\/[a-z0-9/-]*$/),
@@ -82,6 +88,7 @@ export const assistantProposalPartSchema = z.object({
 export const assistantPartSchema = z.discriminatedUnion('type', [
   assistantTextSchema,
   assistantQuickPickSchema,
+  assistantNewCustomerSchema,
   assistantLinkSchema,
   assistantProposalPartSchema,
 ]);

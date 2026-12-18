@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { AssistantProposal } from '@ledgercraft/contracts';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,6 +32,11 @@ function lineLabel(description: string, field: string) {
 function fieldMessage(preview: ProposalPreviewState, field: string) {
   if (preview.status !== 'ready') return undefined;
   return preview.preview.errors.find((error) => error.field === field)?.message;
+}
+
+function dayText(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function moneyText(amount: string, currency: string) {
@@ -67,9 +74,16 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
   const taxRateError = taxRateFormatError(proposal.taxRate, draft.taxRate) ?? fieldMessage(preview, 'taxRate');
   const taxTreatmentError = fieldMessage(preview, 'taxInclusive');
   const customerError = fieldMessage(preview, 'customerId');
+  const [open, setOpen] = useState(false);
+  // Open the form for typing mistakes only. Missing details are asked one at a time in the chat.
+  const hasFieldError = Boolean(issueDateFormatError(proposal.date, draft.issueDate)
+    || dueDateFormatError(proposal.dueDate, draft.dueDate)
+    || taxRateFormatError(proposal.taxRate, draft.taxRate));
+  const expanded = open || hasFieldError;
+  const detailsId = `proposal-details-${proposal.id}`;
 
   return (
-    <section className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface sm:p-6" aria-label="Invoice proposal">
+    <section className="rounded-2xl border border-border bg-card p-4 text-card-foreground sm:p-5" aria-label="Invoice proposal">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-foreground">Invoice proposal</h2>
@@ -91,6 +105,42 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
         </p>
       )}
 
+      <dl className="mt-4 space-y-1.5 text-sm" aria-label="Invoice summary">
+        <div className="flex gap-2">
+          <dt className="w-16 shrink-0 text-muted-foreground">For</dt>
+          <dd className="font-medium text-foreground">{draft.customerName || 'Customer not chosen yet'}</dd>
+        </div>
+        {draft.lines.map((line, index) => (
+          <div key={`summary-${index}`} className="flex gap-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">{index === 0 ? 'Work' : <span className="sr-only">Line {index + 1}</span>}</dt>
+            <dd className="text-foreground">
+              {line.quantity} × {line.description || 'line'}{line.rate.trim() ? ` @ ${line.rate}` : <span className="text-muted-foreground"> · price needed</span>}
+            </dd>
+          </div>
+        ))}
+        <div className="flex gap-2">
+          <dt className="w-16 shrink-0 text-muted-foreground">GST</dt>
+          <dd className="text-foreground">{draft.taxInclusive === null ? <span className="text-muted-foreground">Not set</span> : `${draft.taxRate}% ${draft.taxInclusive ? 'included' : 'added on top'}`}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="w-16 shrink-0 text-muted-foreground">Due</dt>
+          <dd className="text-foreground">{draft.dueDate ? dayText(draft.dueDate) : <span className="text-muted-foreground">Not set</span>}</dd>
+        </div>
+      </dl>
+      {!hasFieldError && (
+        <button
+          type="button"
+          className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+          aria-expanded={expanded}
+          aria-controls={detailsId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {expanded ? 'Hide details' : 'Edit details'}
+          <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+      )}
+
+      {expanded && <div id={detailsId}>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
           <Label htmlFor={`customer-${proposal.id}`}>Customer</Label>
@@ -235,6 +285,7 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
           className="flex min-h-20 w-full rounded-xl border border-transparent bg-muted/80 px-3.5 py-2 text-base text-foreground focus-visible:border-primary/35 focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
+      </div>}
 
       {otherErrors.map((error) => (
         <p key={error.field} className="mt-3 text-sm text-destructive">{error.message}</p>

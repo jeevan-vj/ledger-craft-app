@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { ArrowUp, History, MessageSquarePlus, Square, Trash2 } from 'lucide-react';
 import type { AssistantConversationSummary, AssistantPart, AssistantProposal, AssistantTurnRequest } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -14,6 +15,11 @@ import { assistantConversationKey, assistantSessionLabel, assistantTurnKey } fro
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
 import { nextPromptChips } from './nextPromptChips';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
+import { GuidedQuestionCard } from './GuidedQuestionCard';
+import { NewCustomerCard } from './NewCustomerCard';
+import { SavedInvoiceCard } from './SavedInvoiceCard';
+import { nextGuidedQuestion } from './guidedQuestion';
+import { readSavedInvoices, rememberSavedInvoice } from './savedInvoices';
 import { useAssistantCapability } from './useAssistantCapability';
 
 function FormLink() {
@@ -32,11 +38,33 @@ function AssistantFallback() {
   );
 }
 
+function CustomerPicks({ prompt, options, onPick }: {
+  prompt: string;
+  options: { id: string; label: string }[];
+  onPick: (option: { id: string; label: string }) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  if (adding) return <NewCustomerCard name="" intro="Add a new customer" onCreated={(customer) => onPick({ id: customer.id, label: customer.name })} />;
+  return (
+    <div className="space-y-2" role="group" aria-label={prompt}>
+      <p className="text-sm font-medium text-foreground">{prompt}</p>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <Button key={option.id} type="button" variant="outline" size="sm" onClick={() => onPick(option)}>{option.label}</Button>
+        ))}
+        <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)}>+ New customer</Button>
+      </div>
+    </div>
+  );
+}
+
 function AssistantParts({
   parts,
   drafts,
   savingId,
   conversationId,
+  savedInvoices,
+  latestProposalId,
   onDraft,
   onSave,
   onPick,
@@ -45,15 +73,18 @@ function AssistantParts({
   drafts: Record<string, ProposalDraft>;
   savingId: string | null;
   conversationId?: string;
+  savedInvoices: Record<string, string>;
+  latestProposalId: string | null;
   onDraft: (proposal: AssistantProposal, draft: ProposalDraft) => void;
   onSave: (proposal: AssistantProposal) => void;
   onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }) => void;
 }) {
+  const customerOffered = parts.some((part) => part.type === 'new_customer' || (part.type === 'quick_picks' && part.field === 'customerId'));
   return (
     <div className="space-y-4">
       {parts.map((part, index) => {
         if (part.type === 'text') {
-          return <p key={`text-${index}`} className="max-w-[65ch] whitespace-pre-wrap text-base text-foreground">{part.text}</p>;
+          return <p key={`text-${index}`} className="max-w-[65ch] whitespace-pre-wrap text-base leading-relaxed text-foreground">{part.text}</p>;
         }
         if (part.type === 'link') {
           return (
@@ -62,7 +93,23 @@ function AssistantParts({
             </p>
           );
         }
+        if (part.type === 'new_customer') {
+          const proposal = parts.find((candidate) => candidate.type === 'proposal');
+          if (proposal?.type === 'proposal' && (proposal.proposal.customerId || savedInvoices[proposal.proposal.id])) return null;
+          const picked = proposal?.type === 'proposal' && Boolean(drafts[proposal.proposal.id]?.customerId);
+          return (
+            <NewCustomerCard
+              key={`new-customer-${index}`}
+              name={part.name}
+              hidden={picked}
+              onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })}
+            />
+          );
+        }
         if (part.type === 'quick_picks') {
+          if (part.field === 'customerId') {
+            return <CustomerPicks key={`picks-${index}`} prompt={part.prompt} options={part.options.map((option) => ({ id: String(option.id), label: String(option.label) }))} onPick={(option) => onPick('customerId', option)} />;
+          }
           return (
             <div key={`picks-${index}`} className="space-y-2" role="group" aria-label={part.prompt}>
               <p className="text-sm font-medium text-foreground">{part.prompt}</p>
@@ -72,6 +119,7 @@ function AssistantParts({
                     key={option.id}
                     type="button"
                     variant="outline"
+                    size="sm"
                     onClick={() => onPick(part.field, { id: option.id, label: option.label })}
                   >
                     {option.label}
@@ -81,19 +129,48 @@ function AssistantParts({
             </div>
           );
         }
+        const savedId = savedInvoices[part.proposal.id];
+        if (savedId) return <SavedInvoiceCard key={part.proposal.id} invoiceId={savedId} />;
         const draft = drafts[part.proposal.id] ?? draftFromProposal(part.proposal);
+        const question = part.proposal.id === latestProposalId ? nextGuidedQuestion(draft) : null;
+        const showQuestion = question && !(question.kind === 'customer' && customerOffered);
         return (
-          <InvoiceProposalCard
-            key={part.proposal.id}
-            proposal={part.proposal}
-            draft={draft}
-            conversationId={conversationId}
-            saving={savingId === part.proposal.id}
-            onChange={(next) => onDraft(part.proposal, next)}
-            onSave={() => onSave(part.proposal)}
-          />
+          <div key={part.proposal.id} className="space-y-3">
+            <InvoiceProposalCard
+              proposal={part.proposal}
+              draft={draft}
+              conversationId={conversationId}
+              saving={savingId === part.proposal.id}
+              onChange={(next) => onDraft(part.proposal, next)}
+              onSave={() => onSave(part.proposal)}
+            />
+            {showQuestion ? <GuidedQuestionCard question={question} draft={draft} onAnswer={(next) => onDraft(part.proposal, next)} /> : null}
+          </div>
         );
       })}
+    </div>
+  );
+}
+
+const STARTERS = [
+  { label: 'New invoice', text: 'Invoice ', send: false },
+  { label: 'Who owes me money?', text: 'Who owes me money?', send: true },
+  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false },
+];
+
+function UserBubble({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 280;
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-muted px-4 py-2.5 text-foreground sm:max-w-[75%]">
+        <p className={`whitespace-pre-wrap text-base leading-relaxed ${long && !open ? 'line-clamp-4' : ''}`}><span className="sr-only">You said: </span>{text}</p>
+        {long ? (
+          <button type="button" className="mt-1 text-sm font-medium text-muted-foreground underline-offset-4 hover:underline" onClick={() => setOpen((value) => !value)}>
+            {open ? 'Show less' : 'Show more'}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -101,7 +178,6 @@ function AssistantParts({
 export function AssistantPage() {
   const capability = useAssistantCapability();
   const { me } = useAuth();
-  const navigate = useNavigate();
   const userId = me?.user.id;
   const organisationId = me?.organisation.id;
   const [message, setMessage] = useState('');
@@ -113,6 +189,11 @@ export function AssistantPage() {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, ProposalDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savedInvoices, setSavedInvoices] = useState<Record<string, string>>({});
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
   const saveKeys = useRef(new Map<string, string>());
@@ -299,11 +380,31 @@ export function AssistantPage() {
   }, [userId, organisationId]);
 
   useEffect(() => {
+    if (!userId || !organisationId) return;
+    setSavedInvoices(readSavedInvoices(localStorage, userId, organisationId));
+  }, [userId, organisationId]);
+
+  useEffect(() => {
+    if (!pending) {
+      setStartedAt(null);
+      return;
+    }
+    setStartedAt((current) => current ?? Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [pending]);
+
+  useEffect(() => {
+    const box = transcriptRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [items, pending]);
+
+  useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 
   useEffect(() => {
-    if (replyCount > 0) replyRef.current?.focus();
+    if (replyCount > 0) replyRef.current?.focus({ preventScroll: true });
   }, [replyCount]);
 
   if (capability.isPending) {
@@ -311,8 +412,8 @@ export function AssistantPage() {
   }
   if (capability.data?.assistant !== 'available') return <AssistantFallback />;
 
-  const ask = async () => {
-    const text = message.trim();
+  const ask = async (override?: string) => {
+    const text = (override ?? message).trim();
     if (!text || askInFlight.current || savingRef.current) return;
     askInFlight.current = true;
     const controller = new AbortController();
@@ -430,7 +531,9 @@ export function AssistantPage() {
         savedProposalIds.current.add(proposal.id);
         if (persistTimer.current) window.clearTimeout(persistTimer.current);
         if (userId && organisationId) clearProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id });
-        navigate(`/invoices/${saved.id}`);
+        setSavedInvoices((current) => (userId && organisationId
+          ? rememberSavedInvoice(localStorage, userId, organisationId, proposal.id, saved.id)
+          : { ...current, [proposal.id]: saved.id }));
       })
       .catch((caught: unknown) => {
         setError(caught instanceof AssistantApiError ? caught.message : 'The draft was not saved.');
@@ -506,53 +609,98 @@ export function AssistantPage() {
   };
 
   const latest = items.at(-1);
-  const suggestedPrompts = !pending && !error && message.trim() === '' && latest?.role === 'assistant'
-    ? nextPromptChips(latest.parts, drafts)
+  let latestProposalId: string | null = null;
+  for (const item of items) {
+    if (item.role !== 'assistant') continue;
+    for (const part of item.parts) if (part.type === 'proposal') latestProposalId = part.proposal.id;
+  }
+  const latestDraft = latestProposalId ? drafts[latestProposalId] : undefined;
+  const guiding = Boolean(latestProposalId && !savedInvoices[latestProposalId] && latestDraft && nextGuidedQuestion(latestDraft));
+  const suggestedPrompts = !pending && !error && !guiding && message.trim() === '' && latest?.role === 'assistant'
+    ? nextPromptChips(latest.parts.filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id])), drafts)
     : [];
+  const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
+  const statusText = [...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request';
+
+  const startWith = (starter: typeof STARTERS[number]) => {
+    if (starter.send) {
+      void ask(starter.text);
+      return;
+    }
+    setMessage(starter.text);
+    window.setTimeout(() => {
+      const box = composerRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }, 0);
+  };
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <PageHeader
-        title="Assistant"
-        description="Ask in plain language. Invoice totals come from the server, and nothing is saved until you tap Save draft."
-      />
-      <p className="text-sm text-muted-foreground">Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</p>
-      <p className="text-sm text-muted-foreground">Prefer a form? <FormLink /></p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={openSessions}>Chats</Button>
-        <Button type="button" variant="outline" onClick={clearChat}>New chat</Button>
-        <Button type="button" variant="outline" disabled={!conversationId || pending} onClick={removeChat}>Delete chat</Button>
-      </div>
+    <div className="mx-auto flex h-[calc(100dvh-7rem)] w-full max-w-3xl flex-col md:h-[calc(100dvh-8rem)]">
+      <header className="flex shrink-0 items-center justify-between gap-3 pb-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-foreground">Assistant</h1>
+          <p className="text-sm text-muted-foreground">Tell me what you did. I&apos;ll draft the invoice; you check it and tap to save or send.</p>
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <Button type="button" variant="ghost" size="sm" onClick={openSessions} aria-expanded={sessionsOpen}>
+            <History className="h-4 w-4 sm:mr-2" aria-hidden="true" /><span className="sr-only sm:not-sr-only">Chats</span>
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={clearChat}>
+            <MessageSquarePlus className="h-4 w-4 sm:mr-2" aria-hidden="true" /><span className="sr-only sm:not-sr-only">New chat</span>
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={!conversationId || pending} onClick={removeChat}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Delete chat</span>
+          </Button>
+        </div>
+      </header>
       {sessionsOpen && (
-        <ul className="space-y-2" aria-label="Assistant chats">
-          {sessions.length === 0 ? <li className="text-sm text-muted-foreground">No saved chats yet.</li> : sessions.map((session) => (
+        <ul className="mb-4 max-h-60 shrink-0 space-y-1 overflow-y-auto rounded-2xl border border-border bg-card p-2" aria-label="Assistant chats">
+          {sessions.length === 0 ? <li className="px-2 py-1.5 text-sm text-muted-foreground">No saved chats yet.</li> : sessions.map((session) => (
             <li key={session.id}>
-              <button type="button" className="text-left text-sm font-medium text-foreground underline-offset-4 hover:underline" onClick={() => chooseSession(session.id)}>
+              <button type="button" className="w-full rounded-xl px-2 py-1.5 text-left text-sm font-medium text-foreground hover:bg-muted" onClick={() => chooseSession(session.id)}>
                 {assistantSessionLabel(session)}
               </button>
             </li>
           ))}
         </ul>
       )}
-      <div className="space-y-6">
+
+      <div ref={transcriptRef} className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth pb-6 pr-1">
+        {items.length === 0 && !pending ? (
+          <div className="flex flex-col items-start gap-4 pt-6 sm:pt-12">
+            <p className="text-2xl font-semibold tracking-tight text-foreground">What are we invoicing today?</p>
+            <p className="max-w-[55ch] text-muted-foreground">
+              Try &ldquo;Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday&rdquo;. I&apos;ll ask for anything missing, and add the customer if they&apos;re new.
+            </p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Start with">
+              {STARTERS.map((starter) => (
+                <Button key={starter.label} type="button" variant="outline" className="rounded-full" onClick={() => startWith(starter)}>{starter.label}</Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {items.map((item) => (
           <article
             key={item.id}
             ref={item.role === 'assistant' && item.id === items[items.length - 1]?.id ? replyRef : undefined}
             tabIndex={item.role === 'assistant' ? -1 : undefined}
             aria-label={item.role === 'assistant' ? 'Assistant reply' : undefined}
-            className="space-y-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-ring"
+            className="space-y-3 rounded-xl focus:outline-none"
           >
             {item.role === 'user' ? (
-              <p className="max-w-[65ch] text-base text-foreground"><span className="sr-only">You said: </span>{item.text}</p>
+              <UserBubble text={item.text} />
             ) : (
               <>
-                {item.preview ? <p className="max-w-[65ch] whitespace-pre-wrap text-base text-foreground">{item.preview}</p> : null}
+                {item.preview ? <p className="max-w-[65ch] whitespace-pre-wrap text-base leading-relaxed text-foreground">{item.preview}</p> : null}
                 <AssistantParts
                   parts={item.parts}
                   drafts={drafts}
                   savingId={savingId}
                   conversationId={conversationId}
+                  savedInvoices={savedInvoices}
+                  latestProposalId={latestProposalId}
                   onDraft={(proposal, draft) => setDrafts((current) => ({ ...current, [proposal.id]: draft }))}
                   onSave={save}
                   onPick={onPick}
@@ -561,63 +709,78 @@ export function AssistantPage() {
             )}
           </article>
         ))}
+        {pending && (
+          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60 motion-reduce:animate-none" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+            </span>
+            <span className="font-medium text-foreground">{statusText}</span>
+            {elapsed > 0 ? <span aria-hidden="true">· {elapsed}s</span> : null}
+          </p>
+        )}
+        {cancelledNote ? <p className="text-sm text-muted-foreground">{cancelledNote}</p> : null}
+        {suggestedPrompts.length > 0 ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
+            {suggestedPrompts.map((chip) => (
+              <Button key={chip.id} type="button" variant="outline" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal rounded-full text-left" onClick={() => setMessage(chip.text)}>
+                {chip.text}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {error && (
+          <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
+            <p>{error}</p>
+            {failedPrompt ? <Button type="button" size="sm" className="mt-3" onClick={() => void ask()}>Retry</Button> : null}
+            <p className="mt-2 text-sm"><FormLink /></p>
+          </div>
+        )}
       </div>
-      {pending && (
-        <p role="status" className="text-sm font-medium text-foreground">
-          {[...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request'}
-        </p>
-      )}
-      {cancelledNote ? <p>{cancelledNote}</p> : null}
-      {suggestedPrompts.length > 0 ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
-          {suggestedPrompts.map((chip) => (
-            <Button key={chip.id} type="button" variant="outline" className="h-auto min-h-10 max-w-full whitespace-normal text-left" onClick={() => setMessage(chip.text)}>
-              {chip.text}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {error && (
-        <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-2xl bg-card p-4 text-card-foreground shadow-surface focus:outline-none focus:ring-2 focus:ring-ring">
-          <p>{error}</p>
-          {failedPrompt ? <Button type="button" className="mt-3" onClick={() => void ask()}>Retry</Button> : null}
-          <p className="mt-2"><FormLink /></p>
-        </div>
-      )}
-      <form
-        className="flex flex-col gap-3 sm:flex-row sm:items-end"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void ask();
-        }}
-      >
-        <div className="min-w-0 flex-1 space-y-2">
-          <label htmlFor="assistant-message" className="text-sm font-medium text-foreground">Message</label>
+
+      <div className="shrink-0 pb-[env(safe-area-inset-bottom)] pt-2">
+        <form
+          className="flex items-end gap-2 rounded-3xl border border-border bg-card p-2 pl-4 shadow-surface focus-within:border-primary/40"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void ask();
+          }}
+        >
+          <label htmlFor="assistant-message" className="sr-only">Message</label>
           <textarea
             id="assistant-message"
+            ref={composerRef}
             name="message"
+            rows={1}
             value={message}
             disabled={pending}
+            placeholder={pending ? 'Working…' : items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={onComposerKeyDown}
-            className="flex min-h-24 w-full rounded-xl border border-transparent bg-muted/80 px-3.5 py-2 text-base text-foreground focus-visible:border-primary/35 focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-70"
+            className="max-h-48 min-h-[2.75rem] flex-1 resize-none bg-transparent py-2.5 text-base text-foreground [field-sizing:content] placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-70"
           />
-        </div>
-        <div className="flex gap-2">
           {pending ? (
-            <Button type="button" variant="outline" onClick={() => {
+            <Button type="button" variant="outline" size="icon" className="shrink-0 rounded-full" aria-label="Cancel" onClick={() => {
               const id = turnIdRef.current;
               if (id) {
                 void cancelAssistantTurn(id).catch(() => undefined);
                 setCancelledNote('This turn was cancelled. Nothing was saved.');
               }
               abortRef.current?.abort();
-            }}>Cancel</Button>
+            }}>
+              <Square className="h-4 w-4 fill-current" aria-hidden="true" />
+            </Button>
           ) : (
-            <Button type="submit">Ask</Button>
+            <Button type="submit" size="icon" className="shrink-0 rounded-full" aria-label="Ask" disabled={message.trim() === ''}>
+              <ArrowUp className="h-5 w-5" aria-hidden="true" />
+            </Button>
           )}
-        </div>
-      </form>
+        </form>
+        <p className="mt-2 px-2 text-xs text-muted-foreground">
+          <span>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</span>
+          {' '}<span>Prefer a form? <FormLink /></span>
+        </p>
+      </div>
     </div>
   );
 }

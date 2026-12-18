@@ -8,6 +8,7 @@ import { createAuth } from './modules/auth/auth';
 import { createAuthEmailSender } from './modules/auth/auth-email';
 import { purgeLocalOrganisationData } from './modules/auth/local-organisation-purge';
 import { createRuntimeInvoiceMailer } from './modules/invoices/resend';
+import { localDevRuntime } from './modules/ai/assistant.local';
 import { createFilesystemObjectStore } from './modules/storage/filesystem';
 import { createFilesystemFileStorage } from './modules/storage/filesystem-file-storage';
 import { bankFeedConfigFromEnv, bankFeedPreDeleteHook } from './modules/bank-feeds/bank-feeds.service';
@@ -20,7 +21,9 @@ function createRuntimeApp() {
     RESEND_FROM: process.env.RESEND_FROM,
   }) });
   const stripe = stripeRuntimeFromEnv(process.env);
-  const invoiceMailer = createRuntimeInvoiceMailer();
+  // Local harness only (ASSISTANT_LOCAL_MODEL=scripted, INVOICE_MAILER=dev-outbox); refused in production.
+  const local = localDevRuntime(process.env);
+  const invoiceMailer = local.invoiceMailer ?? createRuntimeInvoiceMailer();
   const objectStore = createFilesystemObjectStore();
   const fileStorage = createFilesystemFileStorage();
   return createApp({
@@ -30,6 +33,7 @@ function createRuntimeApp() {
     bankFeedConfig: bankFeedConfigFromEnv(process.env),
     accountPreDeleteHooks: [bankFeedPreDeleteHook(db, bankFeedConfigFromEnv(process.env))],
     invoiceMailer,
+    ...(local.assistant ? { assistant: local.assistant } : {}),
     objectStore,
     fileStorage,
     purgeOrganisation: (organisationId) => purgeLocalOrganisationData(db, { objectStore, fileStorage }, organisationId),

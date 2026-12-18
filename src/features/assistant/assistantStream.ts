@@ -11,8 +11,15 @@ export type AssistantLive = {
   status?: string;
 };
 
+const TOOL_STATUS: Record<string, string> = {
+  search_customers: 'Looking up customers',
+  search_catalogue: 'Checking your items',
+  prepare_invoice_proposal: 'Drafting the invoice',
+  list_outstanding: 'Checking who owes you',
+};
+
 export function applyAssistantStreamEvent(live: AssistantLive, event: AssistantStreamEvent): AssistantLive {
-  if (event.type === 'tool.started') return { ...live, status: `Using ${event.name}` };
+  if (event.type === 'tool.started') return { ...live, status: TOOL_STATUS[event.name] ?? 'Working on your request' };
   if (event.type === 'text.delta') return { ...live, preview: `${live.preview}${event.text}` };
   if (event.type === 'tool.result') return { ...live, parts: [...live.parts, ...event.parts].slice(0, 30) };
   if (event.type === 'turn.completed') return { parts: event.parts, preview: '' };

@@ -85,6 +85,13 @@ function mount(path = '/assistant') {
   );
 }
 
+async function field(label: string) {
+  await screen.findByRole('region', { name: 'Invoice proposal' });
+  const toggle = screen.queryByRole('button', { name: 'Edit details' });
+  if (toggle) fireEvent.click(toggle);
+  return screen.findByLabelText(label);
+}
+
 async function ask(text: string) {
   const user = userEvent.setup();
   await user.type(await screen.findByRole('textbox', { name: 'Message' }), text);
@@ -377,17 +384,19 @@ describe('Assistant page', () => {
     await ask('Invoice Sarah for 3h plumbing plus parts, due Friday');
     expect(await screen.findByText('Some invoice details are still missing.')).toBeInTheDocument();
     expect(screen.getByText('Incomplete')).toBeInTheDocument();
-    expect(screen.getByLabelText('Rate for Parts')).toHaveValue('');
+    expect(await field('Rate for Parts')).toHaveValue('');
     expect(screen.getByLabelText('Rate for Plumbing')).toHaveValue('120.00');
     expect(screen.queryByText('360.00')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   });
 
-  it('inserts a suggested next prompt and hides the chips once the composer has text', async () => {
+  it('asks one question at a time and fills the draft from taps instead of prompt chips', async () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/customers')) return json({ customers: [{ id: SARAH, name: 'Sarah Chen', email: 'sarah@example.test' }] });
+      if (url.includes('/preview')) return new Promise(() => undefined);
       return json({
         conversationId: CONVO,
         parts: [
@@ -412,16 +421,81 @@ describe('Assistant page', () => {
     });
     mount();
     const user = await ask('Invoice for plumbing and parts');
-    expect(await screen.findByRole('button', { name: 'Add the customer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add a price for Parts' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save this draft' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'h');
+    expect(await screen.findByText('Who is this invoice for?')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add the customer' })).not.toBeInTheDocument();
-    await user.clear(screen.getByRole('textbox', { name: 'Message' }));
-    await user.click(await screen.findByRole('button', { name: 'Add the customer' }));
-    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Add the customer');
-    expect(screen.queryByRole('button', { name: 'Add a price for Parts' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Sarah Chen' }));
+    expect(screen.getByText('Sarah Chen', { selector: 'dd' })).toBeInTheDocument();
+    expect(await screen.findByText('What do you charge for Parts?')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Price for Parts'), '40');
+    await user.click(screen.getByRole('button', { name: 'Set price' }));
+    expect(screen.getByText('1 × Parts @ 40', { selector: 'dd' })).toBeInTheDocument();
+    expect(await screen.findByText('Are your prices plus GST or including GST?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Plus GST' }));
+    expect(screen.queryByRole('region', { name: 'Next question' })).not.toBeInTheDocument();
+  });
+
+  it('adds a missing customer from the chat only after Add customer is tapped', async () => {
+    const MIKE = '66666666-6666-4666-8666-666666666666';
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/customers') && init?.method === 'POST') {
+        return json({ id: MIKE, name: 'Mike Ross', email: 'mike@example.test', address: null, city: null, state: null, zip: null, country: 'NZ', phone: null, isVip: null, tags: null, createdAt: '2026-12-19', updatedAt: '2026-12-19' }, 201);
+      }
+      if (url.includes('/preview')) return new Promise(() => undefined);
+      return json({
+        conversationId: CONVO,
+        parts: [
+          { type: 'new_customer', name: 'Mike Ross' },
+          { type: 'proposal', proposal: proposal({ status: 'needs_input', customerId: null, customerName: null, totals: null, missing: ['customer'] }) },
+        ],
+      });
+    });
+    mount();
+    const user = await ask('Invoice Mike Ross for 3 hours plumbing');
+    expect(await screen.findByText("Mike Ross isn't a customer yet.")).toBeInTheDocument();
+    expect(screen.queryByText('Who is this invoice for?')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/customers') && (call[1] as RequestInit | undefined)?.method === 'POST')).toBe(false);
+    await user.type(screen.getByLabelText('Customer email'), 'mike@example.test');
+    await user.click(screen.getByRole('button', { name: 'Add customer' }));
+    expect(await field('Customer')).toHaveValue('Mike Ross');
+    expect(screen.getByText('Added Mike Ross as a customer.')).toBeInTheDocument();
+    const create = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/customers') && (call[1] as RequestInit | undefined)?.method === 'POST');
+    expect(JSON.parse(String((create?.[1] as RequestInit).body))).toEqual({ name: 'Mike Ross', email: 'mike@example.test', phone: null });
+  });
+
+  it('stays in the chat after save and sends only from the confirmation that names the customer and amount', async () => {
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.includes('/api/ai/assistant/drafts')) return json({ id: INVOICE });
+      if (url.endsWith(`/api/invoices/${INVOICE}/send`)) {
+        return json({ id: INVOICE, invoiceNumber: 'INV-0005', status: 'sent', customerId: SARAH, customerName: 'Sarah Chen', customerEmail: 'sarah@example.test', date: '2026-11-09', dueDate: '2026-11-13', items: [], subtotal: '313.04', taxAmount: '46.96', total: '360.00', currency: 'NZD' });
+      }
+      if (url.endsWith(`/api/invoices/${INVOICE}`) && !init?.method) {
+        return json({ id: INVOICE, invoiceNumber: 'INV-0005', status: 'draft', customerId: SARAH, customerName: 'Sarah Chen', customerEmail: 'sarah@example.test', date: '2026-11-09', dueDate: '2026-11-13', items: [], subtotal: '313.04', taxAmount: '46.96', total: '360.00', currency: 'NZD' });
+      }
+      if (url.includes('/preview')) return new Promise(() => undefined);
+      return json({ conversationId: CONVO, parts: [{ type: 'proposal', proposal: proposal() }] });
+    });
+    mount();
+    const user = await ask('Invoice Sarah for 3 hours of plumbing');
+    await user.click(await screen.findByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Invoice INV-0005 saved as a draft')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open invoice' })).toHaveAttribute('href', `/invoices/${INVOICE}`);
+    const sent = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/send'));
+    await user.click(screen.getByRole('button', { name: 'Review and send' }));
+    expect(sent()).toHaveLength(0);
+    const confirm = screen.getByRole('group', { name: 'Confirm sending' });
+    expect(confirm).toHaveTextContent('Sarah Chen');
+    expect(confirm).toHaveTextContent('$360.00');
+    expect(screen.getByLabelText('Send to email')).toHaveValue('sarah@example.test');
+    await user.click(screen.getByRole('button', { name: 'Send to Sarah Chen' }));
+    expect(await screen.findByText('Sent to sarah@example.test.')).toBeInTheDocument();
+    expect(sent()).toHaveLength(1);
+    expect(JSON.parse(String((sent()[0]?.[1] as RequestInit).body))).toEqual({ to: ['sarah@example.test'] });
+    expect(screen.queryByRole('group', { name: 'Suggested next prompts' })).not.toBeInTheDocument();
   });
 
   it('shows keyboard-accessible customer picks for an ambiguous Sarah', async () => {
@@ -506,14 +580,14 @@ describe('Assistant page', () => {
     });
     mount();
     const user = await ask('Invoice Sarah for 3 hours of plumbing');
-    const rate = await screen.findByLabelText('Rate for Plumbing');
+    const rate = await field('Rate for Plumbing');
     expect(rate).toHaveValue('120.00');
     await user.clear(rate);
     await user.type(rate, '80.00');
     expect(rate).toHaveValue('80.00');
     expect(screen.queryByText('360.00')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await screen.findByRole('heading', { name: `Saved draft ${INVOICE}` });
+    expect(await screen.findByRole('link', { name: 'Open invoice' })).toHaveAttribute('href', `/invoices/${INVOICE}`);
     const saveCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/ai/assistant/drafts'));
     expect(saveCall).toBeTruthy();
     const body = JSON.parse(String((saveCall?.[1] as RequestInit).body));
@@ -566,13 +640,13 @@ describe('Assistant page', () => {
     const first = mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for 3 hours of plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    const rate = await screen.findByLabelText('Rate for Plumbing');
+    const rate = await field('Rate for Plumbing');
     await user.clear(rate);
     await user.type(rate, '80.00');
     await new Promise((resolve) => setTimeout(resolve, 350));
     first.unmount();
     mount();
-    expect(await screen.findByLabelText('Rate for Plumbing')).toHaveValue('80.00');
+    expect(await field('Rate for Plumbing')).toHaveValue('80.00');
   });
 
   it('stores an edited rate when the assistant closes before the debounce', async () => {
@@ -592,7 +666,7 @@ describe('Assistant page', () => {
     const view = mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    fireEvent.change(await field('Rate for Plumbing'), { target: { value: '80.00' } });
     view.unmount();
     expect(localStorage.getItem(key)).toContain('80.00');
   });
@@ -611,7 +685,7 @@ describe('Assistant page', () => {
     mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    fireEvent.change(await field('Rate for Plumbing'), { target: { value: '80.00' } });
     fireEvent(window, new Event('pagehide'));
     expect(localStorage.getItem(key)).toContain('80.00');
   });
@@ -630,7 +704,7 @@ describe('Assistant page', () => {
     mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    fireEvent.change(await screen.findByLabelText('Rate for Plumbing'), { target: { value: '80.00' } });
+    fireEvent.change(await field('Rate for Plumbing'), { target: { value: '80.00' } });
     fireEvent(window, new Event('beforeunload'));
     expect(localStorage.getItem(key)).toContain('80.00');
   });
@@ -649,7 +723,7 @@ describe('Assistant page', () => {
     const view = mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    await screen.findByLabelText('Rate for Plumbing');
+    await field('Rate for Plumbing');
     view.unmount();
     expect(localStorage.getItem(key)).toBeNull();
   });
@@ -673,7 +747,7 @@ describe('Assistant page', () => {
     mount();
     await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Invoice Sarah for 3 hours of plumbing');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
-    const rate = await screen.findByLabelText('Rate for Plumbing');
+    const rate = await field('Rate for Plumbing');
     await user.clear(rate);
     await user.type(rate, '80.00');
     await new Promise((resolve) => setTimeout(resolve, 350));
@@ -695,7 +769,7 @@ describe('Assistant page', () => {
       });
     });
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await screen.findByRole('heading', { name: `Saved draft ${INVOICE}` });
+    expect(await screen.findByRole('link', { name: 'Open invoice' })).toHaveAttribute('href', `/invoices/${INVOICE}`);
     expect(localStorage.getItem(key)).toBeNull();
   });
 
@@ -723,7 +797,7 @@ describe('Assistant page', () => {
     expect(saves()).toHaveLength(1);
     await waitFor(() => expect(save).toBeDisabled());
     release(new Response(JSON.stringify({ id: INVOICE }), { status: 201, headers: { 'Content-Type': 'application/json' } }));
-    await screen.findByRole('heading', { name: `Saved draft ${INVOICE}` });
+    expect(await screen.findByRole('link', { name: 'Open invoice' })).toHaveAttribute('href', `/invoices/${INVOICE}`);
     expect(saves()).toHaveLength(1);
     expect((saves()[0][1] as RequestInit).headers).toEqual(expect.objectContaining({ 'Idempotency-Key': expect.any(String) }));
   });
@@ -752,7 +826,7 @@ describe('Assistant page', () => {
     await waitFor(() => expect(saves()).toHaveLength(2));
     expect(keyOf(saves()[1])['Idempotency-Key']).toBe(keyOf(saves()[0])['Idempotency-Key']);
     expect(JSON.parse(String((saves()[1][1] as RequestInit).body))).toEqual(JSON.parse(String((saves()[0][1] as RequestInit).body)));
-    const rate = screen.getByLabelText('Rate for Plumbing');
+    const rate = await field('Rate for Plumbing');
     await user.clear(rate);
     await user.type(rate, '80.00');
     await user.click(save);
@@ -830,7 +904,7 @@ describe('Assistant page', () => {
     });
     mount();
     const user = await ask('Invoice Sarah for plumbing');
-    const rate = await screen.findByLabelText('Rate for Plumbing');
+    const rate = await field('Rate for Plumbing');
     await user.clear(rate);
     await user.type(rate, '80.00');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
@@ -977,7 +1051,7 @@ describe('Assistant page', () => {
     });
     mount();
     await ask('Invoice Sarah for plumbing');
-    const quantity = await screen.findByLabelText('Quantity for Plumbing');
+    const quantity = await field('Quantity for Plumbing');
     vi.useFakeTimers();
     try {
       fireEvent.change(quantity, { target: { value: '4' } });
@@ -1021,7 +1095,7 @@ describe('Assistant page', () => {
     });
     mount();
     await ask('Invoice Sarah for plumbing');
-    const quantity = await screen.findByLabelText('Quantity for Plumbing');
+    const quantity = await field('Quantity for Plumbing');
     vi.useFakeTimers();
     try {
       fireEvent.change(quantity, { target: { value: '4' } });
@@ -1079,7 +1153,7 @@ describe('Assistant page', () => {
     });
     const view = mount();
     await ask('Invoice Sarah for plumbing');
-    const due = await screen.findByLabelText('Due date');
+    const due = await field('Due date');
     vi.useFakeTimers();
     try {
       fireEvent.change(due, { target: { value: '2026-11-01' } });
@@ -1109,7 +1183,7 @@ describe('Assistant page', () => {
       localStorage.clear();
       const view = mount();
       await ask(`Invoice Sarah (${item.code})`);
-      const quantity = await screen.findByLabelText('Quantity for Plumbing');
+      const quantity = await field('Quantity for Plumbing');
       vi.useFakeTimers();
       try {
         fireEvent.change(quantity, { target: { value: '4' } });
@@ -1140,10 +1214,10 @@ describe('Assistant page', () => {
     });
     mount();
     await ask('Invoice Sarah for plumbing');
-    fireEvent.change(await screen.findByLabelText('Issue date'), { target: { value: '2026-11-10' } });
+    fireEvent.change(await field('Issue date'), { target: { value: '2026-11-10' } });
     fireEvent.change(screen.getByLabelText('GST rate'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    await screen.findByRole('heading', { name: `Saved draft ${INVOICE}` });
+    expect(await screen.findByRole('link', { name: 'Open invoice' })).toHaveAttribute('href', `/invoices/${INVOICE}`);
     const saveCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('/api/ai/assistant/drafts'));
     const body = JSON.parse(String((saveCall?.[1] as RequestInit).body));
     expect(body).toEqual({
@@ -1169,7 +1243,7 @@ describe('Assistant page', () => {
     });
     mount();
     await ask('Invoice Sarah for plumbing');
-    const quantity = await screen.findByLabelText('Quantity for Plumbing');
+    const quantity = await field('Quantity for Plumbing');
     vi.useFakeTimers();
     try {
       fireEvent.change(quantity, { target: { value: '4' } });
@@ -1204,6 +1278,7 @@ describe('Assistant page', () => {
     mount();
     await ask('Invoice Sarah for plumbing');
     await screen.findByText('360.00 NZD');
+    await field('Issue date');
     vi.useFakeTimers();
     try {
       fireEvent.change(screen.getByLabelText('Issue date'), { target: { value: '2026-02-31' } });
@@ -1248,7 +1323,7 @@ describe('Assistant page', () => {
       frame({ sequence: 3, type: 'text.delta', text: 'Checking the books' }),
       frame({ sequence: 4, type: 'tool.result', parts: [{ type: 'text', text: 'No outstanding invoices.' }] }),
     ].join('')));
-    expect(await screen.findByRole('status')).toHaveTextContent('Using list_outstanding');
+    expect(await screen.findByRole('status')).toHaveTextContent('Checking who owes you');
     expect(screen.getByText('Checking the books')).toBeInTheDocument();
     expect(screen.getByText('No outstanding invoices.')).toBeInTheDocument();
     streamController?.enqueue(encoder.encode(frame({
