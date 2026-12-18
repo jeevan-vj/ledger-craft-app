@@ -4,8 +4,10 @@ import type { TaxReturn } from '@/types/payment';
 import { gstBox15Text, gstReturnBoxRows, type GstReturnBoxRow } from '../gstReturnBoxRows';
 
 function money(value: number | string): string {
-  const [integer, fraction = ''] = String(value).split('.');
-  return `$${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction.padEnd(2, '0')}`;
+  const text = String(value);
+  const sign = text.startsWith('-') ? '-' : '';
+  const [integer, fraction = ''] = (sign ? text.slice(1) : text).split('.');
+  return `${sign}$${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction.padEnd(2, '0')}`;
 }
 function date(value: string): string {
   return new Intl.DateTimeFormat('en-NZ', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));

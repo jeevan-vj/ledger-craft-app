@@ -84,3 +84,12 @@ it('prints the myIR boxes with IRD wording, including zero-rated sales and claim
   expect(text).not.toContain('myIR 11');
   expect(text).toMatch(/All purchases including GST, including exempt/);
 });
+
+it('prints a negative adjustment box with the sign before the dollar sign, and a nil Box 15', async () => {
+  pdf.text.mockClear();
+  await downloadGstReturnPdf({ id: 'negative', periodStart: '2026-10-01', periodEnd: '2026-11-30', returnType: 'GST', totalSales: '0.00', totalPurchases: '0.00', gstOnSales: '0.00', gstOnPurchases: '0.00', netGst: '0.00', status: 'draft', returnData: { gstCalculation: { version: 'gst-ledger-v2', sourceCounts: {}, myIrBoxes: { '9': '-1250.00', '10': '0.00', '14': '0.00', '15': '0.00' }, mappingStatus: 'supported', warnings: [] } } } as never);
+  const text = pdf.text.mock.calls.flatMap(call => call[0]).join(' | ');
+  expect(text).toContain('-$1,250.00');
+  expect(text).not.toContain('$-');
+  expect(text).toContain('$0.00 (nil return)');
+});
