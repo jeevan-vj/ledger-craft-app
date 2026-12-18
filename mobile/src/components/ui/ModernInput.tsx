@@ -1,3 +1,4 @@
+import { emailInputProps } from './emailInputProps';
 import React, { useState, useCallback } from 'react';
 import {
   View,
@@ -69,6 +70,7 @@ export const ModernInput = React.forwardRef<TextInput, ModernInputProps>(functio
           secureTextEntry={!inputType}
           autoCapitalize={autoCapitalize}
           keyboardType={keyboardType}
+          {...emailInputProps(keyboardType)}
           onFocus={() => {
             setIsFocused(true);
             triggerHaptic();

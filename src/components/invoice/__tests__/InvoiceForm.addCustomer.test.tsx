@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -170,4 +170,16 @@ describe('InvoiceForm add customer', () => {
       expect(blockWhen.current).toBe(false);
     },
   );
+});
+
+describe('date fields', () => {
+  it.each(['Invoice Date', 'Due Date'])('closes the %s calendar once a day is picked', async (label) => {
+    const user = userEvent.setup();
+    renderDocument('invoice');
+    await user.click(screen.getByRole('button', { name: label }));
+    const calendar = await screen.findByRole('grid');
+    await user.click(within(calendar).getAllByRole('gridcell', { name: '15' })[0]);
+    // Left open, the calendar floated over the page header on phones as the form scrolled.
+    await waitFor(() => expect(screen.queryByRole('grid')).not.toBeInTheDocument());
+  }, 15000);
 });

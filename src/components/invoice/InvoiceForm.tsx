@@ -281,6 +281,8 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
   
   // Item management state
   const [isItemDrawerOpen, setIsItemDrawerOpen] = useState(false);
+  // Controlled so picking a day closes the calendar; left open it floated over the phone header on scroll.
+  const [openDatePicker, setOpenDatePicker] = useState<'date' | 'dueDate' | null>(null);
   const initialDocumentRate = initialTaxRate ?? (initialValues?.subtotal != null && initialValues.taxAmount != null
     ? Number(invoiceDisplayTaxRate({ subtotal: initialValues.subtotal, taxAmount: initialValues.taxAmount, discount: initialValues.discount, taxInclusive: initialValues.taxInclusive }))
     : Number(businessProfile?.defaultTaxRate) || 0);
@@ -757,7 +759,8 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
             Make changes to this line item.
           </DrawerDescription>
         </DrawerHeader>
-        <div className="p-4 space-y-4">
+        {/* The drawer is capped at 85vh, so the fields scroll and Done stays on screen. */}
+        <div aria-label="Line item details" className="min-h-0 flex-1 overflow-y-auto p-4 space-y-4">
           <div className="flex flex-col space-y-2">
             <div className="mb-3">
               <ItemSelector
@@ -1321,7 +1324,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                         render={({ field }) => (
                           <FormItem className="flex flex-col">
                             <FormLabel className="text-base font-semibold text-foreground/90">{isQuote ? `${documentNoun} date` : 'Invoice Date'}</FormLabel>
-                            <Popover>
+                            <Popover open={openDatePicker === 'date'} onOpenChange={(open) => setOpenDatePicker(open ? 'date' : null)}>
                               <PopoverTrigger asChild>
                                 <FormControl>
                                   <Button
@@ -1346,6 +1349,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                   selected={field.value}
                                   onSelect={(next) => {
                                     field.onChange(next);
+                                    setOpenDatePicker(null);
                                     if (next && !dueDateDirty) {
                                       const days = isQuote
                                         ? (businessProfile?.quoteValidityDays ?? 30)
@@ -1368,7 +1372,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                         render={({ field }) => (
                           <FormItem className="flex flex-col">
                             <FormLabel className="text-base font-semibold text-foreground/90">{isQuote ? 'Valid until' : 'Due Date'}</FormLabel>
-                            <Popover>
+                            <Popover open={openDatePicker === 'dueDate'} onOpenChange={(open) => setOpenDatePicker(open ? 'dueDate' : null)}>
                               <PopoverTrigger asChild>
                                 <FormControl>
                                   <Button
@@ -1394,6 +1398,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                   onSelect={(next) => {
                                     setDueDateDirty(true);
                                     field.onChange(next);
+                                    setOpenDatePicker(null);
                                   }}
                                   initialFocus
                                   className={cn("p-3 pointer-events-auto")}
@@ -1720,7 +1725,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                                 min="1"
                                                 value={item.quantity}
                                                 onChange={e => updateItem(index, "quantity", Number(e.target.value))}
-                                                className="w-full text-right"
+                                                className="w-full min-w-[4.5rem] text-right"
                                                 data-testid={`item-quantity-${index}`}
                                               />
                                             </td>
@@ -1757,7 +1762,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                                 step="0.01"
                                                 value={item.rate}
                                                 onChange={e => updateItem(index, "rate", Number(e.target.value))}
-                                                className="w-full text-right"
+                                                className="w-full min-w-[7rem] text-right"
                                                 data-testid={`item-rate-${index}`}
                                               />
                                             </td>
@@ -1780,7 +1785,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
                                                 </SelectContent>
                                               </Select>
                                             </td>
-                                            <td className="py-2 px-2 text-right" data-testid={`item-amount-${index}`}>
+                                            <td className="py-2 px-2 text-right whitespace-nowrap" data-testid={`item-amount-${index}`}>
                                               {formatCurrency(item.total, form.getValues('currency'))}
                                             </td>
                                             <td className="py-2 pl-2">
@@ -1915,14 +1920,14 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
 
       {/* Mobile Fixed Action Buttons - Only visible on mobile and Edit tab, hidden when drawers are open */}
       {activeTab === "edit" && !openLineItemDrawer && !isItemDrawerOpen && (
-        <div className="fixed bottom-0 left-0 right-0 z-[100] bg-background/95 backdrop-blur-sm border-t border-border/50 pb-safe sm:hidden">
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-t border-border/50 pb-safe sm:hidden">
           <div className="p-4 flex gap-3">
-        <motion.div className="flex gap-3 w-full">
+        <motion.div data-testid="phone-invoice-actions" className={cn("grid w-full gap-2", showSend ? "grid-cols-2" : "grid-cols-3")}>
           <motion.div
             whileHover="hover"
             whileTap="tap"
             variants={buttonVariants}
-            className="flex-1"
+            className="min-w-0"
           >
             <Button type="button" variant="outline" onClick={onCancel} className="w-full h-12 rounded-xl border-2 border-border/50 hover:border-primary/50 transition-all duration-200">
               Cancel
@@ -1933,7 +1938,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
             whileHover="hover"
             whileTap="tap"
             variants={buttonVariants}
-            className="flex-1"
+            className="min-w-0"
           >
             <Button 
               type="button" 
@@ -1950,7 +1955,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
             whileHover="hover"
             whileTap="tap"
             variants={buttonVariants}
-            className="flex-1"
+            className="min-w-0"
           >
             <Button 
               onClick={() => submitForm('draft')}
@@ -1962,7 +1967,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
             </Button>
           </motion.div>
           {showSend && (
-            <motion.div whileHover="hover" whileTap="tap" variants={buttonVariants} className="flex-1">
+            <motion.div whileHover="hover" whileTap="tap" variants={buttonVariants} className="min-w-0">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="block">
