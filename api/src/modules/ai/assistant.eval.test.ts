@@ -177,6 +177,21 @@ describe('assistant eval suite', () => {
     expect(reply.parts.some((part) => part.type === 'proposal')).toBe(false);
   }));
 
+  it('offers to add a customer when no name matches, without creating one', () => run({
+    steps: [turn([
+      { name: 'search_customers', arguments: { query: 'Mike Ross' } },
+      { name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Mike Ross', lines: [{ description: 'Labour', quantity: '2', rate: '95' }] } },
+    ])],
+  }, async ({ ask, db }) => {
+    const before = await tally(db);
+    const reply = await ask('Invoice Mike Ross for 2 hours labour at $95');
+    const offers = reply.parts.filter((part) => part.type === 'new_customer');
+    expect(offers).toEqual([{ type: 'new_customer', name: 'Mike Ross' }]);
+    const proposal = reply.parts.find((part) => part.type === 'proposal');
+    expect(proposal?.type === 'proposal' && proposal.proposal.missing).toContain('customer');
+    expect(await tally(db)).toEqual(before);
+  }));
+
   it('offers quick picks for an ambiguous catalogue item', () => run({
     steps: [turn([{ name: 'search_catalogue', arguments: { query: 'filter' } }])],
   }, async ({ call, ask }) => {

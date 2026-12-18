@@ -17,6 +17,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { AssistantConversationSummary, AssistantPart, AssistantProposal, ConversationDto } from '@ledgercraft/contracts';
 import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
+import { GuidedQuestionCard, NewCustomerCard, SavedInvoiceCard } from '@/components/assistant/ChatCards';
+import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
 import { getMe } from '@/features/auth/api/authApi';
 import { AuthApiError } from '@/features/auth/api/http';
 import {
@@ -53,16 +55,25 @@ type AssistantNavigation = CompositeNavigationProp<
   NativeBottomTabNavigationProp<MainTabParamList>
 >;
 
+const STARTERS = [
+  { label: 'New invoice', text: 'Invoice ', send: false },
+  { label: 'Who owes me money?', text: 'Who owes me money?', send: true },
+  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false },
+];
+
 type UserTurn = { kind: 'user'; id: string; text: string };
 type StoredPart = { id: string; part: AssistantPart };
 type AssistantTurn = { kind: 'assistant'; id: string; conversationId: string; parts: StoredPart[]; preview?: string; status?: string };
 type ThreadItem = UserTurn | AssistantTurn;
 
-function AssistantPartView({ entry, drafts, savingId, conversationId, onOpen, onPick, onDraft, onSave }: Readonly<{
+function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onDraft, onSave }: Readonly<{
   entry: StoredPart;
+  siblings: AssistantPart[];
   drafts: Record<string, ProposalDraft>;
   savingId: string | null;
   conversationId?: string;
+  savedInvoices: Record<string, string>;
+  latestProposalId: string | null;
   onOpen: (href: string) => void;
   onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }) => void;
   onDraft: (proposalId: string, next: ProposalDraft) => void;
@@ -77,6 +88,12 @@ function AssistantPartView({ entry, drafts, savingId, conversationId, onOpen, on
         <Text style={[theme.type.callout, { color: theme.colors.accentText }]}>{part.label}</Text>
       </AppPressable>
     );
+  }
+  if (part.type === 'new_customer') {
+    const proposal = siblings.find((candidate) => candidate.type === 'proposal');
+    if (proposal?.type === 'proposal' && (proposal.proposal.customerId || savedInvoices[proposal.proposal.id])) return null;
+    const picked = proposal?.type === 'proposal' && Boolean(drafts[proposal.proposal.id]?.customerId);
+    return <NewCustomerCard name={part.name} hidden={picked} onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })} />;
   }
   if (part.type === 'quick_picks') {
     return (
@@ -99,16 +116,25 @@ function AssistantPartView({ entry, drafts, savingId, conversationId, onOpen, on
       </View>
     );
   }
+  const savedId = savedInvoices[part.proposal.id];
+  if (savedId) return <SavedInvoiceCard invoiceId={savedId} onOpen={() => onOpen(`/invoices/${savedId.toLowerCase()}`)} />;
   const draft = drafts[part.proposal.id] ?? draftFromProposal(part.proposal);
+  const customerOffered = siblings.some((candidate) => candidate.type === 'new_customer' || (candidate.type === 'quick_picks' && candidate.field === 'customerId'));
+  const question = part.proposal.id === latestProposalId ? nextGuidedQuestion(draft) : null;
   return (
-    <ProposalCard
-      proposal={part.proposal}
-      draft={draft}
-      conversationId={conversationId}
-      saving={savingId === part.proposal.id}
-      onChange={(next) => onDraft(part.proposal.id, next)}
-      onSave={() => onSave(part.proposal)}
-    />
+    <View style={styles.reply}>
+      <ProposalCard
+        proposal={part.proposal}
+        draft={draft}
+        conversationId={conversationId}
+        saving={savingId === part.proposal.id}
+        onChange={(next) => onDraft(part.proposal.id, next)}
+        onSave={() => onSave(part.proposal)}
+      />
+      {question && !(question.kind === 'customer' && customerOffered)
+        ? <GuidedQuestionCard question={question} draft={draft} onAnswer={(next) => onDraft(part.proposal.id, next)} />
+        : null}
+    </View>
   );
 }
 
@@ -123,6 +149,12 @@ export default function AssistantScreen() {
   const [drafts, setDrafts] = useState<Record<string, ProposalDraft>>({});
   const [running, setRunning] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savedInvoices, setSavedInvoices] = useState<Record<string, string>>({});
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const scrollRef = useRef<ScrollView>(null);
+  // Follow new content only while the owner is reading the end of the chat.
+  const followEnd = useRef(true);
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
   const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
   const [sessionsOpen, setSessionsOpen] = useState(false);
@@ -252,6 +284,7 @@ export default function AssistantScreen() {
     askAttempt.current = { stamp, key: idempotencyKey };
     setFailure(null);
     setComposer('');
+    followEnd.current = true;
     setItems((current) => [
       ...current,
       { kind: 'user', id, text: message },
@@ -453,7 +486,7 @@ export default function AssistantScreen() {
       savedProposalIds.current.add(proposal.id);
       if (persistTimer.current) clearTimeout(persistTimer.current);
       if (scopeRef.current) await clearProposalEdits({ ...scopeRef.current, proposalId: proposal.id });
-      navigation.navigate('Invoices', assistantScreenLink(`/invoices/${saved.id.toLowerCase()}`).params);
+      setSavedInvoices((current) => ({ ...current, [proposal.id]: saved.id }));
     } catch (error) {
       if (!savingRef.current) return;
       setFailure(readAssistantFailure(error));
@@ -475,6 +508,16 @@ export default function AssistantScreen() {
     void submit(`Use ${option.label}`);
   };
 
+  useEffect(() => {
+    if (!running) {
+      setStartedAt(null);
+      return;
+    }
+    setStartedAt((current) => current ?? Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [running]);
+
   if (capabilities.isPending) {
     return (
       <View style={[styles.center, { backgroundColor: theme.colors.background }]}>
@@ -494,8 +537,16 @@ export default function AssistantScreen() {
   }
 
   const latest = items.at(-1);
-  const suggestedPrompts = !running && !failure && composer.trim() === '' && latest?.kind === 'assistant'
-    ? nextPromptChips(latest.parts.map((entry) => entry.part), drafts)
+  let latestProposalId: string | null = null;
+  for (const item of items) {
+    if (item.kind !== 'assistant') continue;
+    for (const entry of item.parts) if (entry.part.type === 'proposal') latestProposalId = entry.part.proposal.id;
+  }
+  const latestDraft = latestProposalId ? drafts[latestProposalId] : undefined;
+  const guiding = Boolean(latestProposalId && !savedInvoices[latestProposalId] && latestDraft && nextGuidedQuestion(latestDraft));
+  const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
+  const suggestedPrompts = !running && !failure && !guiding && composer.trim() === '' && latest?.kind === 'assistant'
+    ? nextPromptChips(latest.parts.map((entry) => entry.part).filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id])), drafts)
     : [];
 
   return (
@@ -506,16 +557,43 @@ export default function AssistantScreen() {
       accessibilityLabel="Assistant conversation"
     >
       <ScrollView
+        ref={scrollRef}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.thread}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent }) => {
+          const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+          followEnd.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
+        }}
+        onContentSizeChange={() => {
+          if (followEnd.current) scrollRef.current?.scrollToEnd({ animated: false });
+        }}
       >
-        <Text style={theme.type.footnote}>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</Text>
         <View style={styles.sessions}>
-          <PillButton label="Chats" variant="secondary" onPress={openSessions} />
-          <PillButton label="New chat" variant="secondary" onPress={clearChat} />
-          <PillButton label="Delete chat" variant="secondary" disabled={!conversationId || running} onPress={removeChat} />
+          <PillButton label="Chats" variant="ghost" onPress={openSessions} />
+          <PillButton label="New chat" variant="ghost" onPress={clearChat} />
+          <PillButton label="Delete chat" variant="ghost" disabled={!conversationId || running} onPress={removeChat} />
         </View>
+        {items.length === 0 && !running ? (
+          <View style={styles.empty}>
+            <Text style={theme.type.title}>What are we invoicing today?</Text>
+            <Text style={theme.type.subhead}>Try “Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday”. I’ll ask for anything missing, and add the customer if they’re new.</Text>
+            <View style={styles.suggestRow}>
+              {STARTERS.map((starter) => (
+                <AppPressable
+                  key={starter.label}
+                  accessibilityRole="button"
+                  accessibilityLabel={starter.label}
+                  onPress={() => (starter.send ? void submit(starter.text) : setComposer(starter.text))}
+                  style={[styles.suggest, { backgroundColor: theme.colors.fill, borderColor: theme.colors.border, minHeight: theme.control.default }]}
+                >
+                  <Text style={[theme.type.callout, { color: theme.colors.text }]}>{starter.label}</Text>
+                </AppPressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
         {sessionsOpen ? (
           <View accessibilityLabel="Assistant chats">
             {sessions.length === 0 ? <Text style={theme.type.body}>No saved chats yet.</Text> : sessions.map((session) => (
@@ -526,15 +604,20 @@ export default function AssistantScreen() {
           </View>
         ) : null}
         {items.map((item) => item.kind === 'user' ? (
-          <Text key={item.id} style={[theme.type.body, styles.user, { color: theme.colors.text }]}>{item.text}</Text>
+          <View key={item.id} style={styles.userRow}>
+            <Text style={[theme.type.body, styles.user, { color: theme.colors.text, backgroundColor: theme.colors.fill }]}>{item.text}</Text>
+          </View>
         ) : (
           <View key={item.id} style={styles.reply}>
-            {item.status ? <Text style={theme.type.body}>{item.status}</Text> : null}
+            {item.status ? <Text style={theme.type.subhead}>{item.status}</Text> : null}
             {item.preview ? <Text style={theme.type.body}>{item.preview}</Text> : null}
             {item.parts.map((entry) => (
               <AssistantPartView
                 key={entry.id}
                 entry={entry}
+                siblings={item.parts.map((sibling) => sibling.part)}
+                savedInvoices={savedInvoices}
+                latestProposalId={latestProposalId}
                 drafts={drafts}
                 savingId={savingId}
                 conversationId={item.conversationId}
@@ -549,7 +632,7 @@ export default function AssistantScreen() {
         {running ? (
           <View accessibilityRole="progressbar" accessibilityLabel="Assistant is working" style={styles.progress}>
             <ActivityIndicator color={theme.colors.accent} />
-            <Text style={theme.type.body}>Working on that</Text>
+            <Text style={theme.type.body}>Working on that{elapsed > 0 ? ` · ${elapsed}s` : ''}</Text>
             <PillButton label="Cancel" variant="secondary" onPress={cancel} />
           </View>
         ) : null}
@@ -583,13 +666,14 @@ export default function AssistantScreen() {
           value={composer}
           onChangeText={setComposer}
           editable={!running}
-          placeholder="Ask about an invoice"
+          placeholder={items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
           placeholderTextColor={theme.colors.textTertiary}
           style={[styles.input, theme.type.body, { color: theme.colors.text, backgroundColor: theme.colors.fill, minHeight: theme.control.default }]}
           multiline
         />
         <PillButton label="Ask" disabled={running || composer.trim().length === 0} onPress={() => { void submit(composer); }} />
         </View>
+        <Text style={theme.type.footnote}>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</Text>
       </View>
     </KeyboardAvoidingView>
   );
@@ -602,7 +686,9 @@ const styles = StyleSheet.create({
   thread: { padding: 20, gap: 16 },
   sessions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   reply: { gap: 12 },
-  user: { textAlign: 'right' },
+  userRow: { alignItems: 'flex-end' },
+  user: { maxWidth: '85%', borderRadius: 20, borderBottomRightRadius: 8, paddingHorizontal: 14, paddingVertical: 10, overflow: 'hidden' },
+  empty: { gap: 12, paddingTop: 12 },
   picks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   chip: { borderRadius: 999, paddingHorizontal: 16, justifyContent: 'center' },
   link: { minHeight: 48, justifyContent: 'center' },
@@ -612,5 +698,5 @@ const styles = StyleSheet.create({
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   suggest: { maxWidth: '100%', flexShrink: 1, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
-  input: { flex: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  input: { flex: 1, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, maxHeight: 160 },
 });

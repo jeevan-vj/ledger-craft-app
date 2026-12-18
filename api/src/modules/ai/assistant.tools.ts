@@ -121,7 +121,9 @@ export async function executeAssistantTool(
     const options = matchesFound.map((customer) => ({ id: customer.id, label: clip(customer.name) }));
     return {
       modelContent: { matches: options },
-      parts: options.length > 1 ? [{ type: 'quick_picks', field: 'customerId', prompt: 'Which customer?', options }] : [],
+      parts: options.length > 1
+        ? [{ type: 'quick_picks', field: 'customerId', prompt: 'Which customer?', options }]
+        : options.length === 0 ? [{ type: 'new_customer', name: clip(parsed.data.query) }] : [],
     };
   }
 
@@ -187,6 +189,8 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
       customerName = clip(found[0].name);
     } else if (found.length > 1) {
       parts.push({ type: 'quick_picks', field: 'customerId', prompt: 'Which customer?', options: found.map((row) => ({ id: row.id, label: clip(row.name) })) });
+    } else {
+      parts.push({ type: 'new_customer', name: clip(input.customerQuery) });
     }
   }
 

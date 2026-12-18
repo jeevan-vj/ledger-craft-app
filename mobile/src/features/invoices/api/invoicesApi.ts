@@ -331,10 +331,10 @@ export const invoicesApi = {
     return apiRequest(`/api/invoices/${encodeURIComponent(id)}/shares/revoke`, { method: 'POST', body: '{}' });
   },
 
-  async send(id: string): Promise<Invoice> {
+  async send(id: string, to?: string[]): Promise<Invoice> {
     return toInvoice(await apiRequest<MobileInvoiceDto>(`/api/invoices/${encodeURIComponent(id)}/send`, {
       method: 'POST',
-      body: '{}',
+      body: to?.length ? JSON.stringify({ to }) : '{}',
     }));
   },
 

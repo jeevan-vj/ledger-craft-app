@@ -30,7 +30,7 @@ describe('assistant event stream parser', () => {
       { sequence: 2, type: 'tool.started', name: 'search_customers' },
     );
     const preview = applyAssistantStreamEvent(started, { sequence: 3, type: 'text.delta', text: 'Checking' });
-    expect(preview).toMatchObject({ status: 'Using search_customers', preview: 'Checking' });
+    expect(preview).toMatchObject({ status: 'Looking up customers', preview: 'Checking' });
     const finished = applyAssistantStreamEvent(preview, {
       sequence: 4,
       type: 'turn.completed',

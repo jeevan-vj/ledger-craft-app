@@ -529,6 +529,7 @@ export {
   assistantPartSchema,
   assistantProposalSchema,
   assistantQuickPickSchema,
+  assistantNewCustomerSchema,
   assistantTextSchema,
   assistantStreamEventSchema,
   assistantTurnRequestSchema,
