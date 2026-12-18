@@ -34,6 +34,15 @@ const SWIPE_SPRING_CONFIG = {
   stiffness: 180,
 };
 
+/** A part-paid invoice shows what is still owed, not only its status. */
+function settlementWithBalance(invoice: Invoice, formatCurrency: (amount: number, currency: string) => string): string {
+  const label = invoiceSettlementLabel(invoice);
+  const paid = /[1-9]/.test(invoice.totalPaidText ?? '0');
+  const owing = invoice.balanceDue ?? 0;
+  if (!paid || owing <= 0) return label;
+  return `${label} · ${formatCurrency(owing, invoice.currency || 'NZD')} due`;
+}
+
 export default function SwipeableInvoiceCard({
   invoice,
   onPress,
@@ -145,7 +154,7 @@ export default function SwipeableInvoiceCard({
         <Animated.View
           accessible
           accessibilityRole="button"
-          accessibilityLabel={`${invoice.customer?.name || 'No customer'}, invoice ${invoice.invoiceNumber}, ${formatCurrency(invoice.total || 0, invoice.currency || 'NZD')}, ${invoiceSettlementLabel(invoice)}`}
+          accessibilityLabel={`${invoice.customer?.name || 'No customer'}, invoice ${invoice.invoiceNumber}, ${formatCurrency(invoice.total || 0, invoice.currency || 'NZD')}, ${settlementWithBalance(invoice, formatCurrency)}`}
           accessibilityHint="Opens invoice details"
           accessibilityState={{ disabled }}
           accessibilityActions={[
@@ -172,7 +181,7 @@ export default function SwipeableInvoiceCard({
               {invoice.customer?.name || 'No customer'}
             </Text>
             <Text style={styles.meta} numberOfLines={1}>
-              {invoice.invoiceNumber} · {formatDate(invoice.dueDate)}
+              {invoice.invoiceNumber} · Due {formatDate(invoice.dueDate)}
             </Text>
           </View>
           <View style={styles.trailing}>
@@ -180,7 +189,7 @@ export default function SwipeableInvoiceCard({
               {formatCurrency(invoice.total || 0, invoice.currency || 'NZD')}
             </Text>
             <Text style={[styles.status, { color: statusColor }]}>
-              {invoiceSettlementLabel(invoice)}
+              {settlementWithBalance(invoice, formatCurrency)}
             </Text>
           </View>
         </Animated.View>

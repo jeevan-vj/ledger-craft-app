@@ -73,3 +73,23 @@ it('keeps incomplete myIR mapping warnings in the downloaded record instead of i
   expect(text).toContain('Mapping requires confirmation');
   expect(text).toContain('Box 11 needs confirmation');
 });
+
+it('prints the myIR boxes with IRD wording, including zero-rated sales and claimable purchases', async () => {
+  pdf.text.mockClear();
+  await downloadGstReturnPdf({ id: 'boxes', periodStart: '2026-10-01', periodEnd: '2026-11-30', returnType: 'GST', totalSales: '4025.00', totalPurchases: '135.00', gstOnSales: '525.00', gstOnPurchases: '15.00', netGst: '510.00', status: 'draft', returnData: { gstCalculation: { version: 'gst-ledger-v2', sourceCounts: {}, myIrBoxes: { '5': '4025.00', '6': '0.00', '7': '4025.00', '8': '525.00', '9': '0.00', '10': '525.00', '11': '115.00', '12': '15.00', '13': '0.00', '14': '15.00', '15': '510.00' }, mappingStatus: 'supported', warnings: [] } } } as never);
+  const text = pdf.text.mock.calls.flatMap(call => call[0]).join(' | ');
+  expect(text).toMatch(/Box 6 .*zero-rated/i);
+  expect(text).toMatch(/Box 11 .*\| \$115\.00/);
+  expect(text).toContain('$510.00 to pay');
+  expect(text).not.toContain('myIR 11');
+  expect(text).toMatch(/All purchases including GST, including exempt/);
+});
+
+it('prints a negative adjustment box with the sign before the dollar sign, and a nil Box 15', async () => {
+  pdf.text.mockClear();
+  await downloadGstReturnPdf({ id: 'negative', periodStart: '2026-10-01', periodEnd: '2026-11-30', returnType: 'GST', totalSales: '0.00', totalPurchases: '0.00', gstOnSales: '0.00', gstOnPurchases: '0.00', netGst: '0.00', status: 'draft', returnData: { gstCalculation: { version: 'gst-ledger-v2', sourceCounts: {}, myIrBoxes: { '9': '-1250.00', '10': '0.00', '14': '0.00', '15': '0.00' }, mappingStatus: 'supported', warnings: [] } } } as never);
+  const text = pdf.text.mock.calls.flatMap(call => call[0]).join(' | ');
+  expect(text).toContain('-$1,250.00');
+  expect(text).not.toContain('$-');
+  expect(text).toContain('$0.00 (nil return)');
+});

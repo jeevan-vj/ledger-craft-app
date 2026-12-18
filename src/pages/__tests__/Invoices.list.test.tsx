@@ -152,4 +152,35 @@ describe('Invoice list desktop table', () => {
     expectSingleLine(row, '2026-04-02');
     expectSingleLine(row, '2026-04-30');
   });
+
+  it('keeps the status label visible when a payment moves a sent invoice to paid', () => {
+    state.invoices = [invoice({ id: 'sent-unpaid', invoiceNumber: 'INV-2026-0001', status: 'sent' })];
+    const { rerender } = renderList();
+    expect(within(rowFor('INV-2026-0001')).getByRole('combobox')).toHaveTextContent('Sent');
+
+    state.invoices = [invoice({ id: 'sent-unpaid', invoiceNumber: 'INV-2026-0001', status: 'paid', balanceDue: 0, totalPaid: 115, paymentStatus: 'paid' })];
+    rerender(<MemoryRouter><Invoices /></MemoryRouter>);
+    expect(within(rowFor('INV-2026-0001')).getByRole('combobox')).toHaveTextContent('Paid');
+  });
+
+  it('names every status in its pill, including ones the menu does not offer', () => {
+    state.invoices = [
+      invoice({ id: 'overdue', invoiceNumber: 'INV-OVERDUE', status: 'overdue' }),
+      invoice({ id: 'void', invoiceNumber: 'INV-VOID', status: 'void' }),
+    ];
+    renderList();
+    expect(within(rowFor('INV-OVERDUE')).getByRole('combobox')).toHaveTextContent('Overdue');
+    expect(within(rowFor('INV-VOID')).getByRole('combobox')).toHaveTextContent('Void');
+  });
+
+  it('keeps row actions reachable and the invoice openable when the table scrolls', () => {
+    state.invoices = [invoice({ id: 'sent-unpaid', invoiceNumber: 'INV-2026-0001', status: 'sent' })];
+    renderList();
+    const row = rowFor('INV-2026-0001');
+    expect(within(row).getByRole('link', { name: 'INV-2026-0001' })).toHaveAttribute('href', '/invoices/sent-unpaid');
+    const actions = within(row).getByRole('button', { name: 'Record payment' }).closest('td');
+    expect(actions?.className ?? '').toMatch(/sticky/);
+    expect(actions?.className ?? '').toMatch(/right-0/);
+    expect(screen.getByRole('columnheader', { name: 'Actions' }).className).toMatch(/sticky/);
+  });
 });

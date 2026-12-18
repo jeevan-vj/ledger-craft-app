@@ -33,3 +33,21 @@ describe('ModernInput accessibility', () => {
     expect(getByLabelText('Show password')).toHaveProp('accessibilityRole', 'button');
   });
 });
+
+describe('email fields', () => {
+  it('stops iOS autocorrect rewriting an email address', () => {
+    // On the simulator "gst-review@…" was autocorrected to "get-review@…" and sign-in failed.
+    const { getByLabelText } = render(
+      <ModernInput label="Email address" value="" onChangeText={jest.fn()} keyboardType="email-address" />,
+    );
+    const input = getByLabelText('Email address');
+    expect(input).toHaveProp('autoCorrect', false);
+    expect(input).toHaveProp('autoComplete', 'email');
+    expect(input).toHaveProp('textContentType', 'emailAddress');
+  });
+
+  it('leaves autocorrect alone on ordinary text fields', () => {
+    const { getByLabelText } = render(<ModernInput label="Notes" value="" onChangeText={jest.fn()} />);
+    expect(getByLabelText('Notes')).not.toHaveProp('autoCorrect', false);
+  });
+});

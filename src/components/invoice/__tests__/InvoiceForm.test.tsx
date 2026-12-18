@@ -193,6 +193,31 @@ describe('InvoiceForm Template Saving', () => {
     total: 100,
   };
 
+  it('fits all four phone actions on screen instead of one overflowing row', () => {
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps} initialValues={readyInvoice} /></InvoiceFormWrapper>);
+    // One flex row put Send at 388-485px on a 375px phone. Two columns keep every action visible.
+    const phoneSend = screen.getAllByTestId('send-invoice-button').find((button) => button.closest('.fixed'));
+    const actions = phoneSend?.closest('[data-testid="phone-invoice-actions"]');
+    expect(actions?.className ?? '').toMatch(/grid-cols-2/);
+  });
+
+  it('keeps the phone action bar under pop-ups so it cannot cover their buttons', () => {
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps} initialValues={readyInvoice} /></InvoiceFormWrapper>);
+    // Drawers and dialogs sit at z-50. At z-[100] this bar painted Save draft over
+    // Create Customer while taps went to the drawer underneath.
+    const bar = screen.getByTestId('phone-invoice-actions').closest('.fixed');
+    expect(bar?.className ?? '').toMatch(/\bz-40\b/);
+  });
+
+  it('keeps quantity and rate readable when the desktop line table is narrow', () => {
+    render(<InvoiceFormWrapper><InvoiceForm {...defaultProps} initialValues={readyInvoice} /></InvoiceFormWrapper>);
+    // w-full alone lets the table squeeze these inputs to about 30px at 1024px,
+    // which hides the typed value. A floor keeps it visible; the table scrolls instead.
+    expect(screen.getByTestId('item-quantity-0').className).toMatch(/min-w-\[/);
+    expect(screen.getByTestId('item-rate-0').className).toMatch(/min-w-\[/);
+    expect(screen.getByTestId('item-amount-0').className).toMatch(/whitespace-nowrap/);
+  });
+
   it('saves a GST-off invoice for an unregistered business without a zero-rated or exempt code', async () => {
     const onSubmit = vi.fn();
     render(<InvoiceFormWrapper><InvoiceForm {...defaultProps}

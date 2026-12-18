@@ -142,3 +142,9 @@ it('keeps filing and new-draft writes unavailable for read-only viewers', () => 
   expect(screen.queryByRole('button', { name: 'Prepare a new draft from current books' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Download GST record PDF' })).toBeInTheDocument();
 });
+
+it('shows the saved myIR boxes up front so Box 11 is the claimable figure, not total purchases', () => {
+  render(<GstSavedReturn value={{ ...value, totalPurchases: '135.00', returnData: { ...value.returnData, gstCalculation: { ...value.returnData.gstCalculation, myIrBoxes: { '10': '525.00', '11': '115.00', '12': '15.00', '14': '15.00', '15': '510.00' } } } } as never} onFiled={vi.fn()} />);
+  expect(screen.getByRole('row', { name: /^Box 11 .*115\.00/ })).toBeVisible();
+  expect(screen.getByText(/All purchases including GST, including exempt/)).toBeInTheDocument();
+});

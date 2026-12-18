@@ -4,6 +4,7 @@ import { gstInputAdjustmentTypes, gstOutputAdjustmentTypes, type GstAdjustment, 
 import { CustomsGstForm } from '@/features/tax/CustomsGstForm';
 import { GstCorrectionReview } from '@/features/tax/GstCorrectionReview';
 import { GstRoundingLine } from '@/features/tax/GstRoundingLine';
+import { GstReturnBoxes } from '@/features/tax/GstReturnBoxes';
 import { Button } from '@/components/ui/button';
 import { ContentPanel } from '@/components/ui/ContentPanel';
 import { usePreparedDraft } from '@/features/accounting-completion/usePreparedDraft';
@@ -129,7 +130,7 @@ export function GstPreparationPanel({ onSaved, registeredBasis, period, canWrite
     {(classificationEnabled || adjustments.length > 0 || adjustmentReview || (figures && needsReview(figures))) && <PreparationCheck checked={adjustmentReview} disabled={busy || !canWrite} onChange={(value) => { setAdjustmentReview(value); setSaved(false); }}>I have reviewed the adjustment sources and tax treatment</PreparationCheck>}
     <div><Button disabled={busy || ((adjustments.length > 0 || classificationEnabled) && !adjustmentReview)} onClick={() => void prepare()}>{busy ? 'Working…' : 'Prepare GST worksheet'}</Button></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {figures && <div className="space-y-4"><p className="font-medium">{figures.basis === 'payments' ? 'Payments' : figures.basis === 'hybrid' ? 'Hybrid' : 'Invoice'} basis · NZD</p><dl><PreparationValue label="Total sales including GST" value={figures.totalSales} /><PreparationValue label="Total purchases including GST" value={figures.totalPurchases} /><PreparationValue label="Output GST" value={figures.gstOnSales} /><PreparationValue label="Input GST" value={figures.gstOnPurchases} /><PreparationValue label="Net GST position (negative is refundable)" value={figures.netGstPosition} /></dl>
+    {figures && <div className="space-y-4"><p className="font-medium">{figures.basis === 'payments' ? 'Payments' : figures.basis === 'hybrid' ? 'Hybrid' : 'Invoice'} basis · NZD</p>{figures.calculation && <GstReturnBoxes boxes={figures.calculation.myIrBoxes} />}<h3 className="font-semibold">Ledger totals</h3><dl><PreparationValue label="Total sales including GST" value={figures.totalSales} /><PreparationValue label="All purchases including GST, including exempt" value={figures.totalPurchases} /><PreparationValue label="Output GST" value={figures.gstOnSales} /><PreparationValue label="Input GST" value={figures.gstOnPurchases} /><PreparationValue label="Net GST position (negative is refundable)" value={figures.netGstPosition} /></dl>
       <GstRoundingLine calculation={figures.calculation} />
       {figures.warnings.map((warning) => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
       {needsReview(figures) && !figures.review && <p role="alert" className="text-sm text-destructive">These figures require source review. Confirm the adjustment review and prepare again.</p>}

@@ -99,3 +99,8 @@ it('shows cash-plus-credit settlement without calling the whole invoice Paid', a
   expect(await screen.findByLabelText('Payment status: Settled with credits')).toHaveTextContent('Settled with credits');
   expect(screen.queryByLabelText('Payment status: Paid')).not.toBeInTheDocument();
 });
+it('paints the invoice on a light page so dark mode cannot hide its title or table headers', async () => {
+  mount();
+  const company = await screen.findByText('Recipient Ltd');
+  expect(company.closest('.print-template-wrapper')).not.toBeNull();
+});

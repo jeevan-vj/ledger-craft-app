@@ -66,6 +66,29 @@ const existingTombstoneImporters = [
   "src/utils/taxDataExample.ts",
 ];
 
+// SelectValue without real children shows the item text only while that item
+// is mounted, so the pill went blank after a status changed (invoice list).
+const selectValueLabelRule = {
+  selector:
+    "JSXElement[openingElement.name.name='SelectValue'] > JSXExpressionContainer > LogicalExpression[right.type='Identifier'][right.name='undefined']",
+  message: "Give SelectValue a label for every value, not `?? undefined`. Without children Radix can render it blank.",
+};
+
+// Invoice and quote templates paint with light-only colours. Under the dark
+// theme they lose their title and table headers unless a `.print-template-wrapper`
+// ancestor forces a white page (see src/index.css).
+const templateRenderRule = {
+  selector: "CallExpression[callee.name='renderTemplateComponent']",
+  message: "Render templates inside a `.print-template-wrapper` element, then add this file to templateRenderers in eslint.config.js.",
+};
+
+const templateRenderers = [
+  "src/pages/SharedInvoice.tsx",
+  "src/pages/SharedQuote.tsx",
+  "src/services/invoiceTemplateRenderer.tsx",
+  "**/*.test.{ts,tsx}",
+];
+
 export default tseslint.config(
   { ignores: ["dist", "scripts/fixtures/**"] },
   {
@@ -87,6 +110,13 @@ export default tseslint.config(
       ],
       "@typescript-eslint/no-unused-vars": "off",
       "no-restricted-imports": ["error", bannedWebImports],
+      "no-restricted-syntax": ["error", selectValueLabelRule, templateRenderRule],
+    },
+  },
+  {
+    files: templateRenderers,
+    rules: {
+      "no-restricted-syntax": ["error", selectValueLabelRule],
     },
   },
   {

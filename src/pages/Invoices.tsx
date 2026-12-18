@@ -41,6 +41,21 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
+/**
+ * Text for the status pill. Always pass it to SelectValue: without children,
+ * Radix shows the selected item's text only while that item is mounted, so
+ * the pill went blank after a payment changed the status, and stays blank for
+ * statuses the menu does not offer (void).
+ */
+function invoiceStatusLabel(invoice: Invoice): string {
+  const settled = settlementLabel(invoice);
+  if (settled) return settled;
+  const status = String(invoice.status ?? '');
+  const option = STATUS_OPTIONS.find((candidate) => candidate.value === status);
+  if (option) return option.label;
+  return status ? status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, ' ') : 'Unknown';
+}
+
 /** A sent or overdue invoice can take a payment only while a balance is still due. */
 function canRecordInvoicePayment(invoice: Invoice): boolean {
   const status = String(invoice.status);
@@ -655,7 +670,7 @@ const Invoices = () => {
                         disabled={statusLoading[invoice.id]}
                       >
                         <SelectTrigger className={`px-2 py-1 text-xs rounded-full border min-w-[100px] ${getStatusColor(invoice.status)}`}> 
-                          <SelectValue>{settlementLabel(invoice) ?? undefined}</SelectValue>
+                          <SelectValue>{invoiceStatusLabel(invoice)}</SelectValue>
                           {statusLoading[invoice.id] && <Loader2 className="animate-spin w-4 h-4 text-muted-foreground ml-2" />}
                         </SelectTrigger>
                         <SelectContent>
@@ -766,7 +781,7 @@ const Invoices = () => {
                   <TableHead className="whitespace-nowrap">Due Date</TableHead>
                   <TableHead>Amount</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="sticky right-0 z-10 bg-card text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -779,7 +794,9 @@ const Invoices = () => {
                 ) : (
                   filteredAndSortedInvoices.map((invoice) => (
                     <TableRow key={invoice.id}>
-                      <TableCell className="whitespace-nowrap font-medium">{invoice.invoiceNumber}</TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">
+                        <Link to={`/invoices/${invoice.id}`} className="hover:underline">{invoice.invoiceNumber}</Link>
+                      </TableCell>
                       <TableCell className="whitespace-nowrap">{invoice.customer?.name || invoice.customerId}</TableCell>
                       <TableCell className="whitespace-nowrap">{invoice.date}</TableCell>
                       <TableCell className="whitespace-nowrap">{invoice.dueDate}</TableCell>
@@ -792,7 +809,7 @@ const Invoices = () => {
                             disabled={statusLoading[invoice.id]}
                           >
                             <SelectTrigger className={`px-2 py-1 text-xs rounded-full border min-w-[100px] ${getStatusColor(invoice.status)}`}>
-                              <SelectValue>{settlementLabel(invoice) ?? undefined}</SelectValue>
+                              <SelectValue>{invoiceStatusLabel(invoice)}</SelectValue>
                               {statusLoading[invoice.id] && <Loader2 className="animate-spin w-4 h-4 text-muted-foreground ml-2" />}
                             </SelectTrigger>
                             <SelectContent>
@@ -803,7 +820,7 @@ const Invoices = () => {
                           </Select>
                         </div>
                       </TableCell>
-                      <TableCell className="text-right space-x-1">
+                      <TableCell className="sticky right-0 z-10 whitespace-nowrap bg-card text-right space-x-1">
                         <Button
                           variant="ghost"
                           size="icon"

@@ -1,3 +1,4 @@
+import { emailInputProps } from './emailInputProps';
 import React, { useState } from 'react';
 import { View, Text, TextInput, TextInputProps, StyleSheet } from 'react-native';
 import { control, radius, space } from '@/theme/tokens';
@@ -31,6 +32,7 @@ export function FormInput({
       <TextInput
         style={[styles.input, focused && styles.focused, error ? styles.errorInput : null, style]}
         placeholderTextColor={palette.textTertiary}
+        {...emailInputProps(props.keyboardType)}
         onFocus={(event) => {
           setFocused(true);
           onFocus?.(event);

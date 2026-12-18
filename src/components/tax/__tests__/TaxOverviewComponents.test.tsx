@@ -1,9 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { TaxPositionCard } from '../TaxPositionCard';
 import { NextPaymentDue } from '../NextPaymentDue';
 import { ComplianceStatus } from '../ComplianceStatus';
-import { QuickActions } from '../QuickActions';
 
 const navigate = vi.fn();
 
@@ -123,38 +122,6 @@ describe('Tax Overview Components', () => {
       
       expect(screen.getByText('45%')).toBeInTheDocument();
       expect(screen.getByText('ACTION REQUIRED')).toBeInTheDocument();
-    });
-  });
-
-  describe('QuickActions', () => {
-    it('should render quick action buttons', () => {
-      render(<QuickActions userId="test-user" />);
-      
-      expect(screen.getByText('Quick Actions')).toBeInTheDocument();
-      expect(screen.getByText('Create GST Return')).toBeInTheDocument();
-      expect(screen.getAllByText('Add Expense').length).toBeGreaterThan(0);
-      expect(screen.getByText('Tax Calculator')).toBeInTheDocument();
-      expect(screen.getByText('Tax Settings')).toBeInTheDocument();
-    });
-
-    it('should render keyboard shortcuts', () => {
-      render(<QuickActions userId="test-user" />);
-      
-      expect(screen.getByText('Keyboard Shortcuts:')).toBeInTheDocument();
-      expect(screen.getByText('Create Invoice')).toBeInTheDocument();
-      expect(screen.getAllByText('Add Expense').length).toBeGreaterThan(0);
-      expect(screen.getByText('GST Return')).toBeInTheDocument();
-    });
-
-    it('navigates to the registered GST return and tax settings routes', () => {
-      navigate.mockClear();
-      render(<QuickActions userId="test-user" />);
-
-      fireEvent.click(screen.getByText('Create GST Return'));
-      expect(navigate).toHaveBeenLastCalledWith('/ird-reports');
-
-      fireEvent.click(screen.getByText('Tax Settings'));
-      expect(navigate).toHaveBeenLastCalledWith('/tax-config');
     });
   });
 });

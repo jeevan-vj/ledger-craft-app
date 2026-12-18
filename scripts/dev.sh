@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start local LedgerCraft: Postgres 55432, API 3001, Vite 8080.
+# Start local LedgerCraft: API 3001 (SQLite in api/.data), Vite 8080.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,8 +10,8 @@ if [[ ! -f .env && -f .env.example ]]; then
   echo "Created .env from .env.example — edit BETTER_AUTH_SECRET (and any keys) if needed."
 fi
 
-echo "Starting Postgres on 55432…"
-pnpm db:up
+echo "Applying SQLite migrations…"
+pnpm --filter @ledgercraft/api db:migrate
 
 api_pid=""
 cleanup() {
@@ -44,6 +44,6 @@ fi
 
 echo "API http://127.0.0.1:3001"
 echo "Web http://localhost:8080"
-echo "Ctrl+C stops API + Vite. Postgres stays up (pnpm db:down to stop it)."
+echo "Ctrl+C stops API + Vite."
 
 pnpm dev
