@@ -8,7 +8,20 @@ import { prepareCameraPhoto } from '@/features/invoice-import/cameraPhoto';
 import { readDocumentBase64 } from '@/features/invoice-import/sourceFile';
 import type { RootStackParamList } from '@/navigation/types';
 import { useStore } from '@/store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Linking } from 'react-native';
+import { DOCUMENT_AI_CONSENT_KEY, recordAiConsent } from '@/features/ai/model/aiConsent';
 import ImportCaptureScreen from './ImportCaptureScreen';
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const store = new Map<string, string>();
+  return {
+    getItem: jest.fn(async (key: string) => store.get(key) ?? null),
+    setItem: jest.fn(async (key: string, value: string) => { store.set(key, value); }),
+    removeItem: jest.fn(async (key: string) => { store.delete(key); }),
+    clear: jest.fn(async () => { store.clear(); }),
+  };
+});
 
 jest.mock('@/features/invoice-import/api/documentImportApi', () => ({
   documentImportApi: { upload: jest.fn(), extract: jest.fn() },
@@ -36,11 +49,17 @@ const readFile = readDocumentBase64 as jest.Mock;
 const pickDocument = DocumentPicker.getDocumentAsync as jest.Mock;
 const launchCamera = ImagePicker.launchCameraAsync as jest.Mock;
 
-function renderScreen() {
+function renderConsent() {
   const navigation = { replace: jest.fn(), goBack: jest.fn() } as unknown as Props['navigation'];
   const route = { key: 'import', name: 'ImportCapture', params: { entry: 'invoices' } } as Props['route'];
   const screen = render(<ImportCaptureScreen navigation={navigation} route={route} />);
   return { ...screen, navigation };
+}
+
+async function renderScreen() {
+  const screen = renderConsent();
+  await screen.findByRole('button', { name: 'Take a photo' });
+  return screen;
 }
 
 async function selectPreviousFile() {
@@ -53,7 +72,9 @@ async function selectPreviousFile() {
 }
 
 describe('ImportCaptureScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    await recordAiConsent('documents');
     upload.mockReset();
     extract.mockReset();
     prepare.mockReset();
@@ -67,8 +88,8 @@ describe('ImportCaptureScreen', () => {
     });
   });
 
-  it('shows import choices before a document is selected', () => {
-    const screen = renderScreen();
+  it('shows import choices before a document is selected', async () => {
+    const screen = await renderScreen();
     expect(screen.getByRole('button', { name: 'Take a photo' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeTruthy();
     expect(screen.queryByText('Retry')).toBeNull();
@@ -79,7 +100,7 @@ describe('ImportCaptureScreen', () => {
       uri: 'file:///new.jpg', filename: 'new.jpg', contentType: 'image/jpeg', contentBase64: 'bmV3', sizeBytes: 3,
     });
     upload.mockReturnValue(new Promise(() => undefined));
-    const screen = renderScreen();
+    const screen = await renderScreen();
 
     fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
 
@@ -96,7 +117,7 @@ describe('ImportCaptureScreen', () => {
       documents: [{ id: 'doc-1', originalFilename: 'new.jpg', mimeType: 'image/jpeg' }],
     });
     extract.mockResolvedValue({});
-    const screen = renderScreen();
+    const screen = await renderScreen();
 
     fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
 
@@ -108,7 +129,7 @@ describe('ImportCaptureScreen', () => {
 
   it('hides import choices while a camera photo is being prepared', async () => {
     prepare.mockReturnValue(new Promise(() => undefined));
-    const screen = renderScreen();
+    const screen = await renderScreen();
 
     fireEvent.press(screen.getByRole('button', { name: 'Take a photo' }));
 
@@ -119,7 +140,7 @@ describe('ImportCaptureScreen', () => {
 
   it('clears the previously selected file when camera preparation fails', async () => {
     await selectPreviousFile();
-    const screen = renderScreen();
+    const screen = await renderScreen();
     fireEvent.press(screen.getByRole('button', { name: 'Choose a file' }));
     expect(await screen.findByText('Retry')).toBeTruthy();
     expect(upload).toHaveBeenCalledTimes(1);
@@ -137,7 +158,7 @@ describe('ImportCaptureScreen', () => {
 
   it('keeps the previously selected file when the camera is dismissed', async () => {
     await selectPreviousFile();
-    const screen = renderScreen();
+    const screen = await renderScreen();
     fireEvent.press(screen.getByRole('button', { name: 'Choose a file' }));
     expect(await screen.findByText('Retry')).toBeTruthy();
 
@@ -152,7 +173,7 @@ describe('ImportCaptureScreen', () => {
 
   it('clears the previously selected file when the next chosen file cannot be read', async () => {
     await selectPreviousFile();
-    const screen = renderScreen();
+    const screen = await renderScreen();
     fireEvent.press(screen.getByRole('button', { name: 'Choose a file' }));
     expect(await screen.findByText('Retry')).toBeTruthy();
 
@@ -166,5 +187,33 @@ describe('ImportCaptureScreen', () => {
     expect(await screen.findByText(/could not be read/i)).toBeTruthy();
     expect(screen.queryByText('Retry')).toBeNull();
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+  it('asks before sending documents to an AI service', async () => {
+    await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);
+    const screen = renderConsent();
+    expect(await screen.findByText('Before you import a document')).toBeTruthy();
+    expect(screen.getByText(/OpenAI, xAI or Cloudflare Workers AI/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(await screen.findByRole('button', { name: 'Take a photo' })).toBeTruthy();
+    expect(await AsyncStorage.getItem(DOCUMENT_AI_CONSENT_KEY)).not.toBeNull();
+  });
+
+  it('goes back without uploading when the person declines', async () => {
+    await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);
+    const screen = renderConsent();
+    fireEvent.press(await screen.findByRole('button', { name: 'Not now' }));
+    expect(screen.navigation.goBack).toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(DOCUMENT_AI_CONSENT_KEY)).toBeNull();
+  });
+
+  it('links to the privacy policy from the import consent', async () => {
+    await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const screen = renderConsent();
+    fireEvent.press(await screen.findByRole('link', { name: 'Read the privacy policy' }));
+    expect(openURL).toHaveBeenCalledWith('https://easybiz.iamjeevan.com/privacy');
+    openURL.mockRestore();
   });
 });
