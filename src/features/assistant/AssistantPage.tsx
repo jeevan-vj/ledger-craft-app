@@ -77,8 +77,11 @@ function AssistantParts({
   latestProposalId: string | null;
   onDraft: (proposal: AssistantProposal, draft: ProposalDraft) => void;
   onSave: (proposal: AssistantProposal) => void;
-  onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }) => void;
+  /** `proposalId` is the proposal in the same reply as the pick, or null when that reply has none. */
+  onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }, proposalId?: string | null) => void;
 }) {
+  let ownProposalId: string | null = null;
+  for (const part of parts) if (part.type === 'proposal') ownProposalId = part.proposal.id;
   const customerOffered = parts.some((part) => part.type === 'new_customer' || (part.type === 'quick_picks' && part.field === 'customerId'));
   return (
     <div className="space-y-4">
@@ -102,13 +105,13 @@ function AssistantParts({
               key={`new-customer-${index}`}
               name={part.name}
               hidden={picked}
-              onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })}
+              onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name }, ownProposalId)}
             />
           );
         }
         if (part.type === 'quick_picks') {
           if (part.field === 'customerId') {
-            return <CustomerPicks key={`picks-${index}`} prompt={part.prompt} options={part.options.map((option) => ({ id: String(option.id), label: String(option.label) }))} onPick={(option) => onPick('customerId', option)} />;
+            return <CustomerPicks key={`picks-${index}`} prompt={part.prompt} options={part.options.map((option) => ({ id: String(option.id), label: String(option.label) }))} onPick={(option) => onPick('customerId', option, ownProposalId)} />;
           }
           return (
             <div key={`picks-${index}`} className="space-y-2" role="group" aria-label={part.prompt}>
@@ -193,6 +196,8 @@ export function AssistantPage() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const transcriptRef = useRef<HTMLDivElement>(null);
+  // Follow new content only while the owner is reading the end of the chat.
+  const followEnd = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
@@ -396,7 +401,7 @@ export function AssistantPage() {
 
   useEffect(() => {
     const box = transcriptRef.current;
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box && followEnd.current) box.scrollTop = box.scrollHeight;
   }, [items, pending]);
 
   useEffect(() => {
@@ -416,6 +421,7 @@ export function AssistantPage() {
     const text = (override ?? message).trim();
     if (!text || askInFlight.current || savingRef.current) return;
     askInFlight.current = true;
+    followEnd.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     const userLineId = crypto.randomUUID();
@@ -578,13 +584,13 @@ export function AssistantPage() {
     });
   };
 
-  const onPick = (field: 'customerId' | 'itemId', option: { id: string; label: string }) => {
+  const onPick = (field: 'customerId' | 'itemId', option: { id: string; label: string }, proposalId?: string | null) => {
     let proposal: AssistantProposal | undefined;
-    for (let index = items.length - 1; index >= 0 && !proposal; index -= 1) {
+    for (let index = items.length - 1; index >= 0 && !proposal && proposalId !== null; index -= 1) {
       const item = items[index];
       if (item.role !== 'assistant') continue;
       for (const part of item.parts) {
-        if (part.type === 'proposal') proposal = part.proposal;
+        if (part.type === 'proposal' && (proposalId === undefined || part.proposal.id === proposalId)) proposal = part.proposal;
       }
     }
     if (proposal && field === 'customerId') {
@@ -667,7 +673,15 @@ export function AssistantPage() {
         </ul>
       )}
 
-      <div ref={transcriptRef} className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth pb-6 pr-1">
+      <div
+        ref={transcriptRef}
+        role="region"
+        aria-label="Conversation"
+        onScroll={(event) => {
+          const box = event.currentTarget;
+          followEnd.current = box.scrollHeight - (box.scrollTop + box.clientHeight) < 120;
+        }}
+        className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth pb-6 pr-1">
         {items.length === 0 && !pending ? (
           <div className="flex flex-col items-start gap-4 pt-6 sm:pt-12">
             <p className="text-2xl font-semibold tracking-tight text-foreground">What are we invoicing today?</p>

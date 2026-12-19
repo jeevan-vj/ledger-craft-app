@@ -88,6 +88,12 @@ export function SavedInvoiceCard({ invoiceId }: { invoiceId: string }) {
           )}
         </div>
       </div>
+      {invoice.isError && !data ? (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn't load this invoice. The draft is saved; you can find it under Invoices.{' '}
+          <button type="button" className="font-medium underline underline-offset-2" onClick={() => void invoice.refetch()}>Try again</button>
+        </p>
+      ) : null}
 
       {sentTo ? (
         <p role="status" className="flex items-center gap-2 text-sm font-medium text-foreground">
