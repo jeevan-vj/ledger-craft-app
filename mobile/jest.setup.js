@@ -94,6 +94,11 @@ jest.mock('expo-linking', () => ({
   createURL: jest.fn((path) => `exp://127.0.0.1:8081/${path}`),
 }));
 
+jest.mock('expo-web-browser', () => ({
+  openAuthSessionAsync: jest.fn(async () => ({ type: 'cancel' })),
+  maybeCompleteAuthSession: jest.fn(() => ({ type: 'failed' })),
+}));
+
 jest.mock('@expo/vector-icons', () => ({
   Feather: 'Feather',
 }));

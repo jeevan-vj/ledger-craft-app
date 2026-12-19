@@ -1,5 +1,5 @@
-import { AppState, Linking } from 'react-native';
 import * as ExpoCrypto from 'expo-crypto';
+import * as WebBrowser from 'expo-web-browser';
 import * as SecureStore from 'expo-secure-store';
 
 export const googleCallbackUrl = 'easybizinvoice://auth/google';
@@ -130,27 +130,16 @@ export async function sha256Base64Url(value: string): Promise<string> {
   return digest.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
-export function openGoogleBrowser(url: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let cancelTimer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (value: string | null) => {
-      if (settled) return;
-      settled = true;
-      if (cancelTimer) clearTimeout(cancelTimer);
-      clearTimeout(expiry);
-      subscription.remove();
-      appState.remove();
-      resolve(value);
-    };
-    const expiry = setTimeout(() => finish(null), googlePendingTtlMs);
-    const subscription = Linking.addEventListener('url', (event) => {
-      if (readExactGoogleReturn(event.url)) finish(event.url);
-    });
-    const appState = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      cancelTimer = setTimeout(() => finish(null), 1200);
-    });
-    Linking.openURL(url).catch(() => finish(null));
-  });
+// Google opens in an auth session (ASWebAuthenticationSession on iOS, a Custom Tab on Android),
+// not the default browser. The default browser backgrounds the app and asks before it opens
+// easybizinvoice://, and the first request after iOS resumes the app can fail before it is
+// sent. The auth session keeps the app in front and hands back the callback URL itself.
+export async function openGoogleBrowser(url: string): Promise<string | null> {
+  try {
+    const result = await WebBrowser.openAuthSessionAsync(url, googleCallbackUrl, { preferEphemeralSession: false });
+    if (result.type !== 'success' || !readExactGoogleReturn(result.url)) return null;
+    return result.url;
+  } catch {
+    return null;
+  }
 }
