@@ -152,7 +152,7 @@ export default function AssistantScreen() {
   const [savedInvoices, setSavedInvoices] = useState<Record<string, string>>({});
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // Follow new content only while the owner is reading the end of the chat.
   const followEnd = useRef(true);
   const [failure, setFailure] = useState<AssistantFailure | null>(null);

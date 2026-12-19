@@ -287,7 +287,7 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     backgroundColor: palette.surface,
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.surface,

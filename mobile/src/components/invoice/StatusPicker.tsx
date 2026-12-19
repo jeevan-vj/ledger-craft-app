@@ -182,7 +182,7 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     justifyContent: 'flex-end',
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
   bottomSheet: {

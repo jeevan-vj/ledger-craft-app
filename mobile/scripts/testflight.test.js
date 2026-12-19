@@ -13,10 +13,15 @@ function fakeGit({ branch = 'main', status = '', head = 'abc', remote = 'abc', f
 }
 
 /** In-memory app.json and eas.json, recording each write in the same timeline as commands. */
-function fakeFiles({ buildNumber = '14', autoIncrement = false } = {}, timeline = []) {
+function fakeFiles({ buildNumber = '14', autoIncrement = false, image = 'macos-tahoe-26.6-xcode-27.1' } = {}, timeline = []) {
   const files = {
     'app.json': `${JSON.stringify({ expo: { version: '1.0.0', ios: { bundleIdentifier: 'com.easybizinvoice.app', buildNumber } } }, null, 2)}\n`,
-    'eas.json': JSON.stringify({ build: { production: { channel: 'production', android: { autoIncrement: true }, ...(autoIncrement ? { [autoIncrement]: { autoIncrement: true } } : {}) } } }),
+    'eas.json': JSON.stringify({ build: { production: {
+      channel: 'production',
+      android: { autoIncrement: true },
+      ...(image ? { ios: { image } } : {}),
+      ...(autoIncrement ? { [autoIncrement]: { ...(autoIncrement === 'ios' && image ? { image } : {}), autoIncrement: true } } : {}),
+    } } }),
   };
   return {
     files,
@@ -64,6 +69,18 @@ describe('TestFlight release', () => {
     profile.files['eas.json'] = JSON.stringify({ build: { production: { autoIncrement: true } } });
     expect(() => release([], { files: profile })).toThrow(/autoIncrement/);
     expect(timeline).not.toContain('write app.json');
+  });
+
+  test('refuses unless production iOS builds pin an Xcode 27 or later image', () => {
+    for (const image of [null, 'latest', 'auto', 'sdk-58', 'macos-sequoia-15.6-xcode-26.0', 'macos-tahoe-26.5-xcode-26.6']) {
+      const timeline = [];
+      const files = fakeFiles({ image }, timeline);
+      expect(() => release([], { files })).toThrow(/Xcode 27/);
+      expect(timeline).toEqual([]);
+    }
+    for (const image of ['macos-tahoe-26.6-xcode-27.0', 'macos-tahoe-26.6-xcode-27.2', 'macos-tahoe-27.1-xcode-28.0']) {
+      expect(() => release([], { files: fakeFiles({ image }) })).not.toThrow();
+    }
   });
 
   test('refuses a branch other than main, any uncommitted change, or a main behind origin', () => {

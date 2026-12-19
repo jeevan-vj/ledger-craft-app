@@ -23,7 +23,7 @@ interface ModernInputProps extends Omit<TextInputProps, 'onChange'> {
   showPasswordToggle?: boolean;
 }
 
-export const ModernInput = React.forwardRef<TextInput, ModernInputProps>(function ModernInput({
+export const ModernInput = React.forwardRef<React.ComponentRef<typeof TextInput>, ModernInputProps>(function ModernInput({
   label,
   value,
   onChangeText,

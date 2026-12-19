@@ -1,7 +1,7 @@
 # Mobile crash reporting
 
 The Expo app reports native crashes and JavaScript errors to Sentry with
-`@sentry/react-native` 7.2.0, the release Expo SDK 54 installs.
+`@sentry/react-native` 8.28, the release Expo SDK 58 installs.
 
 The Sentry organization is `ledgercraft` in the US region. The project slug is
 `ledgercraft-mobile`. Preview and production builds in `eas.json` already set

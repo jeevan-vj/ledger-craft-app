@@ -55,7 +55,7 @@ export default function SignupScreen() {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     onboardingStorage.loadAccountDraft().then((saved) => {

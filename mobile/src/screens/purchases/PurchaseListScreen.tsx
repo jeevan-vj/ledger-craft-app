@@ -116,7 +116,7 @@ export default function PurchaseListScreen() {
         keyExtractor={(item) => item.id}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-        refreshControl={<RefreshControl refreshing={activeQuery.isRefetching} onRefresh={() => activeQuery.refetch()} tintColor={palette.accent} colors={[palette.accent]} />}
+        refreshControl={<RefreshControl refreshing={activeQuery.isRefetching} onRefresh={() => { void activeQuery.refetch(); }} tintColor={palette.accent} colors={[palette.accent]} />}
         renderItem={({ item, index }) => mode === 'bills' ? (
           <BillRow
             bill={item as BillDto}

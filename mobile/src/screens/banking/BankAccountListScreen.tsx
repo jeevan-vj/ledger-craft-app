@@ -37,7 +37,7 @@ export default function BankAccountListScreen() {
     contentInsetAdjustmentBehavior="automatic"
     data={accounts}
     keyExtractor={(account) => account.id}
-    refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={query.refetch} tintColor={theme.colors.accent} />}
+    refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }} tintColor={theme.colors.accent} />}
     ListHeaderComponent={<View><BankFeedsPanel /><FilterPills options={['active', 'all', 'inactive'] as const} value={filter} onChange={setFilter} />{query.error && query.data?.length ? <Text style={[theme.type.footnote, styles.error, { color: theme.colors.danger }]}>Bank accounts could not be refreshed.</Text> : null}</View>}
     renderItem={({ item, index }) => <View style={{ borderBottomWidth: index === accounts.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: theme.colors.separator }}>
       <ListRow

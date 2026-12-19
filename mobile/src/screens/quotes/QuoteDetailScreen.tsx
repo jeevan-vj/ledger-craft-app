@@ -188,7 +188,7 @@ export default function QuoteDetailScreen() {
         style={styles.container}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-        refreshControl={<RefreshControl refreshing={quoteQuery.isRefetching} onRefresh={() => quoteQuery.refetch()} tintColor={palette.accent} colors={[palette.accent]} />}
+        refreshControl={<RefreshControl refreshing={quoteQuery.isRefetching} onRefresh={() => { void quoteQuery.refetch(); }} tintColor={palette.accent} colors={[palette.accent]} />}
       >
         <Text style={type.caption}>{label.toUpperCase()}</Text>
         <Text style={type.title}>{quote.quoteNumber}</Text>

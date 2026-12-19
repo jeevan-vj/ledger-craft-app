@@ -135,7 +135,7 @@ export default function QuoteListScreen() {
         keyExtractor={(item) => item.id}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-        refreshControl={<RefreshControl refreshing={quotes.isRefetching} onRefresh={() => quotes.refetch()} tintColor={palette.accent} colors={[palette.accent]} />}
+        refreshControl={<RefreshControl refreshing={quotes.isRefetching} onRefresh={() => { void quotes.refetch(); }} tintColor={palette.accent} colors={[palette.accent]} />}
         renderItem={({ item, index }) => (
           <QuoteRow
             quote={item}

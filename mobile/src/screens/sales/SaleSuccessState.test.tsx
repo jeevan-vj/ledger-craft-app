@@ -13,7 +13,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   onlineManager.setOnline(true);
   jest.mocked(invoiceService.createShareLink).mockResolvedValue(link as never);
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
