@@ -308,7 +308,7 @@ describe('assistant chat', () => {
     jest.mocked(getMe).mockReset();
     jest.mocked(getMe).mockResolvedValue(null);
     await AsyncStorage.clear();
-    await recordAiConsent();
+    await recordAiConsent('assistant');
     jest.mocked(previewAssistantProposal).mockImplementation(() => new Promise(() => undefined));
   });
 

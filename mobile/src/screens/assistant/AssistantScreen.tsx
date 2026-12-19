@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { AssistantConversationSummary, AssistantPart, AssistantProposal, ConversationDto } from '@ledgercraft/contracts';
 import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
-import { AiConsentSheet } from '@/components/assistant/AiConsentSheet';
+import { AiConsentSheet, ASSISTANT_CONSENT } from '@/components/ai/AiConsentSheet';
 import { hasAiConsent, recordAiConsent } from '@/features/ai/model/aiConsent';
 import { GuidedQuestionCard, NewCustomerCard, SavedInvoiceCard } from '@/components/assistant/ChatCards';
 import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
@@ -145,7 +145,7 @@ export default function AssistantScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<AssistantNavigation>();
   const capabilities = useQuery({ queryKey: ['server-capabilities'], queryFn: getServerCapabilities, staleTime: Infinity });
-  const consent = useQuery({ queryKey: ['ai-consent'], queryFn: hasAiConsent, staleTime: Infinity, gcTime: 0 });
+  const consent = useQuery({ queryKey: ['ai-consent', 'assistant'], queryFn: () => hasAiConsent('assistant'), staleTime: Infinity, gcTime: 0 });
   const [agreed, setAgreed] = useState(false);
   const [composer, setComposer] = useState('');
   const [conversationId, setConversationId] = useState<string | undefined>();
@@ -543,8 +543,9 @@ export default function AssistantScreen() {
   if (!agreed && consent.data !== true) {
     return (
       <AiConsentSheet
+        copy={ASSISTANT_CONSENT}
         onAgree={async () => {
-          await recordAiConsent();
+          await recordAiConsent('assistant');
           setAgreed(true);
         }}
         onDecline={() => openForm('/invoices/new')}
