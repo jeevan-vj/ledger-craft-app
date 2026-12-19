@@ -27,3 +27,12 @@ describe('EAS Sentry environment', () => {
     expect(JSON.stringify(eas)).not.toContain('SENTRY_AUTH_TOKEN');
   });
 });
+
+describe('EAS build numbers', () => {
+  it('lets scripts/testflight.js own the iOS build number; Android still auto-increments', () => {
+    const production = eas.build.production;
+    expect(production.autoIncrement).toBeUndefined();
+    expect(production.ios?.autoIncrement).toBeUndefined();
+    expect(production.android.autoIncrement).toBe(true);
+  });
+});
