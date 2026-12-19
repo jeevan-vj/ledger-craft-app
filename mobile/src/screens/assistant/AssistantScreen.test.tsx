@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { assistantConversationKey, assistantTurnKey, writeAssistantTurnId } from
 import { proposalEditsKey } from '@/features/assistant/model/proposalEditsStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getServerCapabilities } from '@/services/capabilitiesService';
+import { AI_CONSENT_KEY, recordAiConsent } from '@/features/ai/model/aiConsent';
 import { darkPalette } from '@/theme/tokens';
 import { customersApi } from '@/features/customers/api/customersApi';
 import { invoicesApi } from '@/features/invoices/api/invoicesApi';
@@ -123,6 +124,41 @@ describe('assistant chat', () => {
   it('says assistant messages and proposals older than 90 days are deleted, including archived chats, and saved invoices are kept', async () => {
     const screen = renderScreen();
     expect(await screen.findByText('Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.')).toBeTruthy();
+  });
+
+  it('asks before sending anything to the AI provider, and remembers the answer', async () => {
+    await AsyncStorage.removeItem(AI_CONSENT_KEY);
+    const screen = renderScreen();
+    expect(await screen.findByText('Before you use the assistant')).toBeTruthy();
+    expect(screen.getByText(/Cloudflare Workers AI/)).toBeTruthy();
+    expect(screen.queryByLabelText('Message')).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(await screen.findByLabelText('Message')).toBeTruthy();
+    expect(await AsyncStorage.getItem(AI_CONSENT_KEY)).not.toBeNull();
+    screen.unmount();
+    const again = renderScreen();
+    expect(await again.findByLabelText('Message')).toBeTruthy();
+    expect(again.queryByText('Before you use the assistant')).toBeNull();
+  });
+
+  it('lets the person decline and use the invoice form without agreeing', async () => {
+    await AsyncStorage.removeItem(AI_CONSENT_KEY);
+    const screen = renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Use the invoice form instead' }));
+    expect(mockNavigate).toHaveBeenCalledWith('Invoices', {
+      state: { index: 1, routes: [{ name: 'InvoiceList' }, { name: 'InvoiceCreate' }] },
+    });
+    expect(await AsyncStorage.getItem(AI_CONSENT_KEY)).toBeNull();
+    expect(askAssistant).not.toHaveBeenCalled();
+  });
+
+  it('links to the privacy policy from the consent sheet', async () => {
+    await AsyncStorage.removeItem(AI_CONSENT_KEY);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const screen = renderScreen();
+    fireEvent.press(await screen.findByRole('link', { name: 'Read the privacy policy' }));
+    expect(openURL).toHaveBeenCalledWith('https://easybiz.iamjeevan.com/privacy');
+    openURL.mockRestore();
   });
 
   it('shows a generated chat title and keeps a snippet for an untitled chat', async () => {
@@ -272,6 +308,7 @@ describe('assistant chat', () => {
     jest.mocked(getMe).mockReset();
     jest.mocked(getMe).mockResolvedValue(null);
     await AsyncStorage.clear();
+    await recordAiConsent();
     jest.mocked(previewAssistantProposal).mockImplementation(() => new Promise(() => undefined));
   });
 
