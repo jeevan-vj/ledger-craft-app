@@ -1,8 +1,9 @@
 const { releaseToTestflight } = require('./testflight');
 
-function fakeGit({ branch = 'main', status = '', head = 'abc', remote = 'abc' } = {}) {
+function fakeGit({ branch = 'main', status = '', head = 'abc', remote = 'abc', fail = () => false } = {}) {
   return jest.fn((command, args) => {
     const line = [command, ...args].join(' ');
+    if (fail(line)) return { status: 1, stdout: '' };
     if (line === 'git rev-parse --abbrev-ref HEAD') return { status: 0, stdout: `${branch}\n` };
     if (line === 'git status --porcelain') return { status: 0, stdout: status };
     if (line === 'git rev-parse HEAD') return { status: 0, stdout: `${head}\n` };
@@ -11,43 +12,87 @@ function fakeGit({ branch = 'main', status = '', head = 'abc', remote = 'abc' } 
   });
 }
 
-const commands = (run) => run.mock.calls.map(([command, args]) => [command, ...args].join(' '));
-const quiet = { log: () => undefined };
+/** In-memory app.json and eas.json, recording each write in the same timeline as commands. */
+function fakeFiles({ buildNumber = '14', autoIncrement = false } = {}, timeline = []) {
+  const files = {
+    'app.json': `${JSON.stringify({ expo: { version: '1.0.0', ios: { bundleIdentifier: 'com.easybizinvoice.app', buildNumber } } }, null, 2)}\n`,
+    'eas.json': JSON.stringify({ build: { production: { channel: 'production', android: { autoIncrement: true }, ...(autoIncrement ? { [autoIncrement]: { autoIncrement: true } } : {}) } } }),
+  };
+  return {
+    files,
+    read: (name) => files[name],
+    write: (name, text) => { files[name] = text; timeline.push(`write ${name}`); },
+  };
+}
+
+function release(args = [], { git = fakeGit(), files } = {}) {
+  const timeline = [];
+  const run = jest.fn((command, commandArgs, options) => {
+    timeline.push([command, ...commandArgs].join(' '));
+    return git(command, commandArgs, options);
+  });
+  const fs = files ?? fakeFiles({}, timeline);
+  releaseToTestflight(args, { run, files: fs, log: () => undefined });
+  return { timeline, fs };
+}
+
+const BUILD = 'npx --yes eas-cli@25.3.0 build --platform ios --profile production --non-interactive --auto-submit --no-wait';
 
 describe('TestFlight release', () => {
-  test('checks, then builds iOS production on EAS and submits it to TestFlight without waiting', () => {
-    const run = fakeGit();
-    releaseToTestflight([], { run, ...quiet });
-    const ran = commands(run);
-    expect(ran).toContain('git fetch origin main');
-    expect(ran).toContain('npx --yes eas-cli@25.3.0 whoami');
-    expect(ran).toContain('npm run lint');
-    expect(ran).toContain('npx tsc --noEmit');
-    expect(ran.at(-1)).toBe('npx --yes eas-cli@25.3.0 build --platform ios --profile production --non-interactive --auto-submit --no-wait');
-    expect(ran.indexOf('npx jest --silent')).toBeLessThan(ran.length - 1);
+  test('checks, then bumps, commits and pushes the build number, and only then builds', () => {
+    const { timeline, fs } = release();
+    expect(JSON.parse(fs.files['app.json']).expo.ios.buildNumber).toBe('15');
+    const at = (line) => timeline.indexOf(line);
+    expect(at('npx jest --silent')).toBeGreaterThan(-1);
+    expect(at('npx jest --silent')).toBeLessThan(at('write app.json'));
+    expect(at('write app.json')).toBeLessThan(at('git add app.json'));
+    expect(at('git add app.json')).toBeLessThan(at('git commit -m Bump iOS build number to 15'));
+    expect(at('git commit -m Bump iOS build number to 15')).toBeLessThan(at('git push origin main'));
+    expect(at('git push origin main')).toBeLessThan(at(BUILD));
+    expect(timeline.at(-1)).toBe(BUILD);
   });
 
-  test('refuses a branch other than main, a dirty tree, or a main behind origin', () => {
-    expect(() => releaseToTestflight([], { run: fakeGit({ branch: 'feat/x' }), ...quiet })).toThrow(/main/);
-    expect(() => releaseToTestflight([], { run: fakeGit({ status: ' M src/App.tsx\n' }), ...quiet })).toThrow(/uncommitted/);
-    expect(() => releaseToTestflight([], { run: fakeGit({ remote: 'def' }), ...quiet })).toThrow(/origin\/main/);
+  test('keeps the rest of app.json and its formatting', () => {
+    const { fs } = release();
+    expect(fs.files['app.json']).toBe(`${JSON.stringify({ expo: { version: '1.0.0', ios: { bundleIdentifier: 'com.easybizinvoice.app', buildNumber: '15' } } }, null, 2)}\n`);
   });
 
-  test('allows the build number bump left by the last release', () => {
-    const run = fakeGit({ status: ' M mobile/app.json\n' });
-    expect(() => releaseToTestflight([], { run, ...quiet })).not.toThrow();
+  test('refuses when EAS would bump the number a second time', () => {
+    const timeline = [];
+    expect(() => release([], { files: fakeFiles({ autoIncrement: 'ios' }, timeline) })).toThrow(/autoIncrement/);
+    const profile = fakeFiles({}, timeline);
+    profile.files['eas.json'] = JSON.stringify({ build: { production: { autoIncrement: true } } });
+    expect(() => release([], { files: profile })).toThrow(/autoIncrement/);
+    expect(timeline).not.toContain('write app.json');
   });
 
-  test('--skip-checks and --wait change only what they name; a failed step stops the release', () => {
-    const run = fakeGit();
-    releaseToTestflight(['--skip-checks', '--wait'], { run, ...quiet });
-    const ran = commands(run);
-    expect(ran).not.toContain('npm run lint');
-    expect(ran.at(-1)).toBe('npx --yes eas-cli@25.3.0 build --platform ios --profile production --non-interactive --auto-submit');
+  test('refuses a branch other than main, any uncommitted change, or a main behind origin', () => {
+    expect(() => release([], { git: fakeGit({ branch: 'feat/x' }) })).toThrow(/main/);
+    expect(() => release([], { git: fakeGit({ status: ' M src/App.tsx\n' }) })).toThrow(/uncommitted/);
+    expect(() => release([], { git: fakeGit({ status: ' M mobile/app.json\n' }) })).toThrow(/uncommitted/);
+    expect(() => release([], { git: fakeGit({ remote: 'def' }) })).toThrow(/origin\/main/);
+  });
 
-    const failing = jest.fn((command, args) => (args.includes('lint') ? { status: 1, stdout: '' } : fakeGit()(command, args)));
-    expect(() => releaseToTestflight([], { run: failing, ...quiet })).toThrow(/lint failed/);
-    expect(commands(failing).some((line) => line.includes(' build '))).toBe(false);
-    expect(() => releaseToTestflight(['--nope'], { run: fakeGit(), ...quiet })).toThrow(/Unknown option/);
+  test('a failed check spends no build number; a failed push builds nothing', () => {
+    const lintFails = fakeGit({ fail: (line) => line === 'npm run lint' });
+    const timeline = [];
+    const files = fakeFiles({}, timeline);
+    expect(() => release([], { git: lintFails, files })).toThrow(/lint failed/);
+    expect(timeline).not.toContain('write app.json');
+    expect(JSON.parse(files.files['app.json']).expo.ios.buildNumber).toBe('14');
+
+    const pushFails = fakeGit({ fail: (line) => line === 'git push origin main' });
+    let caught;
+    try { release([], { git: pushFails }); } catch (error) { caught = error; }
+    expect(caught.message).toMatch(/push failed/);
+    expect(caught.message).toMatch(/local commit/);
+  });
+
+  test('--skip-checks and --wait change only what they name; unknown options are refused', () => {
+    const { timeline } = release(['--skip-checks', '--wait']);
+    expect(timeline).not.toContain('npm run lint');
+    expect(timeline).toContain('git push origin main');
+    expect(timeline.at(-1)).toBe(BUILD.replace(' --no-wait', ''));
+    expect(() => release(['--nope'])).toThrow(/Unknown option/);
   });
 });
