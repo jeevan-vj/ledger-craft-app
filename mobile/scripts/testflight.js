@@ -10,6 +10,9 @@
  * builds, so git always matches what is in TestFlight. EAS must not bump it again, so the
  * production profile in eas.json auto-increments Android only.
  *
+ * Production iOS builds must pin an Xcode 27 or later EAS image (eas.json build.production.ios.image),
+ * because App Store Connect requires the iOS 27 SDK from April 2027.
+ *
  * Needs `eas login` once. Signing and the App Store Connect key are stored on EAS,
  * and the production API URL comes from the EAS "production" environment, not .env.
  */
@@ -19,6 +22,13 @@ const path = require('node:path');
 
 const EAS = ['--yes', 'eas-cli@25.3.0'];
 const OPTIONS = new Set(['--skip-checks', '--wait', '--help']);
+const MIN_XCODE = 27;
+
+/** Xcode major version named in an EAS image such as macos-tahoe-26.6-xcode-27.1; 0 for aliases like latest or sdk-58. */
+function xcodeMajor(image) {
+  const match = /-xcode-(\d+)(?:\.\d+)*$/.exec(image ?? '');
+  return match ? Number(match[1]) : 0;
+}
 
 function defaultRun(command, args, { cwd, capture }) {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit' });
@@ -49,6 +59,9 @@ function releaseToTestflight(args, { run = defaultRun, cwd = path.resolve(__dirn
   const production = JSON.parse(files.read('eas.json')).build?.production ?? {};
   if (production.autoIncrement || production.ios?.autoIncrement) {
     throw new Error('eas.json production has autoIncrement, so EAS would bump the build number again after this script. Remove it first.');
+  }
+  if (xcodeMajor(production.ios?.image) < MIN_XCODE) {
+    throw new Error(`eas.json production ios.image must pin an Xcode ${MIN_XCODE} or later EAS image, such as macos-tahoe-26.6-xcode-27.1. App Store Connect requires the iOS ${MIN_XCODE} SDK from April 2027 (ITMS-90725).`);
   }
   const branch = read('Reading the branch', 'git', ['rev-parse', '--abbrev-ref', 'HEAD']);
   if (branch !== 'main') throw new Error(`Release from main, not ${branch}. Run: git switch main && git pull --ff-only`);

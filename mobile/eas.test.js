@@ -36,3 +36,17 @@ describe('EAS build numbers', () => {
     expect(production.android.autoIncrement).toBe(true);
   });
 });
+
+describe('EAS iOS build image', () => {
+  it('builds production iOS with Xcode 27, which App Store Connect requires from April 2027 (ITMS-90725)', () => {
+    expect(eas.build.production.ios?.image).toBe('macos-tahoe-26.6-xcode-27.1');
+  });
+});
+
+describe('EAS install', () => {
+  it('keeps sharp on its prebuilt binary, not the image libvips that needs a source build', () => {
+    for (const [name, profile] of Object.entries(eas.build)) {
+      expect([name, profile.env?.SHARP_IGNORE_GLOBAL_LIBVIPS]).toEqual([name, '1']);
+    }
+  });
+});

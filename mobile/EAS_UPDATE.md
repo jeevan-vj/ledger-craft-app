@@ -2,7 +2,7 @@
 
 Agent workflow: [ledgercraft-eas-update](../.cursor/skills/ledgercraft-eas-update/SKILL.md).
 
-The SDK 54 app uses `expo-updates` with EAS project `@jnok/easybizinvoice`
+The SDK 58 app uses `expo-updates` with EAS project `@jnok/easybizinvoice`
 (`6bb662da-bb2f-405d-876f-cea471908f74`). The dynamic `app.config.js` is authoritative:
 updates use `https://u.expo.dev/6bb662da-bb2f-405d-876f-cea471908f74`, and the runtime
 version is generated from native dependencies/configuration (`fingerprint` policy).

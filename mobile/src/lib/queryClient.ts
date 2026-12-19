@@ -15,7 +15,8 @@ export function clearServerState() {
   appQueryClient.clear();
 }
 
-export function syncQueryFocus(status: AppStateStatus) {
+/** React Native 0.88 types `AppState.currentState` as any string, or null before the first event. */
+export function syncQueryFocus(status: AppStateStatus | string | null | undefined) {
   focusManager.setFocused(status === 'active');
 }
 

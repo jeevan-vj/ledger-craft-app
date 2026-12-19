@@ -1,6 +1,6 @@
 # EasyBizInvoice mobile
 
-Expo SDK 54 app in this directory. It is outside the pnpm workspace. Install and test with npm. Web, API, and deploy steps are in the repository [README](../README.md).
+Expo SDK 58 app in this directory. It is outside the pnpm workspace. Install and test with npm. Web, API, and deploy steps are in the repository [README](../README.md).
 
 ```bash
 npm ci
@@ -21,6 +21,8 @@ Crash reporting uses `@sentry/react-native`. Preview and production profiles in 
 ## TestFlight
 
 From a clean, up-to-date `main`, `npm run release:ios` runs lint, typecheck and Jest. It then raises `ios.buildNumber` in `app.json`, commits and pushes that to `main`, and only then builds the iOS production profile on EAS and submits it to TestFlight (`scripts/testflight.js`). Git always matches what is in TestFlight. `eas.json` auto-increments Android only, so EAS never bumps iOS a second time. Add `-- --wait` to stay attached, or `-- --skip-checks` to skip local checks. It needs `eas login` once; signing, the App Store Connect key and `EXPO_PUBLIC_API_URL` come from EAS, not `.env`.
+
+Production iOS builds use the Xcode 27 EAS image pinned in `eas.json` (`build.production.ios.image`). App Store Connect requires the iOS 27 SDK from April 2027, so the script refuses to build without an Xcode 27 or later image. Raise the image when Expo pairs a newer Xcode with the SDK.
 
 ## Remote updates
 

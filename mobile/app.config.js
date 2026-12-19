@@ -14,12 +14,6 @@ module.exports = {
     orientation: 'portrait',
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
-    newArchEnabled: true,
-    splash: {
-      image: './assets/splash-icon.png',
-      resizeMode: 'contain',
-      backgroundColor: '#1B262C',
-    },
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'com.easybizinvoice.app',
@@ -60,7 +54,6 @@ module.exports = {
         'READ_MEDIA_IMAGES',
         'READ_EXTERNAL_STORAGE',
       ],
-      edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
     },
     plugins: [
@@ -68,6 +61,14 @@ module.exports = {
       // first makes it run after Sentry adds sentry.gradle and its Xcode build phases.
       './plugins/withSentryUploadGate',
       'expo-secure-store',
+      [
+        'expo-splash-screen',
+        {
+          image: './assets/splash-icon.png',
+          resizeMode: 'contain',
+          backgroundColor: '#1B262C',
+        },
+      ],
       'react-native-bottom-tabs',
       [
         '@sentry/react-native/expo',

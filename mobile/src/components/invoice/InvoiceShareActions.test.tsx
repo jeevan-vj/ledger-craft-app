@@ -31,7 +31,7 @@ beforeEach(() => {
   jest.mocked(invoiceService.listShareLinks).mockResolvedValue([existing]);
   jest.mocked(invoiceService.createShareLink).mockResolvedValue(existing);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction });
+  jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction, activityType: undefined });
 });
 
 afterEach(() => jest.restoreAllMocks());

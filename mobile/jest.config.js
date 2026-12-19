@@ -1,6 +1,10 @@
 module.exports = {
   preset: 'jest-expo',
+  // Gesture Handler 3 needs its own mocks under Jest (a root view and the UI runtime are native).
+  setupFiles: ['<rootDir>/jest.gesture-setup.js', 'react-native-gesture-handler/jestSetup.js'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
+  // Reanimated 4.7+ loads native Worklets on import; its resolver swaps in the web build under Jest.
+  resolver: 'react-native-reanimated/jest/resolver',
   testEnvironment: 'node',
   transformIgnorePatterns: [
     'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@unimodules/.*|unimodules|@sentry/.*|native-base|react-native-svg|@supabase/.*)'

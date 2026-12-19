@@ -1,7 +1,7 @@
 const { defineConfig } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
 
-// Flat config for Expo SDK 54 (eslint-config-expo/flat). Build output is
+// Flat config for Expo SDK 58 (eslint-config-expo/flat). Build output is
 // ignored. Source, tests, and scripts stay in the lint set.
 const jestGlobals = {
   jest: 'readonly',
@@ -102,14 +102,29 @@ const existingTombstoneImporters = [
   'src/services/storageService.ts',
 ];
 
+// React Compiler rules that eslint-config-expo 58 turns on as errors. The app was written
+// before them: they report as warnings until each finding is fixed, then move to 'error'.
+// Every rule that was an error before SDK 58 is still an error.
+const reactCompilerRulesToAdopt = [
+  'react-hooks/set-state-in-effect',
+  'react-hooks/refs',
+  'react-hooks/preserve-manual-memoization',
+  'react-hooks/purity',
+  'react-hooks/immutability',
+];
+
 module.exports = defineConfig([
   expoConfig,
+  {
+    rules: Object.fromEntries(reactCompilerRulesToAdopt.map((rule) => [rule, 'warn'])),
+  },
   {
     ignores: ['dist/*', '.expo/*', 'coverage/*'],
   },
   {
     files: [
       'jest.setup.js',
+      'jest.gesture-setup.js',
       '**/*.test.{js,ts,tsx}',
       '**/__tests__/**/*.{js,ts,tsx}',
     ],
