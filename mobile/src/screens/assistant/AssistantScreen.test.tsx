@@ -154,7 +154,7 @@ describe('assistant chat', () => {
 
   it('links to the privacy policy from the consent sheet', async () => {
     await AsyncStorage.removeItem(AI_CONSENT_KEY);
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const screen = renderScreen();
     fireEvent.press(await screen.findByRole('link', { name: 'Read the privacy policy' }));
     expect(openURL).toHaveBeenCalledWith('https://easybiz.iamjeevan.com/privacy');

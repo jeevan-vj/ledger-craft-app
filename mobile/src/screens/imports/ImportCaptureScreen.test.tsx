@@ -210,7 +210,7 @@ describe('ImportCaptureScreen', () => {
 
   it('links to the privacy policy from the import consent', async () => {
     await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const screen = renderConsent();
     fireEvent.press(await screen.findByRole('link', { name: 'Read the privacy policy' }));
     expect(openURL).toHaveBeenCalledWith('https://easybiz.iamjeevan.com/privacy');
