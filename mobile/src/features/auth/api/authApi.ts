@@ -173,7 +173,9 @@ async function exchangeGoogleReturn(url: string): Promise<boolean> {
     response = await exchange();
   } catch (error) {
     // Status 0 means fetch threw before any response, as on the first request after the app
-    // comes back to the foreground. The one-time code is still unused, so try once more.
+    // comes back to the foreground. Usually the request never left the phone, so try once more.
+    // If it did reach the server and only the reply was lost, the retry is refused as an
+    // expired sign-in, which shows "Google sign-in did not finish. Try again."
     if (!(error instanceof AuthApiError) || error.status !== 0) throw error;
     response = await exchange();
   }

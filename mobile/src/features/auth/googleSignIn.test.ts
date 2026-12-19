@@ -1,5 +1,6 @@
 import { Linking } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
+import * as sentry from '@/observability/sentry';
 import { clearPendingGoogleSignIn, googleCallbackUrl, googleSignInErrorMessage, loadPendingGoogleSignIn, openGoogleBrowser, readExactGoogleReturn, savePendingGoogleSignIn } from './googleSignIn';
 import { settleGoogleReturn } from './api/authApi';
 import { clearCookies, getCookieHeader } from './api/cookieJar';
@@ -67,8 +68,20 @@ describe('openGoogleBrowser', () => {
     await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
   });
 
-  it('returns null when the auth session cannot open', async () => {
-    openAuthSession.mockRejectedValue(new Error('no browser'));
+  it('returns null when the auth session cannot open, and reports why', async () => {
+    const capture = jest.spyOn(sentry, 'captureGoogleSignInFailure').mockImplementation(() => undefined);
+    const failure = new Error('WebBrowser is already open, only one can be open at a time');
+    openAuthSession.mockRejectedValue(failure);
     await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
+    expect(capture).toHaveBeenCalledWith(failure);
+    capture.mockRestore();
+  });
+
+  it('does not report an ordinary cancel', async () => {
+    const capture = jest.spyOn(sentry, 'captureGoogleSignInFailure').mockImplementation(() => undefined);
+    openAuthSession.mockResolvedValue({ type: 'cancel' });
+    await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    capture.mockRestore();
   });
 });
