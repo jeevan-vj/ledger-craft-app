@@ -14,6 +14,7 @@ import {
   taxRateFormatError,
   type ProposalDraft,
 } from './assistantDraft';
+import { nextGuidedQuestion } from './guidedQuestion';
 import { useProposalPreview, type ProposalPreviewState } from './useProposalPreview';
 
 type InvoiceProposalCardProps = {
@@ -75,10 +76,15 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
   const taxTreatmentError = fieldMessage(preview, 'taxInclusive');
   const customerError = fieldMessage(preview, 'customerId');
   const [open, setOpen] = useState(false);
-  // Open the form for typing mistakes only. Missing details are asked one at a time in the chat.
+  // Missing details are asked one at a time in the chat. Open the form for typing mistakes, and for
+  // a server error on a field that is drawn only inside it, so Save is never off without a reason.
+  const serverFieldError = preview.status === 'ready'
+    && preview.preview.errors.some((error) => knownFields.has(error.field))
+    && nextGuidedQuestion(draft) === null;
   const hasFieldError = Boolean(issueDateFormatError(proposal.date, draft.issueDate)
     || dueDateFormatError(proposal.dueDate, draft.dueDate)
-    || taxRateFormatError(proposal.taxRate, draft.taxRate));
+    || taxRateFormatError(proposal.taxRate, draft.taxRate)
+    || serverFieldError);
   const expanded = open || hasFieldError;
   const detailsId = `proposal-details-${proposal.id}`;
 

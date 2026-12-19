@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { customersApi } from '@/features/customers/api/customersApi';
-import type { ProposalDraft } from './assistantDraft';
+import { realCalendarDay, type ProposalDraft } from './assistantDraft';
 import { dueDateChoices, type GuidedQuestion } from './guidedQuestion';
 import { NewCustomerCard } from './NewCustomerCard';
 
@@ -82,6 +82,9 @@ function RateQuestion({ index, description, draft, onAnswer }: { index: number; 
 
 function DueDateQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'question'>) {
   const choices = dueDateChoices(draft.issueDate);
+  // Browsers fire change while a year is half typed (0002-…), so a picked date waits for Set date.
+  const [picked, setPicked] = useState('');
+  const valid = realCalendarDay(picked) && (!realCalendarDay(draft.issueDate) || picked >= draft.issueDate);
   return (
     <div className="space-y-3">
       <Ask>When should it be paid?</Ask>
@@ -89,9 +92,18 @@ function DueDateQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'que
         {choices.map((choice) => (
           <Button key={choice.label} type="button" variant="outline" size="sm" onClick={() => onAnswer({ ...draft, dueDate: choice.value })}>{choice.label}</Button>
         ))}
-        <Label htmlFor="guided-due" className="sr-only">Pick a due date</Label>
-        <Input id="guided-due" type="date" className="h-9 w-auto" min={draft.issueDate} onChange={(event) => event.target.value && onAnswer({ ...draft, dueDate: event.target.value })} />
       </div>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) onAnswer({ ...draft, dueDate: picked });
+        }}
+      >
+        <Label htmlFor="guided-due" className="sr-only">Pick a due date</Label>
+        <Input id="guided-due" type="date" className="h-9 w-auto" min={draft.issueDate} value={picked} onChange={(event) => setPicked(event.target.value)} />
+        <Button type="submit" size="sm" disabled={!valid}>Set date</Button>
+      </form>
     </div>
   );
 }

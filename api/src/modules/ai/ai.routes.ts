@@ -10,6 +10,7 @@ import { resolveLimits } from './assistant.config';
 import { createWorkersAiAssistantModel } from './assistant.workers';
 import * as assistantService from './assistant.service';
 import { AssistantTurnFailure, AssistantTurnInFlight } from './assistant.service';
+import { clientPartsFromQuery, withPartsForClient } from './assistant.compat';
 import * as chatService from './chat';
 import * as aiService from './scanner';
 import * as conversationService from '../conversations/conversations.service';
@@ -54,6 +55,7 @@ export function aiRoutes() {
     routes.post(`${prefix}/ai/assistant`, async (c) => {
       const { db, user } = await requireSession(c);
       const input = assistantTurnRequestSchema.parse(await c.req.json());
+      const client = clientPartsFromQuery(c.req.query('parts'));
       const configured = c.get('assistant');
       const workersAi = c.get('workersAi');
       const model = configured?.model ?? (workersAi ? createWorkersAiAssistantModel(workersAi) : undefined);
@@ -101,7 +103,7 @@ export function aiRoutes() {
             });
             try {
               await Promise.race([
-                stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(event) }),
+                stream.writeSSE({ id: String(event.sequence), event: event.type, data: JSON.stringify(withPartsForClient(event, client)) }),
                 aborted,
               ]);
             } finally {
@@ -129,9 +131,9 @@ export function aiRoutes() {
         );
         scheduleAssistantWork(c, turn.then(() => undefined, () => undefined));
         const response = await turn;
-        if (response instanceof AssistantTurnInFlight) return c.json(assistantTurnStatusSchema.parse(response.status));
+        if (response instanceof AssistantTurnInFlight) return c.json(withPartsForClient(assistantTurnStatusSchema.parse(response.status), client));
         if (!response) throw new Error('The assistant returned an unusable response. Nothing was saved.');
-        return c.json(response);
+        return c.json(withPartsForClient(response, client));
       } catch (error) {
         if (!(error instanceof AssistantTurnFailure)) throw error;
         return c.json({
@@ -150,7 +152,7 @@ export function aiRoutes() {
       const turnId = z.string().uuid().parse(c.req.param('id'));
       const turn = await assistantService.readAssistantTurnForUser(db, user.id, turnId);
       if (!turn) throw apiError(404, 'NOT_FOUND', 'Turn not found');
-      return c.json(turn);
+      return c.json(withPartsForClient(turn, clientPartsFromQuery(c.req.query('parts'))));
     });
 
     routes.post(`${prefix}/ai/assistant/turns/:id/cancel`, async (c) => {
@@ -158,7 +160,7 @@ export function aiRoutes() {
       const turnId = z.string().uuid().parse(c.req.param('id'));
       const turn = await assistantService.cancelAssistantTurnForUser(db, user.id, turnId);
       if (!turn) throw apiError(404, 'NOT_FOUND', 'Turn not found');
-      return c.json(turn);
+      return c.json(withPartsForClient(turn, clientPartsFromQuery(c.req.query('parts'))));
     });
 
     routes.get(`${prefix}/ai/assistant/conversations`, async (c) => {

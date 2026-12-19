@@ -19,6 +19,9 @@ import {
 import { z } from 'zod';
 import { takeAssistantSseEvents } from './assistantStream';
 
+/** Newer reply parts this client can show; the API sends older apps plain text instead. */
+const CLIENT_PARTS = 'parts=new_customer';
+
 const savedDraftSchema = z.object({ id: z.string().uuid() });
 
 const USER_MESSAGES = new Set([
@@ -132,7 +135,7 @@ export async function askAssistant(
   idempotencyKey?: string,
   onEvent?: (event: AssistantStreamEvent) => void,
 ): Promise<AssistantTurnResponse> {
-  const response = await fetch('/api/ai/assistant', {
+  const response = await fetch(`/api/ai/assistant?${CLIENT_PARTS}`, {
     method: 'POST',
     credentials: 'include',
     signal,
@@ -155,7 +158,7 @@ export async function askAssistant(
 }
 
 export async function getAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
-  const response = await fetch(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}`, { credentials: 'include' });
+  const response = await fetch(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}?${CLIENT_PARTS}`, { credentials: 'include' });
   if (response.status === 404) return null;
   if (!response.ok) throw await failure(response);
   const parsed = assistantTurnStatusSchema.safeParse(await response.json());
@@ -163,7 +166,7 @@ export async function getAssistantTurn(turnId: string): Promise<AssistantTurnSta
 }
 
 export async function cancelAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
-  const response = await fetch(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}/cancel`, {
+  const response = await fetch(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}/cancel?${CLIENT_PARTS}`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },

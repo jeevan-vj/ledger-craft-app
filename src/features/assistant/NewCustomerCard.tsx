@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +19,7 @@ export function NewCustomerCard({ name, intro, hidden, onCreated }: NewCustomerC
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const id = `new-customer-${name.replace(/\W+/g, '-').toLowerCase() || 'blank'}`;
+  const id = `new-customer-${useId().replace(/:/g, '')}`;
   const emailInvalid = form.email.trim() !== '' && !/^\S+@\S+\.\S+$/.test(form.email.trim());
 
   if (added) {

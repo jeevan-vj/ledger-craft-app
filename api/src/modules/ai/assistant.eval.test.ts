@@ -182,14 +182,24 @@ describe('assistant eval suite', () => {
       { name: 'search_customers', arguments: { query: 'Mike Ross' } },
       { name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Mike Ross', lines: [{ description: 'Labour', quantity: '2', rate: '95' }] } },
     ])],
-  }, async ({ ask, db }) => {
+  }, async ({ call, db }) => {
     const before = await tally(db);
-    const reply = await ask('Invoice Mike Ross for 2 hours labour at $95');
+    const reply = await call('/api/ai/assistant?parts=new_customer', 'POST', { message: 'Invoice Mike Ross for 2 hours labour at $95' }) as AssistantTurnResponse;
     const offers = reply.parts.filter((part) => part.type === 'new_customer');
     expect(offers).toEqual([{ type: 'new_customer', name: 'Mike Ross' }]);
     const proposal = reply.parts.find((part) => part.type === 'proposal');
     expect(proposal?.type === 'proposal' && proposal.proposal.missing).toContain('customer');
     expect(await tally(db)).toEqual(before);
+  }));
+
+  it('tells an older app about the missing customer in plain text it can read', () => run({
+    steps: [turn([
+      { name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Mike Ross', lines: [{ description: 'Labour', quantity: '2', rate: '95' }] } },
+    ])],
+  }, async ({ ask }) => {
+    const reply = await ask('Invoice Mike Ross for 2 hours labour at $95');
+    expect(reply.parts.some((part) => (part as { type: string }).type === 'new_customer')).toBe(false);
+    expect(reply.parts).toContainEqual({ type: 'text', text: "Mike Ross isn't a customer yet. Add them under Customers, then ask again." });
   }));
 
   it('offers quick picks for an ambiguous catalogue item', () => run({

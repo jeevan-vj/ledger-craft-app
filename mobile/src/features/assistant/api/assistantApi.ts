@@ -24,6 +24,9 @@ import { z } from 'zod';
 import { apiFetch, apiRequest, AuthApiError, rejectFailedResponse } from '@/features/auth/api/http';
 import { takeAssistantSseEvents } from '@/features/assistant/model/assistantStream';
 
+/** Newer reply parts this client can show; the API sends older apps plain text instead. */
+const CLIENT_PARTS = 'parts=new_customer';
+
 const savedDraftSchema = invoiceSchema.pick({ id: true, status: true });
 
 export class AssistantTurnPending extends Error {
@@ -87,7 +90,7 @@ export async function askAssistant(
   onEvent?: (event: AssistantStreamEvent) => void,
 ): Promise<AssistantTurnResponse> {
   const body = assistantTurnRequestSchema.parse(input);
-  const response = await apiFetch('/api/ai/assistant', {
+  const response = await apiFetch(`/api/ai/assistant?${CLIENT_PARTS}`, {
     method: 'POST',
     body: JSON.stringify(body),
     signal,
@@ -105,7 +108,7 @@ export async function askAssistant(
 
 export async function getAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
   try {
-    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}`));
+    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}?${CLIENT_PARTS}`));
   } catch (error) {
     if (error instanceof AuthApiError && error.status === 404) return null;
     throw error;
@@ -114,7 +117,7 @@ export async function getAssistantTurn(turnId: string): Promise<AssistantTurnSta
 
 export async function cancelAssistantTurn(turnId: string): Promise<AssistantTurnStatus | null> {
   try {
-    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}/cancel`, {
+    return assistantTurnStatusSchema.parse(await apiRequest<unknown>(`/api/ai/assistant/turns/${encodeURIComponent(turnId)}/cancel?${CLIENT_PARTS}`, {
       method: 'POST',
       body: '{}',
     }));
