@@ -1,4 +1,7 @@
-import { clearPendingGoogleSignIn, googleSignInErrorMessage, loadPendingGoogleSignIn, readExactGoogleReturn, savePendingGoogleSignIn } from './googleSignIn';
+import { Linking } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import * as sentry from '@/observability/sentry';
+import { clearPendingGoogleSignIn, googleCallbackUrl, googleSignInErrorMessage, loadPendingGoogleSignIn, openGoogleBrowser, readExactGoogleReturn, savePendingGoogleSignIn } from './googleSignIn';
 import { settleGoogleReturn } from './api/authApi';
 import { clearCookies, getCookieHeader } from './api/cookieJar';
 
@@ -37,5 +40,48 @@ describe('google callback parsing', () => {
     expect((await loadPendingGoogleSignIn())?.state).toBe('still-good');
     await savePendingGoogleSignIn({ state: 'stale', verifier: 'verifier', expiresAt: Date.now() - 1 });
     expect(await loadPendingGoogleSignIn()).toBeNull();
+  });
+});
+
+describe('openGoogleBrowser', () => {
+  // Opening Google with Linking.openURL hands it to the default browser (often Chrome), which
+  // backgrounds the app and asks "This site is trying to open another application". The first
+  // request after iOS resumes the app then fails before it is sent, so the sign-in never finishes.
+  // An auth session keeps the app in the foreground and returns the callback URL directly.
+  const openAuthSession = WebBrowser.openAuthSessionAsync as jest.Mock;
+
+  beforeEach(() => {
+    openAuthSession.mockReset();
+  });
+
+  it('opens an in-app auth session for the app callback and returns its URL', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL');
+    openAuthSession.mockResolvedValue({ type: 'success', url: 'easybizinvoice://auth/google?code=c&state=s' });
+    await expect(openGoogleBrowser('https://api.example/api/auth/google/browser?x=1')).resolves.toBe('easybizinvoice://auth/google?code=c&state=s');
+    expect(openAuthSession).toHaveBeenCalledWith('https://api.example/api/auth/google/browser?x=1', googleCallbackUrl, expect.objectContaining({ preferEphemeralSession: false }));
+    expect(openURL).not.toHaveBeenCalled();
+    openURL.mockRestore();
+  });
+
+  it.each([{ type: 'cancel' }, { type: 'dismiss' }, { type: 'success', url: 'easybizinvoice://somewhere-else' }])('returns null when the session ends with %o', async (result) => {
+    openAuthSession.mockResolvedValue(result);
+    await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
+  });
+
+  it('returns null when the auth session cannot open, and reports why', async () => {
+    const capture = jest.spyOn(sentry, 'captureGoogleSignInFailure').mockImplementation(() => undefined);
+    const failure = new Error('WebBrowser is already open, only one can be open at a time');
+    openAuthSession.mockRejectedValue(failure);
+    await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
+    expect(capture).toHaveBeenCalledWith(failure);
+    capture.mockRestore();
+  });
+
+  it('does not report an ordinary cancel', async () => {
+    const capture = jest.spyOn(sentry, 'captureGoogleSignInFailure').mockImplementation(() => undefined);
+    openAuthSession.mockResolvedValue({ type: 'cancel' });
+    await expect(openGoogleBrowser('https://api.example/x')).resolves.toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+    capture.mockRestore();
   });
 });

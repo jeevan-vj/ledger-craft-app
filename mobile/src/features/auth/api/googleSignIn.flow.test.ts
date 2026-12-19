@@ -100,6 +100,40 @@ describe('mobile Google sign-in flow', () => {
     expect(await getCookieHeader()).toBe('better-auth.session_token=sess_google');
   });
 
+  it('retries the exchange once when the first request after returning to the app never leaves the phone', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ google: true }))
+      .mockResolvedValueOnce(jsonResponse({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc' }))
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(jsonResponse({ status: true }, 200, ['better-auth.session_token=sess_retry; Max-Age=604800; Path=/; HttpOnly']));
+    await signInWithGoogle(async () => {
+      const state = new URL(JSON.parse(String((global.fetch as jest.Mock).mock.calls[1][1].body)).callbackURL).searchParams.get('state');
+      return `easybizinvoice://auth/google?code=one-time&state=${state}`;
+    });
+    const calls = (global.fetch as jest.Mock).mock.calls;
+    expect(calls.map((call) => call[0])).toEqual([
+      'http://127.0.0.1:3001/api/auth/providers',
+      'http://127.0.0.1:3001/api/auth/sign-in/social',
+      'http://127.0.0.1:3001/api/auth/google/mobile-session',
+      'http://127.0.0.1:3001/api/auth/google/mobile-session',
+    ]);
+    expect(calls[3][1].body).toBe(calls[2][1].body);
+    expect(await getCookieHeader()).toBe('better-auth.session_token=sess_retry');
+  });
+
+  it('reports offline when the exchange fails twice without reaching the server', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ google: true }))
+      .mockResolvedValueOnce(jsonResponse({ url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=abc' }))
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(signInWithGoogle(async () => {
+      const state = new URL(JSON.parse(String((global.fetch as jest.Mock).mock.calls[1][1].body)).callbackURL).searchParams.get('state');
+      return `easybizinvoice://auth/google?code=one-time&state=${state}`;
+    })).rejects.toMatchObject({ status: 0 });
+    expect((global.fetch as jest.Mock).mock.calls).toHaveLength(4);
+  });
+
   it('continues Google sign-in when the runtime has no global crypto', async () => {
     const restore = hideGlobalCrypto();
     try {

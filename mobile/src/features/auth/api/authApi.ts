@@ -164,10 +164,21 @@ async function exchangeGoogleReturn(url: string): Promise<boolean> {
   }
   const pending = await loadPendingGoogleSignIn();
   if (!pending || !callback.code || callback.state !== pending.state) return false;
-  const response = await apiFetch('/api/auth/google/mobile-session', {
+  const exchange = () => apiFetch('/api/auth/google/mobile-session', {
     method: 'POST',
     body: JSON.stringify({ code: callback.code, state: callback.state, verifier: pending.verifier }),
   });
+  let response: Response;
+  try {
+    response = await exchange();
+  } catch (error) {
+    // Status 0 means fetch threw before any response, as on the first request after the app
+    // comes back to the foreground. Usually the request never left the phone, so try once more.
+    // If it did reach the server and only the reply was lost, the retry is refused as an
+    // expired sign-in, which shows "Google sign-in did not finish. Try again."
+    if (!(error instanceof AuthApiError) || error.status !== 0) throw error;
+    response = await exchange();
+  }
   await clearPendingGoogleSignIn();
   if (!response.ok) {
     const parsed = await parseError(response);
