@@ -8,7 +8,8 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "SENTRY_PROJECT": "ledgercraft-mobile"
+        "SENTRY_PROJECT": "ledgercraft-mobile",
+        "SHARP_IGNORE_GLOBAL_LIBVIPS": "1"
       },
       "android": {
         "buildType": "apk",
@@ -24,7 +25,8 @@
       "env": {
         "EXPO_PUBLIC_SENTRY_DSN": "https://413f0f85e322945820964b612fb820f2@o4512292098342912.ingest.us.sentry.io/4512292104044544",
         "SENTRY_ORG": "ledgercraft",
-        "SENTRY_PROJECT": "ledgercraft-mobile"
+        "SENTRY_PROJECT": "ledgercraft-mobile",
+        "SHARP_IGNORE_GLOBAL_LIBVIPS": "1"
       },
       "android": {
         "buildType": "apk"
@@ -43,7 +45,8 @@
       "env": {
         "EXPO_PUBLIC_SENTRY_DSN": "https://413f0f85e322945820964b612fb820f2@o4512292098342912.ingest.us.sentry.io/4512292104044544",
         "SENTRY_ORG": "ledgercraft",
-        "SENTRY_PROJECT": "ledgercraft-mobile"
+        "SENTRY_PROJECT": "ledgercraft-mobile",
+        "SHARP_IGNORE_GLOBAL_LIBVIPS": "1"
       },
       "channel": "production",
       "environment": "production"
@@ -52,7 +55,8 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "SENTRY_PROJECT": "ledgercraft-mobile"
+        "SENTRY_PROJECT": "ledgercraft-mobile",
+        "SHARP_IGNORE_GLOBAL_LIBVIPS": "1"
       },
       "channel": "development-device"
     }
