@@ -17,7 +17,8 @@
     "build:android:development": "npx --yes eas-cli@25.3.0 build --platform android --profile development",
     "submit:android": "npx --yes eas-cli@25.3.0 submit --platform android",
     "update:preview": "node scripts/publish-update.js preview",
-    "update:production": "node scripts/publish-update.js production"
+    "update:production": "node scripts/publish-update.js production",
+    "release:ios": "node scripts/testflight.js"
   },
   "dependencies": {
     "@bottom-tabs/react-navigation": "^1.4.0",

@@ -18,6 +18,10 @@ Android EAS scripts in `mobile/package.json`: `npm run build:android`, `npm run 
 
 Crash reporting uses `@sentry/react-native`. Preview and production profiles in `eas.json` set `EXPO_PUBLIC_SENTRY_DSN`. Local `npm start`, Jest, CI, and the development profiles leave the DSN unset. When you copy Expo values from the repository `.env.example` into `mobile/.env`, leave `EXPO_PUBLIC_SENTRY_DSN` unset. Setup, scrubbing, and the optional source-map token are in [SENTRY.md](./SENTRY.md).
 
+## TestFlight
+
+From an up-to-date `main`, `npm run release:ios` runs lint, typecheck and Jest, then builds the iOS production profile on EAS and submits it to TestFlight (`scripts/testflight.js`). Add `-- --wait` to stay attached, or `-- --skip-checks` to skip local checks. It needs `eas login` once; signing, the App Store Connect key and `EXPO_PUBLIC_API_URL` come from EAS, not `.env`. EAS bumps `ios.buildNumber` in `app.json`: commit that in a pull request.
+
 ## Remote updates
 
 See [EAS Update](./EAS_UPDATE.md) for the one-time native rollout, preview and
