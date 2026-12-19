@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Feather } from '@expo/vector-icons';
@@ -6,6 +6,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import type { InvoiceImportMimeType } from '@ledgercraft/contracts';
 import { AppPressable, EmptyState, ModernButton } from '@/components/ui';
+import { AiConsentSheet, IMPORT_CONSENT } from '@/components/ai/AiConsentSheet';
+import { hasAiConsent, recordAiConsent } from '@/features/ai/model/aiConsent';
 import { canImportInvoices } from '@/features/auth/invoiceAccess';
 import { documentImportApi } from '@/features/invoice-import/api/documentImportApi';
 import { CAMERA_CAPTURE_QUALITY, prepareCameraPhoto } from '@/features/invoice-import/cameraPhoto';
@@ -40,6 +42,13 @@ export default function ImportCaptureScreen({ navigation, route }: Props) {
   const [preparing, setPreparing] = useState<'photo' | 'file' | null>(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [consent, setConsent] = useState<'checking' | 'needed' | 'given'>('checking');
+
+  useEffect(() => {
+    let cancelled = false;
+    void hasAiConsent('documents').then((given) => { if (!cancelled) setConsent(given ? 'given' : 'needed'); });
+    return () => { cancelled = true; };
+  }, []);
 
   const upload = async (selected: SelectedSource) => {
     setSource(selected); setStatus('uploading'); setProgress(0); setError(null);
@@ -108,6 +117,11 @@ export default function ImportCaptureScreen({ navigation, route }: Props) {
   };
 
   if (!allowed) return <View style={styles.state}><EmptyState title="Import access restricted" description="You don't have permission to import invoices. Ask an owner or administrator for invoice import access." actionLabel="Go back" actionVariant="link" onAction={() => navigation.goBack()} /></View>;
+
+  if (consent === 'checking') return <View style={styles.state}><ActivityIndicator color={theme.colors.accent} accessibilityLabel="Loading import" /></View>;
+  if (consent === 'needed') {
+    return <AiConsentSheet copy={IMPORT_CONSENT} onAgree={async () => { await recordAiConsent('documents'); setConsent('given'); }} onDecline={() => navigation.goBack()} />;
+  }
 
   const busy = preparing || status === 'uploading' || status === 'processing';
   return <ScrollView style={styles.canvas} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>

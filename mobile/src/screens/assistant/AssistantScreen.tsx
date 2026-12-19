@@ -17,6 +17,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { AssistantConversationSummary, AssistantPart, AssistantProposal, ConversationDto } from '@ledgercraft/contracts';
 import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
+import { AiConsentSheet, ASSISTANT_CONSENT } from '@/components/ai/AiConsentSheet';
+import { hasAiConsent, recordAiConsent } from '@/features/ai/model/aiConsent';
 import { GuidedQuestionCard, NewCustomerCard, SavedInvoiceCard } from '@/components/assistant/ChatCards';
 import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
 import { getMe } from '@/features/auth/api/authApi';
@@ -143,6 +145,8 @@ export default function AssistantScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<AssistantNavigation>();
   const capabilities = useQuery({ queryKey: ['server-capabilities'], queryFn: getServerCapabilities, staleTime: Infinity });
+  const consent = useQuery({ queryKey: ['ai-consent', 'assistant'], queryFn: () => hasAiConsent('assistant'), staleTime: Infinity, gcTime: 0 });
+  const [agreed, setAgreed] = useState(false);
   const [composer, setComposer] = useState('');
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [items, setItems] = useState<ThreadItem[]>([]);
@@ -518,7 +522,7 @@ export default function AssistantScreen() {
     return () => clearInterval(timer);
   }, [running]);
 
-  if (capabilities.isPending) {
+  if (capabilities.isPending || consent.isPending) {
     return (
       <View style={[styles.center, { backgroundColor: theme.colors.background }]}>
         <ActivityIndicator color={theme.colors.accent} accessibilityLabel="Checking the assistant" />
@@ -533,6 +537,19 @@ export default function AssistantScreen() {
         <Text style={theme.type.subhead}>Use the invoice form to continue.</Text>
         <PillButton label="Open the invoice form" onPress={() => openForm('/invoices/new')} />
       </View>
+    );
+  }
+
+  if (!agreed && consent.data !== true) {
+    return (
+      <AiConsentSheet
+        copy={ASSISTANT_CONSENT}
+        onAgree={async () => {
+          await recordAiConsent('assistant');
+          setAgreed(true);
+        }}
+        onDecline={() => openForm('/invoices/new')}
+      />
     );
   }
 
