@@ -27,6 +27,7 @@ import { ItemPicker } from '@/components/items/ItemPicker';
 import { Item } from '@/services/itemService';
 import { businessProfileService } from '@/services/businessProfileService';
 import { businessRequiresZeroRatedChoice, newInvoiceDefaults } from '@/features/invoices/firstInvoiceModel';
+import { priceLineItems, taxCodedLineItems } from '@/features/invoices/invoiceLinesModel';
 import GuidedInvoiceCreate from '@/screens/invoices/GuidedInvoiceCreate';
 import { formatMoney } from '@/utils/money';
 import { invoiceBuyerFix } from '@/utils/invoiceBuyerCompliance';
@@ -158,6 +159,11 @@ function InvoiceEditor() {
               unit: item.unit || 'each',
               rate: item.rate,
               total: item.total,
+              // Keep what each line was saved with, so re-saving does not reprice it.
+              discountType: item.discountType,
+              discountValue: item.discountValue,
+              taxes: item.taxes,
+              taxCode: item.taxCode,
             })));
           }
           
@@ -197,13 +203,11 @@ function InvoiceEditor() {
 
   // Calculate totals
   useEffect(() => {
-    const newSubtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
-    setSubtotal(newSubtotal);
-
-    const newTaxAmount = taxEnabled ? (newSubtotal * taxRate) / 100 : 0;
-    setTaxAmount(newTaxAmount);
-
-    setTotal(newSubtotal + newTaxAmount);
+    // Same API helper as the saved invoice, so the shown total is the stored total.
+    const priced = priceLineItems(lineItems, taxEnabled, taxRate);
+    setSubtotal(priced.subtotal);
+    setTaxAmount(priced.taxAmount);
+    setTotal(priced.total);
   }, [lineItems, taxEnabled, taxRate]);
 
   const updateLineItem = (index: number, field: keyof LineItem, value: LineItem[keyof LineItem]) => {
@@ -318,6 +322,12 @@ function InvoiceEditor() {
       return false;
     }
 
+    const priced = priceLineItems(lineItems, taxEnabled, taxRate);
+    if (priced.error) {
+      Alert.alert('Check the line items', priced.error);
+      return false;
+    }
+
     return true;
   };
 
@@ -341,11 +351,7 @@ function InvoiceEditor() {
         templateName,
       };
 
-      const codedLines = lineItems.map((item) => ({
-        ...item,
-        ...(taxEnabled && taxRate === 15 ? { taxCode: 'standard_15' as const } : {}),
-        ...(!taxEnabled && zeroRatedChoice ? { taxCode: zeroRatedChoice, taxes: [] as LineItem['taxes'] } : {}),
-      }));
+      const codedLines = taxCodedLineItems(lineItems, { taxEnabled, taxRate, zeroRatedChoice });
 
       if (isEditMode && invoiceId) {
         // Update existing invoice
