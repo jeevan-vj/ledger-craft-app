@@ -28,6 +28,7 @@ import {
 import {
   buildInvoiceDraftFromLines,
   draftLineFromItem,
+  draftLineNumbers,
   emptyDraftLine,
   invoiceLinesError,
   previewInvoiceLines,
@@ -519,7 +520,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
               <ReviewRow
                 key={line.key}
                 label={line.description.trim()}
-                labelDetail={`${line.quantity.trim()} × ${formatMoney(Number(line.rate.replace(/,/g, '')), defaults.currency)}`}
+                labelDetail={`${draftLineNumbers(line).quantity} × ${formatMoney(draftLineNumbers(line).rate, defaults.currency)}`}
                 value={formatMoney(totals.lineTotals[index] ?? 0, defaults.currency)}
               />
             ))}

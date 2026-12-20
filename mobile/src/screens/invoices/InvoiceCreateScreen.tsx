@@ -159,6 +159,11 @@ function InvoiceEditor() {
               unit: item.unit || 'each',
               rate: item.rate,
               total: item.total,
+              // Keep what each line was saved with, so re-saving does not reprice it.
+              discountType: item.discountType,
+              discountValue: item.discountValue,
+              taxes: item.taxes,
+              taxCode: item.taxCode,
             })));
           }
           
@@ -314,6 +319,12 @@ function InvoiceEditor() {
 
     if (businessRequiresZeroRatedChoice(businessProfile?.gstRegistrationStatus) && !taxEnabled && zeroRatedChoice == null) {
       Alert.alert('GST', 'Choose zero-rated or exempt for a sale with no GST.');
+      return false;
+    }
+
+    const priced = priceLineItems(lineItems, taxEnabled, taxRate);
+    if (priced.error) {
+      Alert.alert('Check the line items', priced.error);
       return false;
     }
 

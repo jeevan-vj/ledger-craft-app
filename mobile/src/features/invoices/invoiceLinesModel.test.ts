@@ -4,6 +4,7 @@ import {
   draftLineFromItem,
   emptyDraftLine,
   invoiceLinesError,
+  parseLineNumber,
   previewInvoiceLines,
   priceLineItems,
   taxCodedLineItems,
@@ -173,26 +174,83 @@ describe('editing a saved invoice', () => {
   const saved = (overrides: Partial<LineItem> = {}): LineItem => ({
     id: '1', description: 'Call-out', quantity: 1, unit: 'each', rate: 10.1, total: 10.1, ...overrides,
   });
+  const gst15 = { taxEnabled: true, taxRate: 15, zeroRatedChoice: null } as const;
 
   it('prices edited lines with the API helper instead of unrounded floats', () => {
     // 3 × 0.1 is 0.30000000000000004 in floats; GST at 15% on 10.10 is 1.515.
     const preview = priceLineItems([saved(), saved({ id: '2', description: 'Washer', quantity: 3, rate: 0.1, total: 0 })], true, 15);
-    expect(preview).toEqual({ subtotal: 10.4, taxAmount: 1.56, total: 11.96, lineTotals: [10.1, 0.3] });
+    expect(preview).toMatchObject({ subtotal: 10.4, taxAmount: 1.56, total: 11.96, lineTotals: [10.1, 0.3] });
+  });
+
+  it('keeps a unit price with more than two decimals', () => {
+    expect(priceLineItems([saved({ quantity: 1000, rate: 0.125 })], false, 0)).toMatchObject({ subtotal: 125, total: 125, lineTotals: [125] });
+  });
+
+  it('applies line discounts the way the server does', () => {
+    const preview = priceLineItems([saved({ rate: 100, discountType: 'percent', discountValue: 10 })], true, 15);
+    expect(preview).toMatchObject({ subtotal: 90, taxAmount: 13.5, total: 103.5, lineTotals: [90] });
+    expect(taxCodedLineItems([saved({ rate: 100, discountType: 'percent', discountValue: 10 })], gst15)[0]).toEqual(
+      expect.objectContaining({ total: 90, discountType: 'percent', discountValue: 10 }),
+    );
+  });
+
+  it('reports an invalid discount instead of throwing', () => {
+    expect(priceLineItems([saved({ rate: 100, discountType: 'percent', discountValue: 150 })], true, 15)).toMatchObject({
+      total: 0,
+      error: 'Line discount is invalid',
+    });
+  });
+
+  it('keeps a tax rate set on one line, and uses the invoice rate on the rest', () => {
+    const lines = [
+      saved({ rate: 100, taxes: [{ id: 'line-tax', name: 'Tax', rate: 0 }] }),
+      saved({ id: '2', rate: 100 }),
+    ];
+    expect(priceLineItems(lines, true, 15)).toMatchObject({ subtotal: 200, taxAmount: 15, total: 215 });
+    const coded = taxCodedLineItems(lines, gst15);
+    expect(coded[0]).toEqual(expect.objectContaining({ taxes: [{ id: 'line-tax', name: 'Tax', rate: 0 }] }));
+    expect(coded[0].taxCode).toBeUndefined();
+    expect(coded[1]).toEqual(expect.objectContaining({ taxCode: 'standard_15', taxes: [{ id: 'default', name: 'Tax', rate: 15 }] }));
+  });
+
+  it('keeps the stored 15% GST of a saved line whatever the invoice rate guess is', () => {
+    // A saved 0.10 line with 0.02 GST makes the editor guess 20%.
+    const line = saved({ rate: 0.1, taxes: [{ id: 'default', name: 'Tax', rate: 15 }], taxCode: 'standard_15' });
+    expect(taxCodedLineItems([line], { taxEnabled: true, taxRate: 20, zeroRatedChoice: null })[0]).toEqual(
+      expect.objectContaining({ taxCode: 'standard_15', taxes: [{ id: 'default', name: 'Tax', rate: 15 }] }),
+    );
   });
 
   it('sends each edited line its own GST rate and code', () => {
-    expect(taxCodedLineItems([saved()], { taxEnabled: true, taxRate: 15, zeroRatedChoice: null })).toEqual([
+    expect(taxCodedLineItems([saved()], gst15)).toEqual([
       expect.objectContaining({ total: 10.1, taxCode: 'standard_15', taxes: [{ id: 'default', name: 'Tax', rate: 15 }] }),
     ]);
     expect(taxCodedLineItems([saved()], { taxEnabled: true, taxRate: 10, zeroRatedChoice: null })[0]).toEqual(
       expect.objectContaining({ taxes: [{ id: 'default', name: 'Tax', rate: 10 }] }),
     );
     expect(taxCodedLineItems([saved()], { taxEnabled: true, taxRate: 10, zeroRatedChoice: null })[0].taxCode).toBeUndefined();
-    expect(taxCodedLineItems([saved()], { taxEnabled: false, taxRate: 0, zeroRatedChoice: 'exempt' })[0]).toEqual(
+    expect(taxCodedLineItems([saved({ taxes: [{ id: 'x', name: 'Tax', rate: 15 }] })], { taxEnabled: false, taxRate: 0, zeroRatedChoice: 'exempt' })[0]).toEqual(
       expect.objectContaining({ taxCode: 'exempt', taxes: [] }),
     );
     expect(taxCodedLineItems([saved()], { taxEnabled: false, taxRate: 0, zeroRatedChoice: null })[0]).toEqual(
       expect.objectContaining({ taxes: [] }),
     );
+  });
+
+  it('drops blank lines before saving', () => {
+    const coded = taxCodedLineItems([saved(), saved({ id: '2', description: '  ', rate: 0, total: 0 })], gst15);
+    expect(coded).toHaveLength(1);
+    expect(coded[0].description).toBe('Call-out');
+  });
+});
+
+describe('typed numbers', () => {
+  it('reads a decimal comma as a decimal point and a thousands comma as grouping', () => {
+    expect(parseLineNumber('1,5')).toBe('1.5');
+    expect(parseLineNumber('12,50')).toBe('12.50');
+    expect(parseLineNumber('1,000')).toBe('1000');
+    expect(parseLineNumber('1,200.50')).toBe('1200.50');
+    expect(parseLineNumber(' 2 ')).toBe('2');
+    expect(previewInvoiceLines([line({ quantity: '1,5', rate: '12,50' })], false, 0)).toMatchObject({ total: 18.75 });
   });
 });
