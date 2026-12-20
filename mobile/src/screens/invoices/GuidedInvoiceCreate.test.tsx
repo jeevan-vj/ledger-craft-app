@@ -5,6 +5,7 @@ import GuidedInvoiceCreate from './GuidedInvoiceCreate';
 import { businessProfileService } from '@/services/businessProfileService';
 import { customerService } from '@/services/customerService';
 import { invoiceService } from '@/services/invoiceService';
+import { itemService } from '@/services/itemService';
 
 const mockReplace = jest.fn();
 const mockGoBack = jest.fn();
@@ -44,6 +45,14 @@ jest.mock('@/services/customerService', () => ({
   },
 }));
 
+jest.mock('@/services/itemService', () => ({
+  itemService: {
+    fetchItems: jest.fn(),
+    fetchCategories: jest.fn(),
+    createItem: jest.fn(),
+  },
+}));
+
 jest.mock('@/services/businessProfileService', () => ({
   businessProfileService: {
     getBusinessProfile: jest.fn(),
@@ -72,9 +81,21 @@ function renderCreate(requestedCustomerId?: string) {
   return render(<GuidedInvoiceCreate requestedCustomerId={requestedCustomerId} />);
 }
 
+const catalogue = [
+  { id: 'i-gutter', name: 'Gutter clean', type: 'service', salePrice: 120.5, unit: 'hour', enableSaleInfo: true, enablePurchaseInfo: false, isActive: true },
+  { id: 'i-bulb', name: 'LED bulb', type: 'product', salePrice: 12, unit: 'each', enableSaleInfo: true, enablePurchaseInfo: false, isActive: true },
+];
+
+async function addOneOffLine(screen: ReturnType<typeof renderCreate>, description: string, price: string) {
+  fireEvent.press(await screen.findByRole('button', { name: 'Add one-off line' }));
+  const descriptions = screen.getAllByLabelText('Description');
+  const prices = screen.getAllByLabelText('Price');
+  fireEvent.changeText(descriptions[descriptions.length - 1], description);
+  fireEvent.changeText(prices[prices.length - 1], price);
+}
+
 async function fillLine(screen: ReturnType<typeof renderCreate>) {
-  fireEvent.changeText(await screen.findByLabelText('Description'), 'Logo design');
-  fireEvent.changeText(screen.getByLabelText('Amount'), '80');
+  await addOneOffLine(screen, 'Logo design', '80');
   fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
   expect(await screen.findByText('Review and save')).toBeTruthy();
 }
@@ -98,6 +119,9 @@ describe('GuidedInvoiceCreate', () => {
       country: 'Australia',
     });
     (businessProfileService.getBusinessProfile as jest.Mock).mockResolvedValue(profile);
+    (itemService.fetchItems as jest.Mock).mockResolvedValue(catalogue);
+    (itemService.fetchCategories as jest.Mock).mockResolvedValue([]);
+    (itemService.createItem as jest.Mock).mockReset();
   });
 
   it('lets Android resize the invoice form once when the keyboard opens', async () => {
@@ -137,7 +161,7 @@ describe('GuidedInvoiceCreate', () => {
     expect(screen.getByText('Amounts are in AUD.')).toBeTruthy();
 
     await fillLine(screen);
-    expect(screen.getByText('A$80.00')).toBeTruthy();
+    expect(screen.getAllByText('A$80.00').length).toBeGreaterThan(0);
     expect(screen.getByText('A$8.00')).toBeTruthy();
     expect(screen.getByText('A$88.00')).toBeTruthy();
     expect(screen.getByText('INV-2026-0004')).toBeTruthy();
@@ -184,6 +208,77 @@ describe('GuidedInvoiceCreate', () => {
     );
   });
 
+  it('builds the invoice from catalogue items, with quantity and several lines', async () => {
+    const screen = renderCreate('c-old');
+    await screen.findByText('Who is this invoice for?');
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByText('What are you charging?')).toBeTruthy();
+    expect(screen.queryByLabelText('Amount')).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByTestId('first-invoice-error')).toHaveTextContent('Add an item to charge for.');
+
+    fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Gutter clean' }));
+    expect(await screen.findByDisplayValue('Gutter clean')).toBeTruthy();
+    expect(screen.getByDisplayValue('120.50')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Quantity'), '2');
+
+    fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'LED bulb' }));
+    expect(await screen.findByDisplayValue('LED bulb')).toBeTruthy();
+    // 2 × 120.50 + 12.00 = 253.00, plus 10% GST.
+    expect(screen.getByTestId('invoice-lines-total')).toHaveTextContent('A$278.30');
+
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Review and save')).toBeTruthy();
+    expect(screen.getByText('Gutter clean')).toBeTruthy();
+    expect(screen.getByText('2 × A$120.50')).toBeTruthy();
+    expect(screen.getByText('A$241.00')).toBeTruthy();
+    expect(screen.getByText('LED bulb')).toBeTruthy();
+    expect(screen.getByText('A$25.30')).toBeTruthy();
+    expect(screen.getByText('A$278.30')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(invoiceService.createInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: 'c-old', subtotal: 253, taxAmount: 25.3, total: 278.3 }),
+      [
+        expect.objectContaining({ description: 'Gutter clean', quantity: 2, unit: 'hour', rate: 120.5, total: 241 }),
+        expect.objectContaining({ description: 'LED bulb', quantity: 1, unit: 'each', rate: 12, total: 12 }),
+      ],
+    ));
+  });
+
+  it('creates a missing item in the catalogue and adds it to the invoice', async () => {
+    (itemService.createItem as jest.Mock).mockResolvedValue({
+      id: 'i-new', name: 'Roof inspection', type: 'product', salePrice: '95', unit: 'unit', enableSaleInfo: true, enablePurchaseInfo: false,
+    });
+    const screen = renderCreate('c-old');
+    await screen.findByText('Who is this invoice for?');
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Add item' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Create new item' }));
+    fireEvent.changeText(screen.getByLabelText('Item name'), 'Roof inspection');
+    fireEvent.changeText(screen.getByLabelText('Sale price'), '95');
+    fireEvent.press(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(itemService.createItem).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Roof inspection', salePrice: '95', enableSaleInfo: true }),
+    ));
+    expect(await screen.findByDisplayValue('Roof inspection')).toBeTruthy();
+    expect(screen.getByDisplayValue('95.00')).toBeTruthy();
+  });
+
+  it('removes a line', async () => {
+    const screen = renderCreate('c-old');
+    await screen.findByText('Who is this invoice for?');
+    fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+    await addOneOffLine(screen, 'Call-out', '50');
+    fireEvent.press(screen.getByRole('button', { name: 'Remove Call-out' }));
+    expect(screen.queryByDisplayValue('Call-out')).toBeNull();
+  });
+
   it('preselects only a requested customer', async () => {
     const screen = renderCreate('c-old');
     const existing = await screen.findByRole('radio', { name: 'Old Client' });
@@ -209,8 +304,7 @@ it('saves an unregistered business invoice with GST off and no zero-rated code',
   const screen = renderCreate('c-old');
   await screen.findByText('Who is this invoice for?');
   fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
-  fireEvent.changeText(await screen.findByLabelText('Description'), 'Consulting');
-  fireEvent.changeText(screen.getByLabelText('Amount'), '80');
+  await addOneOffLine(screen, 'Consulting', '80');
   expect(screen.queryByRole('button', { name: 'Zero-rated' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Exempt' })).toBeNull();
   fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
@@ -228,8 +322,7 @@ it('still asks a registered business to choose zero-rated or exempt when GST is 
   fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
   expect(await screen.findByRole('button', { name: 'Zero-rated' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Exempt' })).toBeTruthy();
-  fireEvent.changeText(screen.getByLabelText('Description'), 'Consulting');
-  fireEvent.changeText(screen.getByLabelText('Amount'), '80');
+  await addOneOffLine(screen, 'Consulting', '80');
   fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
   await screen.findByText('Review and save');
   fireEvent.press(screen.getByRole('button', { name: 'Create draft' }));
@@ -242,7 +335,7 @@ it('blocks an NZ tax invoice over1000 when the selected buyer lacks every identi
  (invoiceService.fetchCustomers as jest.Mock).mockResolvedValue([{ id: 'no-id', name: 'Buyer without identifier', email: '' }]);
  (businessProfileService.getBusinessProfile as jest.Mock).mockResolvedValue({ ...profile, country: 'New Zealand', gstRegistrationStatus: 'registered', defaultTaxRate: 15 });
  const screen = renderCreate('no-id'); await screen.findByText('Who is this invoice for?'); fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
- fireEvent.changeText(await screen.findByLabelText('Description'), 'Consulting'); fireEvent.changeText(screen.getByLabelText('Amount'), '1001'); fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+ await addOneOffLine(screen, 'Consulting', '1001'); fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
  await screen.findByText('Review and save'); fireEvent.press(screen.getByRole('button', { name: 'Create draft' }));
  expect(await screen.findByTestId('first-invoice-error')).toHaveTextContent(/buyer identifier/i); expect(invoiceService.createInvoice).not.toHaveBeenCalled();
 });

@@ -16,18 +16,24 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { PillButton } from '@/components/ui/PillButton';
+import { ItemPicker } from '@/components/items/ItemPicker';
 import {
-  buildInvoiceDraft,
   customerStepError,
   defaultInvoiceDates,
-  invoiceTotals,
-  lineStepError,
   matchedCustomerId,
   businessRequiresZeroRatedChoice,
   newInvoiceDefaults,
-  parseMoneyInput,
   type InvoiceDates,
 } from '@/features/invoices/firstInvoiceModel';
+import {
+  buildInvoiceDraftFromLines,
+  draftLineFromItem,
+  emptyDraftLine,
+  invoiceLinesError,
+  previewInvoiceLines,
+  type DraftLine,
+} from '@/features/invoices/invoiceLinesModel';
+import type { Item } from '@/services/itemService';
 import { businessProfileService, type BusinessProfile } from '@/services/businessProfileService';
 import { customerService } from '@/services/customerService';
 import { invoiceService } from '@/services/invoiceService';
@@ -54,7 +60,7 @@ const stepCopy = [
   },
   {
     title: 'What are you charging?',
-    body: 'One line is enough. You can add more after you save.',
+    body: 'Pick from your items. If it is not there, create it.',
   },
   {
     title: 'Review and save',
@@ -83,9 +89,10 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
   const [addingNewCustomer, setAddingNewCustomer] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
-  const [description, setDescription] = useState('');
+  const [lines, setLines] = useState<DraftLine[]>([]);
+  const [showItemPicker, setShowItemPicker] = useState(false);
   const [zeroRatedChoice, setZeroRatedChoice] = useState<'zero_rated' | 'exempt' | null>(null);
-  const [amount, setAmount] = useState('');
+  const nextLineKey = useRef(1);
   const [dates, setDates] = useState<InvoiceDates>(() => defaultInvoiceDates());
   const savingRef = useRef(false);
 
@@ -120,14 +127,13 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
   }, [load]);
 
   const defaults = newInvoiceDefaults(profile);
-  const parsedAmount = parseMoneyInput(amount) ?? 0;
-  const totals = invoiceTotals(parsedAmount, defaults.taxEnabled, defaults.taxRate);
+  const totals = previewInvoiceLines(lines, defaults.taxEnabled, defaults.taxRate);
   const selectedCustomer = customers.find((customer) => customer.id === selectedCustomerId) ?? null;
   const reviewName = selectedCustomer?.name || customerName.trim();
   const reviewEmail = selectedCustomer?.email || customerEmail.trim();
 
   const dirty = Boolean(
-    addingNewCustomer || customerName.trim() || customerEmail.trim() || selectedCustomerId || description.trim() || amount.trim(),
+    addingNewCustomer || customerName.trim() || customerEmail.trim() || selectedCustomerId || lines.length > 0,
   );
 
   const cancel = useCallback(() => {
@@ -135,7 +141,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
       navigation.goBack();
       return;
     }
-    Alert.alert('Discard this invoice?', 'The customer and amount you entered will be lost.', [
+    Alert.alert('Discard this invoice?', 'The customer and items you entered will be lost.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: () => navigation.goBack() },
     ]);
@@ -180,7 +186,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
       return;
     }
     if (step === 1) {
-      const validation = lineStepError(description, amount);
+      const validation = invoiceLinesError(lines);
       if (validation) {
         setError(validation);
         return;
@@ -190,20 +196,41 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
     }
   };
 
+  const newLineKey = () => `line-${nextLineKey.current++}`;
+
+  const addItemLine = (item: Item) => {
+    setLines((current) => [...current, draftLineFromItem(item, newLineKey())]);
+    setError(undefined);
+  };
+
+  const addOneOffLine = () => {
+    setLines((current) => [...current, emptyDraftLine(newLineKey())]);
+    setError(undefined);
+  };
+
+  const updateLine = (key: string, field: 'description' | 'quantity' | 'rate', value: string) => {
+    setLines((current) => current.map((line) => (line.key === key ? { ...line, [field]: value } : line)));
+    setError(undefined);
+  };
+
+  const removeLine = (key: string) => {
+    setLines((current) => current.filter((line) => line.key !== key));
+    setError(undefined);
+  };
+
   const save = async () => {
     if (savingRef.current || !profile) return;
-    const amountValue = parseMoneyInput(amount);
     const validation = (!selectedCustomerId && !addingNewCustomer
       ? 'Choose a customer or add someone new.'
       : customerStepError({
           selectedId: selectedCustomerId,
           name: customerName,
           email: customerEmail,
-        })) || lineStepError(description, amount);
+        })) || invoiceLinesError(lines);
     const buyerFix = invoiceBuyerFix(totals.total, defaults.currency, isNzBusinessCountry(profile.country) ? profile.gstRegistrationStatus : undefined, selectedCustomer ?? { name: customerName, email: customerEmail });
     if (buyerFix) { setError(buyerFix); return; }
-    if (validation || amountValue == null) {
-      setError(validation || 'Enter an amount greater than zero.');
+    if (validation) {
+      setError(validation);
       return;
     }
 
@@ -234,11 +261,10 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
         setError('Choose zero-rated or exempt for a sale with no GST.');
         return;
       }
-      const draft = buildInvoiceDraft({
+      const draft = buildInvoiceDraftFromLines({
         invoiceNumber,
         customerId,
-        description,
-        amount: amountValue,
+        lines,
         currency: defaults.currency,
         taxEnabled: defaults.taxEnabled,
         taxRate: defaults.taxRate,
@@ -391,29 +417,73 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
 
         {step === 1 ? (
           <View style={styles.stack}>
-            <ModernInput
-              label="Description"
-              value={description}
-              onChangeText={(value) => {
-                setDescription(value);
-                setError(undefined);
-              }}
-              placeholder="Logo design"
-              autoCapitalize="sentences"
-              returnKeyType="next"
+            {lines.map((line, index) => (
+              <View key={line.key} style={styles.lineCard}>
+                <View style={styles.lineHeader}>
+                  <Text style={styles.lineTitle}>{line.itemId ? 'Item' : 'One-off line'}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${line.description.trim() || `line ${index + 1}`}`}
+                    onPress={() => removeLine(line.key)}
+                    hitSlop={8}
+                    style={styles.lineRemove}
+                  >
+                    <Text style={styles.lineRemoveText}>Remove</Text>
+                  </Pressable>
+                </View>
+                <ModernInput
+                  label="Description"
+                  value={line.description}
+                  onChangeText={(value) => updateLine(line.key, 'description', value)}
+                  placeholder="What you did or sold"
+                  autoCapitalize="sentences"
+                />
+                <View style={styles.lineNumbers}>
+                  <View style={styles.lineQuantity}>
+                    <ModernInput
+                      label="Quantity"
+                      value={line.quantity}
+                      onChangeText={(value) => updateLine(line.key, 'quantity', value)}
+                      placeholder="1"
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                  <View style={styles.linePrice}>
+                    <ModernInput
+                      label="Price"
+                      value={line.rate}
+                      onChangeText={(value) => updateLine(line.key, 'rate', value)}
+                      placeholder="0.00"
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                </View>
+                <Text style={styles.lineTotal}>
+                  {line.unit !== 'each' ? `per ${line.unit} · ` : ''}Line total {formatMoney(totals.lineTotals[index] ?? 0, defaults.currency)}
+                </Text>
+              </View>
+            ))}
+            <PillButton
+              label="Add item"
+              onPress={() => setShowItemPicker(true)}
+              style={styles.footerButton}
             />
-            <ModernInput
-              label="Amount"
-              value={amount}
-              onChangeText={(value) => {
-                setAmount(value);
-                setError(undefined);
-              }}
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-              onSubmitEditing={continueFlow}
-            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add one-off line"
+              onPress={addOneOffLine}
+              style={styles.secondaryAction}
+            >
+              <Text style={styles.secondaryActionText}>Add one-off line</Text>
+            </Pressable>
+            {lines.length > 0 ? (
+              <View style={styles.runningTotal}>
+                <Text style={styles.reviewLabel}>Total</Text>
+                <Text style={styles.reviewTotal} testID="invoice-lines-total">
+                  {formatMoney(totals.total, defaults.currency)}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.note}>
               <Text style={styles.noteText}>{taxNote}</Text>
               <Text style={styles.noteText}>Amounts are in {defaults.currency}.</Text>
@@ -445,8 +515,15 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
         {step === 2 ? (
           <View style={styles.review}>
             <ReviewRow label="Customer" value={reviewName} detail={reviewEmail || undefined} />
-            <ReviewRow label="Work" value={description.trim()} />
-            <ReviewRow label="Amount" value={formatMoney(totals.subtotal, defaults.currency)} />
+            {lines.map((line, index) => (
+              <ReviewRow
+                key={line.key}
+                label={line.description.trim()}
+                labelDetail={`${line.quantity.trim()} × ${formatMoney(Number(line.rate.replace(/,/g, '')), defaults.currency)}`}
+                value={formatMoney(totals.lineTotals[index] ?? 0, defaults.currency)}
+              />
+            ))}
+            <ReviewRow label="Subtotal" value={formatMoney(totals.subtotal, defaults.currency)} />
             <ReviewRow
               label={defaults.taxEnabled ? `GST ${defaults.taxRate}%` : 'GST'}
               value={defaults.taxEnabled ? formatMoney(totals.taxAmount, defaults.currency) : 'Not added'}
@@ -463,6 +540,11 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
           </Text>
         ) : null}
       </ScrollView>
+      <ItemPicker
+        visible={showItemPicker}
+        onSelect={addItemLine}
+        onClose={() => setShowItemPicker(false)}
+      />
       <View style={[styles.footer, { paddingBottom: bottomPadding }]}>
         <PillButton
           label={step === 2 ? (saving ? 'Saving…' : 'Create draft') : 'Continue'}
@@ -480,11 +562,13 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
 
 function ReviewRow({
   label,
+  labelDetail,
   value,
   detail,
   emphasis = false,
 }: {
   label: string;
+  labelDetail?: string;
   value: string;
   detail?: string;
   emphasis?: boolean;
@@ -493,7 +577,14 @@ function ReviewRow({
   const styles = createStyles(theme);
   return (
     <View style={styles.reviewRow}>
-      <Text style={styles.reviewLabel}>{label}</Text>
+      {labelDetail ? (
+        <View style={styles.reviewLineLabel}>
+          <Text style={styles.reviewLineName}>{label}</Text>
+          <Text style={styles.reviewLineDetail}>{labelDetail}</Text>
+        </View>
+      ) : (
+        <Text style={styles.reviewLabel}>{label}</Text>
+      )}
       <View style={styles.reviewValue}>
         <Text style={emphasis ? styles.reviewTotal : styles.reviewText}>{value}</Text>
         {detail ? <Text style={styles.reviewDetail}>{detail}</Text> : null}
@@ -580,6 +671,35 @@ const createStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
   },
   choiceSelected: { borderColor: theme.colors.accent, backgroundColor: theme.colors.accentFill },
   choiceLabel: { ...theme.type.subhead, color: theme.colors.text },
+  lineCard: {
+    padding: space.lg,
+    gap: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.fillMuted,
+  },
+  lineHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lineTitle: { ...theme.type.caption },
+  lineRemove: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
+  lineRemoveText: { ...theme.type.subhead, color: theme.colors.danger },
+  lineNumbers: { flexDirection: 'row', gap: space.md },
+  lineQuantity: { flex: 1 },
+  linePrice: { flex: 2 },
+  lineTotal: { ...theme.type.subhead, textAlign: 'right' },
+  secondaryAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  secondaryActionText: { ...theme.type.callout, color: theme.colors.accentText },
+  runningTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.separator,
+  },
+  reviewLineLabel: { flexShrink: 1, alignItems: 'flex-start' },
+  reviewLineName: { ...theme.type.callout, textAlign: 'left' },
+  reviewLineDetail: { ...theme.type.footnote, textAlign: 'left', marginTop: 2 },
   review: {
     backgroundColor: theme.colors.surface,
     borderRadius: radius.group,

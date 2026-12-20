@@ -233,6 +233,7 @@ export function ItemPicker({
                 <View style={styles.formCard}>
                   <FormInput
                     label="Item Name"
+                    accessibilityLabel="Item name"
                     value={newItem.name}
                     onChangeText={(text) => {
                       setNewItem({ ...newItem, name: text });
@@ -274,6 +275,7 @@ export function ItemPicker({
                   {newItem.enableSaleInfo ? (
                     <FormInput
                       label="Sale Price"
+                      accessibilityLabel="Sale price"
                       value={newItem.salePrice}
                       onChangeText={(text) => {
                         setNewItem({ ...newItem, salePrice: text });
