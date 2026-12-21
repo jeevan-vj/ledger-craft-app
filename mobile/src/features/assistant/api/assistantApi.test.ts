@@ -40,7 +40,7 @@ describe('assistant API', () => {
       conversationId,
       parts: [{ type: 'text', text: 'No outstanding invoices.' }],
     });
-    expect(apiFetch).toHaveBeenCalledWith('/api/ai/assistant?parts=new_customer', {
+    expect(apiFetch).toHaveBeenCalledWith('/api/ai/assistant?parts=new_customer,suggested_replies', {
       method: 'POST',
       body: JSON.stringify({ message: 'Who owes me money?' }),
       signal,

@@ -44,8 +44,10 @@ export function untrustedHistoryText(rows: readonly AssistantHistoryRow[]): stri
     for (const part of partsOf(row.metadata)) {
       if (Array.isArray(part.options)) {
         for (const option of part.options) {
-          if (option && typeof option === 'object' && typeof (option as { label?: unknown }).label === 'string') {
-            bits.push((option as { label: string }).label);
+          if (option && typeof option === 'object') {
+            const record = option as { label?: unknown; subtitle?: unknown };
+            if (typeof record.label === 'string') bits.push(record.label);
+            if (typeof record.subtitle === 'string') bits.push(record.subtitle);
           }
         }
       }

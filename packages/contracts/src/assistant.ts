@@ -25,13 +25,36 @@ export const assistantQuickPickSchema = z.object({
   options: z.array(z.object({
     id: z.string().uuid(),
     label: z.string().min(1).max(200),
+    /** Secondary line, such as the customer's email or an item's price ("$95.00 / hr"). */
+    subtitle: z.string().min(1).max(120).optional(),
   }).strict()).max(8),
+  /** A last row for an answer that is not in the list. It never acts on its own; the client asks first. */
+  allowCustom: z.object({
+    action: z.enum(['new_customer', 'custom_item']),
+    label: z.string().min(1).max(80),
+  }).strict().optional(),
 }).strict();
 
-/** No customer matched: the client offers a form to add one, prefilled with this name. Adding needs a tap. */
+/**
+ * No customer matched: the client offers a form to add one, prefilled with this name. Adding needs a tap.
+ * An empty name means the business has no customers yet; only clients that list `suggested_replies` get one.
+ */
 export const assistantNewCustomerSchema = z.object({
   type: z.literal('new_customer'),
-  name: z.string().min(1).max(200),
+  name: z.string().max(200),
+}).strict();
+
+/**
+ * Tappable next replies shown above the composer. `send` posts the message as the owner's
+ * next turn; `prefill` puts it in the composer for the owner to finish. Neither saves anything.
+ */
+export const assistantSuggestedRepliesSchema = z.object({
+  type: z.literal('suggested_replies'),
+  replies: z.array(z.object({
+    label: z.string().min(1).max(80),
+    message: z.string().min(1).max(200),
+    mode: z.enum(['send', 'prefill']).optional(),
+  }).strict()).min(1).max(6),
 }).strict();
 
 export const assistantLinkSchema = z.object({
@@ -91,6 +114,7 @@ export const assistantPartSchema = z.discriminatedUnion('type', [
   assistantNewCustomerSchema,
   assistantLinkSchema,
   assistantProposalPartSchema,
+  assistantSuggestedRepliesSchema,
 ]);
 
 export const assistantTurnRequestSchema = z.object({
@@ -217,6 +241,8 @@ export const previewAssistantProposalResponseSchema = z.object({
 }).strict();
 
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
+export type AssistantQuickPick = z.infer<typeof assistantQuickPickSchema>;
+export type AssistantSuggestedReply =z.infer<typeof assistantSuggestedRepliesSchema>['replies'][number];
 export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
 export type AssistantTurnRequest = z.infer<typeof assistantTurnRequestSchema>;
 export type AssistantTurnResponse = z.infer<typeof assistantTurnResponseSchema>;

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
-import { nextPromptChips } from './nextPromptChips';
+import { nextPromptChips, suggestedRepliesOf } from './nextPromptChips';
+
+describe('suggested replies of a turn', () => {
+  it('reads the last suggested_replies part and ignores everything else', () => {
+    const first = { type: 'suggested_replies' as const, replies: [{ label: 'Business summary', message: 'Give me a business summary' }] };
+    const last = { type: 'suggested_replies' as const, replies: [{ label: 'Set price…', message: 'At $', mode: 'prefill' as const }] };
+    expect(suggestedRepliesOf([{ type: 'text', text: 'Hi' }, first, last])).toEqual(last.replies);
+    expect(suggestedRepliesOf([{ type: 'text', text: 'Hi' }])).toEqual([]);
+  });
+});
 
 const proposalId = '11111111-1111-4111-8111-111111111111';
 

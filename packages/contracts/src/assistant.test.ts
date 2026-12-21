@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantPartSchema,
+  assistantQuickPickSchema,
   assistantStreamEventSchema,
+  assistantSuggestedRepliesSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
   previewAssistantProposalRequestSchema,
@@ -161,6 +164,46 @@ describe('assistant contracts', () => {
       arguments: { query: 'Sarah' },
     }).success).toBe(false);
     expect(assistantStreamEventSchema.safeParse({ sequence: 0, type: 'text.delta', text: 'Hi' }).success).toBe(false);
+  });
+
+  it('accepts quick pick subtitles and a custom answer row, and rejects unknown custom actions', () => {
+    const picks = {
+      type: 'quick_picks' as const,
+      field: 'customerId' as const,
+      prompt: 'Who is this invoice for?',
+      options: [{ id: proposal.customerId, label: 'Sarah Chen', subtitle: 'sarah@example.test' }],
+      allowCustom: { action: 'new_customer' as const, label: '+ New customer' },
+    };
+    expect(assistantQuickPickSchema.parse(picks)).toEqual(picks);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, options: [{ id: proposal.customerId, label: 'Sarah Chen' }], allowCustom: undefined }).success).toBe(true);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, allowCustom: { action: 'delete_customer', label: 'x' } }).success).toBe(false);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, allowCustom: { action: 'custom_item', label: '' } }).success).toBe(false);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, allowCustom: { ...picks.allowCustom, extra: true } }).success).toBe(false);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, options: [{ id: proposal.customerId, label: 'Sarah', subtitle: '' }] }).success).toBe(false);
+    expect(assistantQuickPickSchema.safeParse({ ...picks, options: [{ id: proposal.customerId, label: 'Sarah', subtitle: 'x'.repeat(121) }] }).success).toBe(false);
+  });
+
+  it('accepts suggested replies that send or prefill, and bounds them', () => {
+    const replies = {
+      type: 'suggested_replies' as const,
+      replies: [
+        { label: 'Plus GST', message: 'Plus GST', mode: 'send' as const },
+        { label: 'Set price…', message: 'At $', mode: 'prefill' as const },
+        { label: 'Draft an invoice', message: 'Draft an invoice' },
+      ],
+    };
+    expect(assistantSuggestedRepliesSchema.parse(replies)).toEqual(replies);
+    expect(assistantTurnResponseSchema.safeParse({ conversationId: proposal.id, parts: [replies] }).success).toBe(true);
+    expect(assistantSuggestedRepliesSchema.safeParse({ type: 'suggested_replies', replies: [] }).success).toBe(false);
+    expect(assistantSuggestedRepliesSchema.safeParse({ ...replies, replies: Array.from({ length: 7 }, () => replies.replies[0]) }).success).toBe(false);
+    expect(assistantSuggestedRepliesSchema.safeParse({ ...replies, replies: [{ label: 'Go', message: 'Go', mode: 'save' }] }).success).toBe(false);
+    expect(assistantSuggestedRepliesSchema.safeParse({ ...replies, replies: [{ label: 'x'.repeat(81), message: 'Go' }] }).success).toBe(false);
+    expect(assistantSuggestedRepliesSchema.safeParse({ ...replies, replies: [{ label: 'Go', message: 'x'.repeat(201) }] }).success).toBe(false);
+  });
+
+  it('accepts an empty new customer name for a business with no customers yet', () => {
+    expect(assistantPartSchema.safeParse({ type: 'new_customer', name: '' }).success).toBe(true);
+    expect(assistantPartSchema.safeParse({ type: 'new_customer', name: 'x'.repeat(201) }).success).toBe(false);
   });
 
   it('rejects a proposal that tries to enable send', () => {

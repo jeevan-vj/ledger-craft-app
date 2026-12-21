@@ -161,7 +161,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         attempts += 1;
         if (attempts === 1) {
           return new Promise<Response>((resolve) => { release = resolve; });
@@ -183,7 +183,7 @@ describe('Assistant page', () => {
     expect(alert).toHaveTextContent('Nothing was saved.');
     expect(screen.queryByText('Invoice Sarah for plumbing', { selector: 'p' })).not.toBeInTheDocument();
     expect(box).toHaveValue('Invoice Sarah for plumbing');
-    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'));
+    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'));
     const keyOf = (call: unknown[]) => (call[1] as RequestInit).headers as Record<string, string>;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('Second try');
@@ -197,7 +197,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         attempts += 1;
         if (attempts === 1) {
           return errorBody('ASSISTANT_TIMEOUT', 'The assistant took too long. Nothing was saved. Use Invoices to continue.', 504, saved);
@@ -213,7 +213,7 @@ describe('Assistant page', () => {
     await screen.findByRole('alert');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('Still the first try');
-    const asks = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'));
+    const asks = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'));
     const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body));
     const keyOf = (call: unknown[]) => ((call[1] as RequestInit).headers as Record<string, string>)['Idempotency-Key'];
     expect(asks).toHaveLength(2);
@@ -227,7 +227,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         calls += 1;
         return new Promise(() => undefined);
       }
@@ -245,7 +245,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'Noted.' }] });
       }
       return json({ conversations: [] });
@@ -256,7 +256,7 @@ describe('Assistant page', () => {
     await user.type(box, 'First line');
     await user.keyboard('{Shift>}{Enter}{/Shift}');
     expect(box).toHaveValue('First line\n');
-    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'))).toBe(false);
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'))).toBe(false);
     await user.type(box, 'second');
     await user.keyboard('{Enter}');
     await screen.findByText('Noted.');
@@ -304,7 +304,7 @@ describe('Assistant page', () => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
       if (url.endsWith(`/api/conversations/${CONVO}`)) return errorBody('NOT_FOUND', 'Conversation not found', 404);
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         return json({
           conversationId: '77777777-7777-4777-8777-777777777777',
           parts: [{ type: 'text', text: 'Fresh reply' }],
@@ -318,8 +318,52 @@ describe('Assistant page', () => {
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Who owes me money?');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
     await screen.findByText('Fresh reply');
-    const post = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'));
+    const post = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'));
     expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ message: 'Who owes me money?' });
+  });
+
+  it('sends a suggested reply on click, fills the composer for a prefill reply, and shows pick details', async () => {
+    const bodies: unknown[] = [];
+    fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/healthz')) return json(health('available'));
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        if (bodies.length > 1) return json({ conversationId: CONVO, parts: [{ type: 'text', text: 'Second reply' }] });
+        return json({
+          conversationId: CONVO,
+          parts: [
+            {
+              type: 'quick_picks',
+              field: 'itemId',
+              prompt: 'What are you invoicing for?',
+              options: [{ id: '88888888-8888-4888-8888-888888888888', label: 'Plumbing', subtitle: '$120.00 / h' }],
+              allowCustom: { action: 'custom_item', label: '+ Custom item' },
+            },
+            { type: 'suggested_replies', replies: [
+              { label: 'Business summary', message: 'Give me a business summary', mode: 'send' },
+              { label: 'Set price…', message: 'At $', mode: 'prefill' },
+            ] },
+          ],
+        });
+      }
+      return json({ conversations: [] });
+    });
+    mount();
+    const user = await ask('Use customer Sarah Chen');
+    expect(await screen.findByText('$120.00 / h')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+ Custom item' }));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('For ');
+    await user.clear(screen.getByRole('textbox', { name: 'Message' }));
+    const replies = await screen.findByRole('group', { name: 'Suggested replies' });
+    await user.click(within(replies).getByRole('button', { name: 'Set price…' }));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('At $');
+    expect(bodies).toHaveLength(1);
+    await user.clear(screen.getByRole('textbox', { name: 'Message' }));
+    await user.click(within(await screen.findByRole('group', { name: 'Suggested replies' })).getByRole('button', { name: 'Business summary' }));
+    await screen.findByText('Second reply');
+    expect(bodies[1]).toEqual({ conversationId: CONVO, message: 'Give me a business summary' });
+    expect(screen.queryByRole('group', { name: 'Suggested replies' })).not.toBeInTheDocument();
   });
 
   it('starts a second conversation from New chat and deletes the current one', async () => {
@@ -331,7 +375,7 @@ describe('Assistant page', () => {
       if (url.includes('/api/conversations/') && init?.method === 'DELETE') {
         return Promise.resolve(new Response(null, { status: 204 }));
       }
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         asks += 1;
         return json({
           conversationId: asks === 1 ? CONVO : '77777777-7777-4777-8777-777777777777',
@@ -349,7 +393,7 @@ describe('Assistant page', () => {
     await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Who owes me money?');
     await user.click(screen.getByRole('button', { name: 'Ask' }));
     await screen.findByText('Second reply');
-    const posts = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'));
+    const posts = fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'));
     expect(JSON.parse(String((posts[1][1] as RequestInit).body))).toEqual({ message: 'Who owes me money?' });
     await user.click(screen.getByRole('button', { name: 'Delete chat' }));
     await waitFor(() => expect(screen.queryByText('Second reply')).not.toBeInTheDocument());
@@ -874,7 +918,7 @@ describe('Assistant page', () => {
     mount();
     const user = await ask('Invoice Sarah for plumbing');
     await screen.findByRole('alert');
-    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer'));
+    const asks = () => fetchMock.mock.calls.filter((call) => String(call[0]).endsWith('/api/ai/assistant?parts=new_customer,suggested_replies'));
     const keyOf = (call: unknown[]) => (call[1] as RequestInit).headers as Record<string, string>;
     expect(asks()).toHaveLength(1);
     const firstKey = keyOf(asks()[0])['Idempotency-Key'];
@@ -1024,7 +1068,7 @@ describe('Assistant page', () => {
       if (url.includes('/cancel')) {
         return json({ id: turnId, conversationId: CONVO, status: 'cancelled', parts: [], error: null });
       }
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         const stream = new ReadableStream({
           start(controller) {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ sequence: 1, type: 'turn.started', conversationId: CONVO, turnId })}\n\n`));
@@ -1350,7 +1394,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         const stream = new ReadableStream<Uint8Array>({ start(controller) { streamController = controller; } });
         return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
       }
@@ -1383,7 +1427,7 @@ describe('Assistant page', () => {
     fetchMock.mockImplementation((input: RequestInfo, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/healthz')) return json(health('available'));
-      if (url.endsWith('/api/ai/assistant?parts=new_customer')) {
+      if (url.endsWith('/api/ai/assistant?parts=new_customer,suggested_replies')) {
         expect(new Headers(init?.headers).get('accept')).toContain('text/event-stream');
         expect(init?.signal).toBeInstanceOf(AbortSignal);
         return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));

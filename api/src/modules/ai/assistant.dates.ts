@@ -19,6 +19,8 @@ export function weekdayIndex(now: Date, timeZone: string): number {
 export function resolveRelativeDate(input: string, now: Date, timeZone: string): string | null {
   const normalized = input.trim().toLowerCase().replace(/^next\s+/, '');
   if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return normalized;
+  const offset = /^(?:in\s+)?(\d{1,3})\s+days?$/.exec(normalized);
+  if (offset) return addCalendarDays(localDateIn(now, timeZone), Number(offset[1]));
   const target = WEEKDAYS.indexOf(normalized as typeof WEEKDAYS[number]);
   if (target < 0) return null;
   const today = localDateIn(now, timeZone);

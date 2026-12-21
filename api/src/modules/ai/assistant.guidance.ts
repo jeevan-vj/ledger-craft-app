@@ -23,7 +23,17 @@ export const HELP_GUIDANCE_TEXT = [
   'Nothing is saved or sent until you confirm.',
 ].join('\n');
 
-const VERB = '(?:create|make|draft|new|start|write|prepare|raise|send|do|add|need|want)';
+const DRAFT_INVOICE = { label: 'Draft an invoice', message: 'Draft an invoice', mode: 'send' } as const;
+const BUSINESS_SUMMARY = { label: 'Business summary', message: 'Give me a business summary', mode: 'send' } as const;
+
+export const HELP_REPLIES: AssistantPart = {
+  type: 'suggested_replies',
+  replies: [DRAFT_INVOICE, { label: 'Who owes me money?', message: 'Who owes me money?', mode: 'send' }, BUSINESS_SUMMARY],
+};
+
+export const QUOTE_REPLIES: AssistantPart = { type: 'suggested_replies', replies: [DRAFT_INVOICE, BUSINESS_SUMMARY] };
+
+const VERB ='(?:create|make|draft|new|start|write|prepare|raise|send|do|add|need|want)';
 const FILLER = '(?:(?:an?|the|my|new|another|one|me)\\s+)*';
 const LEAD = '^(?:(?:please|can you|could you|i(?:\'d| would)? (?:like|want|need) to|help me|let\'?s)\\s+)*';
 
@@ -38,11 +48,12 @@ function normalise(message: string): string {
 export function assistantIntentGuidance(message: string): AssistantPart[] | null {
   const text = normalise(message);
   if (!text) return null;
-  if (HELP_INTENT.test(text)) return [{ type: 'text', text: HELP_GUIDANCE_TEXT }];
+  if (HELP_INTENT.test(text)) return [{ type: 'text', text: HELP_GUIDANCE_TEXT }, HELP_REPLIES];
   if (QUOTE_INTENT.test(text)) {
     return [
       { type: 'text', text: QUOTE_GUIDANCE_TEXT },
       { type: 'link', href: '/quotes', label: 'Quotes' },
+      QUOTE_REPLIES,
     ];
   }
   if (INVOICE_INTENT.test(text)) {

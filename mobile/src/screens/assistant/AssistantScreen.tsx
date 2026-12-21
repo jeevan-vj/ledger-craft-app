@@ -16,7 +16,7 @@ import { CompositeNavigationProp, useNavigation } from '@react-navigation/native
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { NativeBottomTabNavigationProp } from '@bottom-tabs/react-navigation';
 import { useQuery } from '@tanstack/react-query';
-import type { AssistantConversationSummary, AssistantPart, AssistantProposal, ConversationDto } from '@ledgercraft/contracts';
+import type { AssistantConversationSummary, AssistantPart, AssistantProposal, AssistantSuggestedReply, ConversationDto } from '@ledgercraft/contracts';
 import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
 import { AiConsentSheet, ASSISTANT_CONSENT } from '@/components/ai/AiConsentSheet';
@@ -52,7 +52,7 @@ import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, 
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { elevatedShadow, groupedShadow, useTheme } from '@/theme';
-import { nextPromptChips } from '@/features/assistant/model/nextPromptChips';
+import { nextPromptChips, suggestedRepliesOf } from '@/features/assistant/model/nextPromptChips';
 import { randomId } from '@/utils/id';
 
 type AssistantNavigation = CompositeNavigationProp<
@@ -64,7 +64,7 @@ type AssistantNavigation = CompositeNavigationProp<
 const STARTERS = [
   { label: 'Who owes me money?', text: 'Who owes me money?', send: true, icon: 'dollar-sign' },
   { label: 'Business summary', text: 'Give me a business summary', send: true, icon: 'bar-chart-2' },
-  { label: 'Draft an invoice', text: 'Invoice ', send: false, icon: 'file-text' },
+  { label: 'Draft an invoice', text: 'Draft an invoice', send: true, icon: 'file-text' },
   { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false, icon: 'user-plus' },
 ] as const;
 
@@ -174,7 +174,141 @@ function AssistantHeader({ onClose, chats }: Readonly<{
   );
 }
 
-function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onDraft, onSave }: Readonly<{
+type QuickPicksPart = Extract<AssistantPart, { type: 'quick_picks' }>;
+type PickOption = { id: string; label: string };
+
+/**
+ * A tappable list: icon, name, an optional muted detail line, and a chevron. The optional
+ * last row opens an add-customer form in the chat, or puts "For " in the composer for a
+ * custom item. Neither saves anything on its own.
+ */
+function QuickPicksCard({ part, onPick, onPrefill }: Readonly<{
+  part: QuickPicksPart;
+  onPick: (field: QuickPicksPart['field'], option: PickOption) => void;
+  onPrefill: (text: string) => void;
+}>) {
+  const theme = useTheme();
+  const [adding, setAdding] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const custom = part.allowCustom;
+  if (dismissed) return null;
+  const onCustom = () => {
+    if (!custom) return;
+    if (custom.action === 'new_customer') setAdding((open) => !open);
+    else onPrefill('For ');
+  };
+  return (
+    <View style={styles.reply}>
+      <View accessibilityLabel={part.prompt} style={[styles.pickCard, groupedShadow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <View style={styles.pickHeader}>
+          <Text style={[theme.type.headline, styles.pickPrompt]}>{part.prompt}</Text>
+          <AppPressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss choices"
+            hitSlop={8}
+            onPress={() => setDismissed(true)}
+            style={({ pressed }) => [styles.pickDismiss, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Feather name="x" size={16} color={theme.colors.textTertiary} />
+          </AppPressable>
+        </View>
+        <View style={styles.picks}>
+          {part.options.map((option, index) => {
+            const letter = String.fromCharCode(65 + (index % 26));
+            const selected = selectedId === option.id;
+            return (
+              <AppPressable
+                key={option.id}
+                accessibilityRole="button"
+                accessibilityLabel={option.label}
+                accessibilityHint={option.subtitle ? `${option.subtitle}. ${part.prompt}` : part.prompt}
+                onPress={() => {
+                  setSelectedId(option.id);
+                  onPick(part.field, { id: option.id, label: option.label });
+                }}
+                style={({ pressed }) => [
+                  styles.pickRow,
+                  {
+                    minHeight: option.subtitle ? 56 : theme.control.touchTarget,
+                    borderTopColor: theme.colors.separator,
+                    borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                    backgroundColor: pressed || selected ? theme.colors.fill : 'transparent',
+                  },
+                ]}
+              >
+                {({ pressed }) => (
+                  <>
+                    <View
+                      style={[
+                        styles.pickBadge,
+                        {
+                          backgroundColor: pressed || selected ? theme.colors.accent : theme.colors.fill,
+                          borderColor: pressed || selected ? theme.colors.accent : theme.colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          theme.type.callout,
+                          styles.pickBadgeText,
+                          { color: pressed || selected ? theme.colors.accentForeground : theme.colors.text },
+                        ]}
+                      >
+                        {letter}
+                      </Text>
+                    </View>
+                    <View style={styles.pickText}>
+                      <Text numberOfLines={2} style={theme.type.body}>{option.label}</Text>
+                      {option.subtitle ? (
+                        <Text numberOfLines={1} style={[theme.type.footnote, { color: theme.colors.textSecondary }]}>{option.subtitle}</Text>
+                      ) : null}
+                    </View>
+                    <Feather name="chevron-right" size={18} color={theme.colors.textTertiary} />
+                  </>
+                )}
+              </AppPressable>
+            );
+          })}
+          {custom ? (
+            <AppPressable
+              accessibilityRole="button"
+              accessibilityLabel={custom.label}
+              accessibilityHint={custom.action === 'new_customer' ? 'Opens a form to add a customer. Nothing is saved until you tap Add customer.' : 'Fills the message box for you to describe the item'}
+              accessibilityState={custom.action === 'new_customer' ? { expanded: adding } : undefined}
+              onPress={onCustom}
+              style={({ pressed }) => [
+                styles.pickRow,
+                {
+                  minHeight: theme.control.touchTarget,
+                  borderTopColor: theme.colors.separator,
+                  borderTopWidth: part.options.length ? StyleSheet.hairlineWidth : 0,
+                  backgroundColor: pressed ? theme.colors.fill : 'transparent',
+                },
+              ]}
+            >
+              <View style={[styles.pickBadge, { backgroundColor: theme.colors.accentFill, borderColor: 'transparent' }]}>
+                <Feather name="plus" size={15} color={theme.colors.accentText} />
+              </View>
+              <Text style={[theme.type.body, styles.pickText, { color: theme.colors.accentText, fontWeight: '600' }]}>{custom.label.replace(/^\+\s*/, '')}</Text>
+              <Feather name={adding ? 'chevron-up' : 'chevron-right'} size={18} color={theme.colors.accentText} />
+            </AppPressable>
+          ) : null}
+        </View>
+      </View>
+      <Text style={[theme.type.footnote, styles.pickHint, { color: theme.colors.textSecondary }]}>Or answer in the chat below</Text>
+      {adding ? (
+        <NewCustomerCard
+          name=""
+          onCancel={() => setAdding(false)}
+          onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onPrefill, onDraft, onSave }: Readonly<{
   entry: StoredPart;
   siblings: AssistantPart[];
   drafts: Record<string, ProposalDraft>;
@@ -184,11 +318,14 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
   latestProposalId: string | null;
   onOpen: (href: string) => void;
   onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }) => void;
+  onPrefill: (text: string) => void;
   onDraft: (proposalId: string, next: ProposalDraft) => void;
   onSave: (proposal: AssistantProposal) => void;
 }>) {
   const theme = useTheme();
   const { part } = entry;
+  // Shown above the composer instead, for the latest turn only.
+  if (part.type === 'suggested_replies') return null;
   if (part.type === 'text') {
     return (
       <View
@@ -222,37 +359,7 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
     const picked = proposal?.type === 'proposal' && Boolean(drafts[proposal.proposal.id]?.customerId);
     return <NewCustomerCard name={part.name} hidden={picked} onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })} />;
   }
-  if (part.type === 'quick_picks') {
-    return (
-      <View accessibilityLabel={part.prompt} style={[styles.pickCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-        <Text style={theme.type.headline}>{part.prompt}</Text>
-        <View style={styles.picks}>
-          {part.options.map((option, index) => (
-            <AppPressable
-              key={option.id}
-              accessibilityRole="button"
-              accessibilityLabel={option.label}
-              accessibilityHint={part.prompt}
-              onPress={() => onPick(part.field, option)}
-              style={({ pressed }) => [
-                styles.pickRow,
-                {
-                  minHeight: theme.control.default,
-                  borderTopColor: theme.colors.separator,
-                  borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
-                  backgroundColor: pressed ? theme.colors.fill : 'transparent',
-                },
-              ]}
-            >
-              <Feather name={part.field === 'customerId' ? 'user' : 'package'} size={16} color={theme.colors.textSecondary} />
-              <Text style={[theme.type.body, styles.pickLabel]}>{option.label}</Text>
-              <Text style={[theme.type.headline, { color: theme.colors.textTertiary }]}>›</Text>
-            </AppPressable>
-          ))}
-        </View>
-      </View>
-    );
-  }
+  if (part.type === 'quick_picks') return <QuickPicksCard part={part} onPick={onPick} onPrefill={onPrefill} />;
   const savedId = savedInvoices[part.proposal.id];
   if (savedId) return <SavedInvoiceCard invoiceId={savedId} onOpen={() => onOpen(`/invoices/${savedId.toLowerCase()}`)} />;
   const draft = drafts[part.proposal.id] ?? draftFromProposal(part.proposal);
@@ -292,6 +399,7 @@ export default function AssistantScreen() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   // Follow new content only while the owner is reading the end of the chat.
   const followEnd = useRef(true);
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
@@ -742,14 +850,37 @@ export default function AssistantScreen() {
   const latestDraft = latestProposalId ? drafts[latestProposalId] : undefined;
   const guiding = Boolean(latestProposalId && !savedInvoices[latestProposalId] && latestDraft && nextGuidedQuestion(latestDraft));
   const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
-  const suggestedPrompts = !running && !failure && !guiding && composer.trim() === '' && latest?.kind === 'assistant'
-    ? nextPromptChips(latest.parts.map((entry) => entry.part).filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id])), drafts)
+  const latestParts = latest?.kind === 'assistant'
+    ? latest.parts.map((entry) => entry.part).filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id]))
     : [];
+  const replyBarOpen = !running && !failure && composer.trim() === '' && latest?.kind === 'assistant';
+  // Server replies continue the conversation from what the server last proposed. Once the owner
+  // has edited that proposal on screen, the guided card carries on locally instead, so no edit is lost.
+  const latestEdited = latestParts.some((part) => part.type === 'proposal' && Boolean(drafts[part.proposal.id]) && draftHasEdits(part.proposal, drafts[part.proposal.id]));
+  const latestSaved = latest?.kind === 'assistant' && latest.parts.some((entry) => entry.part.type === 'proposal' && savedInvoices[entry.part.proposal.id]);
+  const serverReplies = replyBarOpen && !latestEdited && !latestSaved
+    ? suggestedRepliesOf(latestParts)
+    : [];
+  const suggestedPrompts = replyBarOpen && !guiding && serverReplies.length === 0
+    ? nextPromptChips(latestParts, drafts)
+    : [];
+
+  /** Puts text in the composer with the cursor ready, for the owner to finish. */
+  const prefill = (text: string) => {
+    setTrayOpen(false);
+    setComposer(text);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const chooseReply = (reply: AssistantSuggestedReply) => {
+    if (reply.mode === 'prefill') prefill(reply.message);
+    else void submit(reply.message);
+  };
 
   const chooseStarter = (starter: typeof STARTERS[number]) => {
     setTrayOpen(false);
     if (starter.send) void submit(starter.text);
-    else setComposer(starter.text);
+    else prefill(starter.text);
   };
 
   const jumpToEnd = () => {
@@ -866,6 +997,7 @@ export default function AssistantScreen() {
                       conversationId={item.conversationId}
                       onOpen={openForm}
                       onPick={(field, option) => pick(item, field, option)}
+                      onPrefill={prefill}
                       onDraft={(proposalId, next) => setDrafts((current) => ({ ...current, [proposalId]: next }))}
                       onSave={(proposal) => { void save(item.conversationId, proposal); }}
                     />
@@ -947,6 +1079,36 @@ export default function AssistantScreen() {
       </View>
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         {trayOpen ? starterChips('Quick prompts') : null}
+        {serverReplies.length > 0 && !trayOpen ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestRow}>
+            <View accessibilityLabel="Suggested replies" style={styles.suggestRow}>
+              {serverReplies.map((reply, index) => {
+                const filling = reply.mode === 'prefill';
+                return (
+                  <AppPressable
+                    key={`${index}:${reply.label}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={reply.label}
+                    accessibilityHint={filling ? 'Fills the message box for you to finish' : 'Sends this reply'}
+                    onPress={() => chooseReply(reply)}
+                    style={({ pressed }) => [
+                      styles.replyChip,
+                      {
+                        minHeight: theme.control.touchTarget,
+                        backgroundColor: filling ? theme.colors.surface : theme.colors.accentFill,
+                        borderColor: filling ? theme.colors.border : 'transparent',
+                        opacity: pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    {filling ? <Feather name="edit-2" size={14} color={theme.colors.textSecondary} /> : null}
+                    <Text style={[theme.type.callout, { color: filling ? theme.colors.text : theme.colors.accentText, fontWeight: '600' }]}>{reply.label}</Text>
+                  </AppPressable>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : null}
         {suggestedPrompts.length > 0 && !trayOpen ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestRow}>
             <View accessibilityLabel="Suggested next prompts" style={styles.suggestRow}>
@@ -976,6 +1138,7 @@ export default function AssistantScreen() {
             <Feather name={trayOpen ? 'x' : 'plus'} size={18} color={trayOpen ? theme.colors.accentText : theme.colors.text} />
           </AppPressable>
           <TextInput
+            ref={inputRef}
             accessibilityLabel="Message"
             value={composer}
             onChangeText={setComposer}
@@ -1048,10 +1211,17 @@ const styles = StyleSheet.create({
   starterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   starter: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, maxWidth: '100%' },
   starterText: { fontSize: 15, flexShrink: 1 },
-  pickCard: { alignSelf: 'stretch', borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingTop: 14, paddingBottom: 4, paddingHorizontal: 4, gap: 6 },
+  pickCard: { alignSelf: 'stretch', borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingTop: 14, paddingBottom: 6, paddingHorizontal: 6, gap: 6 },
+  pickHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 10 },
+  pickDismiss: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   picks: { marginTop: 2 },
-  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: 12 },
-  pickLabel: { flex: 1 },
+  pickPrompt: { flex: 1 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 12 },
+  pickBadge: { width: 30, height: 30, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  pickBadgeText: { fontSize: 13, fontWeight: '700' },
+  pickText: { flex: 1, minWidth: 0, gap: 2 },
+  pickHint: { paddingHorizontal: 6, marginTop: -2 },
+  replyChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
   linkChip: { alignSelf: 'flex-start', maxWidth: '92%', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   linkLabel: { flexShrink: 1, fontSize: 15 },
   progress: { alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 8 },
