@@ -96,7 +96,7 @@ const EditInvoicePage = () => {
         templateName: values.templateName,
       });
       if (intent === 'send') {
-        await invoicesApi.send(saved.id);
+        await invoicesApi.send(saved.id, values.templateName ? { templateName: values.templateName } : {});
         await refreshInvoices();
         toast({
           title: 'Invoice sent',

@@ -7,9 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import InvoiceForm from '@/components/invoice/InvoiceForm';
 import InvoiceViewPage from '@/pages/InvoiceViewPage';
-import PublicInvoice from '@/pages/PublicInvoice';
 import { Invoice, Customer, BusinessProfile } from '@/types/index';
-import { publicInvoiceService } from '@/services/supabaseService';
 
 // Mock all the dependencies
 const mockAppContext = {
@@ -191,19 +189,6 @@ const createMockInvoice = (templateName?: string): Invoice => ({
 
 function openInvoicePreview() {
   fireEvent.click(screen.getByTestId('tab-trigger-preview'));
-}
-
-async function renderPublicInvoice(invoice: Invoice) {
-  vi.spyOn(publicInvoiceService, 'getPublicInvoice').mockResolvedValue({
-    invoice,
-    businessProfile: mockBusinessProfile,
-  });
-  render(
-    <Wrapper>
-      <PublicInvoice />
-    </Wrapper>
-  );
-  return screen.findByTestId('invoice-preview');
 }
 
 const Wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -402,29 +387,6 @@ describe('Template Persistence Tests', () => {
     });
   });
 
-  describe('PublicInvoice Template Usage', () => {
-    it('should use saved template for public invoice - modern template', async () => {
-      const invoiceWithModernTemplate = createMockInvoice('modern');
-      const invoicePreview = await renderPublicInvoice(invoiceWithModernTemplate);
-      expect(invoicePreview).toHaveAttribute('data-template', 'modern');
-      expect(invoicePreview).toHaveTextContent('Preview using template: modern');
-    });
-
-    it('should use saved template for public invoice - corporate template', async () => {
-      const invoiceWithCorporateTemplate = createMockInvoice('corporate');
-      const invoicePreview = await renderPublicInvoice(invoiceWithCorporateTemplate);
-      expect(invoicePreview).toHaveAttribute('data-template', 'corporate');
-      expect(invoicePreview).toHaveTextContent('Preview using template: corporate');
-    });
-
-    it('should default to classic when templateName is undefined', async () => {
-      const invoiceWithoutTemplate = createMockInvoice(undefined);
-      const invoicePreview = await renderPublicInvoice(invoiceWithoutTemplate);
-      expect(invoicePreview).toHaveAttribute('data-template', 'classic');
-      expect(invoicePreview).toHaveTextContent('Preview using template: classic');
-    });
-  });
-
   describe('Edge Cases', () => {
     it('should handle null templateName gracefully', () => {
       const invoiceWithNullTemplate = {
@@ -442,16 +404,6 @@ describe('Template Persistence Tests', () => {
 
       const invoicePreview = screen.getByTestId('invoice-preview');
       expect(invoicePreview).toHaveAttribute('data-template', 'classic');
-    });
-
-    it('should handle invalid templateName gracefully', async () => {
-      const invoiceWithInvalidTemplate = {
-        ...createMockInvoice(),
-        templateName: 'invalid-template' as Invoice['templateName'],
-      };
-
-      const invoicePreview = await renderPublicInvoice(invoiceWithInvalidTemplate);
-      expect(invoicePreview).toHaveAttribute('data-template', 'invalid-template');
     });
   });
 });

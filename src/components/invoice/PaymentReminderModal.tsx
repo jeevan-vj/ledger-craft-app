@@ -94,6 +94,7 @@ const PaymentReminderModal: React.FC<PaymentReminderModalProps> = ({
         html: reminderEmail.html,
         reminderType,
         daysPastDue,
+        ...(invoice.templateName ? { templateName: invoice.templateName } : {}),
       });
       toast({
         title: 'Payment reminder sent!',

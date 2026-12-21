@@ -66,6 +66,34 @@ describe('resend invoice mailer', () => {
     expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe(`${keyPrefix}/internal-id`);
   });
 
+  it('keeps an explicit scheduled or recurring delivery key deterministic', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{"id":"provider-message-id"}', { status: 200 }));
+    const mailer = createResendInvoiceMailer({ apiKey: 're_test', from: 'test@example.com', fetchImpl: fetchImpl as typeof fetch });
+    const mail = { invoiceId: 'invoice-id', invoiceNumber: 'INV-1', to: ['buyer@example.test'] };
+    await mailer.sendInvoice({ ...mail, deliveryKey: 'recurring-template-1-2026-11-01' });
+    await mailer.sendInvoice({ ...mail, deliveryKey: 'recurring-template-1-2026-11-01' });
+    await mailer.sendReminder!({ ...mail, deliveryKey: 'scheduled-reminder/org/invoice-id/step-1' });
+    await mailer.sendReminder!({ ...mail, deliveryKey: 'scheduled-reminder/org/invoice-id/step-1' });
+    const keys = fetchImpl.mock.calls.map((call) => ((call as unknown as [string, RequestInit])[1].headers as Record<string, string>)['Idempotency-Key']);
+    expect(keys).toEqual([
+      'recurring-template-1-2026-11-01', 'recurring-template-1-2026-11-01',
+      'scheduled-reminder/org/invoice-id/step-1', 'scheduled-reminder/org/invoice-id/step-1',
+    ]);
+  });
+
+  it.each(['sendInvoice', 'sendReminder'] as const)('%s sets reply_to only for a valid business email', async (method) => {
+    const fetchImpl = vi.fn(async () => new Response('{"id":"provider-message-id"}', { status: 200 }));
+    const mailer = createResendInvoiceMailer({ apiKey: 're_test', from: 'test@example.com', fetchImpl: fetchImpl as typeof fetch });
+    const mail = { invoiceId: 'invoice-id', invoiceNumber: 'INV-1', to: ['buyer@example.test'] };
+    await mailer[method]!({ ...mail, replyTo: 'accounts@kauri.example' });
+    await mailer[method]!(mail);
+    await mailer[method]!({ ...mail, replyTo: '  ' });
+    await mailer[method]!({ ...mail, replyTo: 'not-an-email\r\nBcc: x@example.test' });
+    const bodies = fetchImpl.mock.calls.map((call) => JSON.parse(String((call as unknown as [string, RequestInit])[1].body)) as Record<string, unknown>);
+    expect(bodies[0].reply_to).toBe('accounts@kauri.example');
+    for (const body of bodies.slice(1)) expect(body).not.toHaveProperty('reply_to');
+  });
+
   it('maps a Resend rejection to email_failed without leaking provider content', async () => {
     const mailer = createResendInvoiceMailer({
       apiKey: 're_secret', from: 'EasyBizInvoice <invoices@jnok.co.nz>',

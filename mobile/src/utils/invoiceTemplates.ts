@@ -139,7 +139,31 @@ function escapeBusinessProfileText(profile?: BusinessProfile): BusinessProfile |
     website: optionalText(profile.website),
     defaultNotes: optionalText(profile.defaultNotes),
     defaultTerms: optionalText(profile.defaultTerms),
+    bankAccountName: optionalText(profile.bankAccountName),
+    bankAccountNumber: optionalText(profile.bankAccountNumber),
   };
+}
+
+/**
+ * Bank transfer details, matching the web `BankPaymentDetails` block. Expects a
+ * profile already passed through `escapeBusinessProfileText`. Invoices only:
+ * quotes and estimates do not ask for payment.
+ */
+function renderBankPaymentDetails(profile: BusinessProfile | undefined, labels: DocumentLabels): string {
+  if (!labels.showPayment) return '';
+  const name = profile?.bankAccountName?.trim();
+  const number = profile?.bankAccountNumber?.trim();
+  if (!name && !number) return '';
+  const row = (label: string, value: string, extra = '') =>
+    `<div style="display:flex;gap:12px;margin-top:4px"><dt style="width:128px;flex-shrink:0;font-weight:600">${label}</dt><dd style="margin:0;min-width:0;overflow-wrap:anywhere${extra}">${value}</dd></div>`;
+  return `
+          <section data-bank-payment-details="true" aria-label="Payment details" style="margin:24px 0 0;padding:16px;border:1px solid var(--inv-border);border-radius:8px;background:var(--inv-surface);color:var(--inv-text);font-size:13px;break-inside:avoid;page-break-inside:avoid">
+            <h4 style="margin:0 0 8px;font-size:14px;font-weight:700">Payment details</h4>
+            <dl style="margin:0">
+              ${name ? row('Account name:', name) : ''}
+              ${number ? row('Account number:', number, ';font-variant-numeric:tabular-nums') : ''}
+            </dl>
+          </section>`;
 }
 
 const formatCurrency = (amount: number, currency: string): string => {
@@ -508,6 +532,8 @@ function generateClassicHTML(invoice: Invoice, businessProfile?: BusinessProfile
             ${renderInvoiceTotals(invoice, labels)}
           </div>
           
+          ${renderBankPaymentDetails(businessProfile, labels)}
+          
           ${invoice.notes ? `
             <div class="notes-section">
               <div class="notes-title">Notes:</div>
@@ -760,6 +786,8 @@ function generateModernHTML(invoice: Invoice, businessProfile?: BusinessProfile,
               ${renderInvoiceTotals(invoice, labels)}
             </div>
             
+            ${renderBankPaymentDetails(businessProfile, labels)}
+            
             ${invoice.notes ? `
               <div class="notes-section">
                 <div class="notes-title">Notes</div>
@@ -969,6 +997,8 @@ function generateMinimalHTML(invoice: Invoice, businessProfile?: BusinessProfile
           <div class="totals-section">
             ${renderInvoiceTotals(invoice, labels)}
           </div>
+          
+          ${renderBankPaymentDetails(businessProfile, labels)}
           
           ${invoice.notes || invoice.terms ? `
             <div class="notes-section">
@@ -1198,6 +1228,8 @@ function generateExecutiveHTML(invoice: Invoice, businessProfile?: BusinessProfi
           <div class="totals-section">
             ${renderInvoiceTotals(invoice, labels)}
           </div>
+          
+          ${renderBankPaymentDetails(businessProfile, labels)}
           
           ${invoice.notes || invoice.terms ? `
             <div class="notes-section">
@@ -1455,6 +1487,8 @@ function generateCorporateHTML(invoice: Invoice, businessProfile?: BusinessProfi
             <div class="totals-section">
               ${renderInvoiceTotals(invoice, labels)}
             </div>
+            
+            ${renderBankPaymentDetails(businessProfile, labels)}
             
             ${invoice.notes || invoice.terms ? `
               <div class="notes-section">
@@ -1749,6 +1783,8 @@ function generateModernProHTML(invoice: Invoice, businessProfile?: BusinessProfi
             <div class="totals-section">
               ${renderInvoiceTotals(invoice, labels)}
             </div>
+            
+            ${renderBankPaymentDetails(businessProfile, labels)}
             
             ${invoice.notes || invoice.terms ? `
               <div class="notes-section">
