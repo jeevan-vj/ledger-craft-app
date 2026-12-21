@@ -275,7 +275,7 @@ export function SavedInvoiceCard({ invoiceId, onOpen }: { invoiceId: string; onO
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  card: { alignSelf: 'stretch', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   question: { gap: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: { borderRadius: radius.pill, paddingHorizontal: space.lg, justifyContent: 'center' },

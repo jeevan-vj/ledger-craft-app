@@ -10,10 +10,12 @@ import type { AssistantModel, AssistantRuntime, AssistantToolCall } from './assi
 type LocalEnv = Partial<Record<'NODE_ENV' | 'APP_ENV' | 'ASSISTANT_LOCAL_MODEL' | 'INVOICE_MAILER', string>>;
 
 const INVOICE = /^(?:please\s+)?(?:invoice|bill|charge)\s+(.+?)\s+for\s+(.+)$/i;
+const USE_CUSTOMER = /^use customer\s+([^:]+?)\s*(?::\s*(.+))?$/i;
+const SUMMARY = /\b(?:overdue|summary|revenue|how(?:'s| is) (?:the )?business|business (?:doing|overview))\b/i;
 const DUE = /,?\s*\bdue\s+(.+?)\s*(?=,|$)/i;
 const INCLUSIVE = /\s*,?\s*\b(?:incl(?:uding|\.)?\s+gst|gst\s+incl(?:usive)?)\b/i;
 const EXCLUSIVE = /\s*,?\s*\b(?:plus\s+gst|\+\s*gst|excl(?:uding|\.)?\s+gst)\b/i;
-const LINE = /^(?:(\d+(?:\.\d+)?)\s*(hours?|hrs?|h)?\s+(?:of\s+)?)?(.*?)(?:\s+(?:at|@)\s*\$?(\d+(?:\.\d+)?)(?:\s*(?:\/|per)\s*\w+)?)?$/i;
+const LINE = /^(?:(\d+(?:\.\d+)?)\s*(hours?|hrs?|h)?\s+(?:of\s+)?)?(.*?)(?:(?:\s+|\b)(?:at|@)\s*\$?(\d+(?:\.\d+)?)(?:\s*(?:\/|per)\s*\w+)?)?$/i;
 
 function title(text: string): string {
   const trimmed = text.trim();
@@ -36,10 +38,22 @@ export function scriptedToolCalls(message: string): AssistantToolCall[] {
   if (/\b(?:who owes|outstanding|owing|unpaid)\b/i.test(text)) {
     return [{ id: 'local-1', name: 'list_outstanding', arguments: {} }];
   }
+  if (SUMMARY.test(text)) {
+    return [{ id: 'local-1', name: 'get_business_summary', arguments: {} }];
+  }
+  const pick = USE_CUSTOMER.exec(text);
+  if (pick) {
+    const customer = pick[1].trim();
+    const search: AssistantToolCall = { id: 'local-1', name: 'search_customers', arguments: { query: customer } };
+    return pick[2] ? [search, ...invoiceCalls(customer, pick[2]).slice(1)] : [search];
+  }
   const invoice = INVOICE.exec(text);
   if (!invoice) return [];
-  const customer = invoice[1].trim();
-  let rest = invoice[2];
+  return invoiceCalls(invoice[1].trim(), invoice[2]);
+}
+
+function invoiceCalls(customer: string, details: string): AssistantToolCall[] {
+  let rest = details;
   const due = DUE.exec(rest);
   if (due) rest = rest.replace(due[0], '');
   const taxInclusive = INCLUSIVE.test(rest) ? true : EXCLUSIVE.test(rest) ? false : undefined;

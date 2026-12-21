@@ -35,6 +35,27 @@ describe('scripted local assistant model', () => {
     expect(scriptedToolCalls('hello')).toEqual([]);
   });
 
+  it('reads overdue, summary, and revenue questions into the business summary tool', () => {
+    for (const message of ['What is overdue?', 'Business summary', 'Give me a business summary', 'How is revenue looking?', 'summary']) {
+      expect(scriptedToolCalls(message).map((call) => call.name), message).toEqual(['get_business_summary']);
+    }
+  });
+
+  it('reads a customer follow-up into a customer search', () => {
+    expect(scriptedToolCalls('Use customer Sarah Chen')).toEqual([{ id: 'local-1', name: 'search_customers', arguments: { query: 'Sarah Chen' } }]);
+  });
+
+  it('continues a customer follow-up that repeats the invoice details', () => {
+    const calls = scriptedToolCalls('Use customer Sarah Chen: 3 hours at $100 plus GST, due 2026-11-13');
+    expect(calls.map((call) => call.name)).toEqual(['search_customers', 'prepare_invoice_proposal']);
+    expect(calls[1].arguments).toEqual({
+      customerQuery: 'Sarah Chen',
+      taxInclusive: false,
+      dueDate: '2026-11-13',
+      lines: [{ description: 'Labour', quantity: '3', itemQuery: 'Labour', rate: '100' }],
+    });
+  });
+
   it('calls tools once, then stops after the tool results come back', async () => {
     const model = createScriptedAssistantModel();
     const first = await model.complete({ messages: [{ role: 'user', content: 'Invoice Sarah for 1 hour at $100' }], tools: [], signal });

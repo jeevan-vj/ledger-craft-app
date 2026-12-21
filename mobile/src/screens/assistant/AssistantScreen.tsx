@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -10,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { NativeBottomTabNavigationProp } from '@bottom-tabs/react-navigation';
@@ -20,6 +22,7 @@ import { ProposalCard } from '@/components/assistant/ProposalCard';
 import { AiConsentSheet, ASSISTANT_CONSENT } from '@/components/ai/AiConsentSheet';
 import { hasAiConsent, recordAiConsent } from '@/features/ai/model/aiConsent';
 import { GuidedQuestionCard, NewCustomerCard, SavedInvoiceCard } from '@/components/assistant/ChatCards';
+import { RichText, isRichTextBlock } from '@/components/assistant/RichText';
 import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
 import { getMe } from '@/features/auth/api/authApi';
 import { AuthApiError } from '@/features/auth/api/http';
@@ -48,7 +51,7 @@ import {
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from '@/features/assistant/model/proposalEditsStorage';
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
-import { useTheme } from '@/theme';
+import { elevatedShadow, groupedShadow, useTheme } from '@/theme';
 import { nextPromptChips } from '@/features/assistant/model/nextPromptChips';
 import { randomId } from '@/utils/id';
 
@@ -57,16 +60,119 @@ type AssistantNavigation = CompositeNavigationProp<
   NativeBottomTabNavigationProp<MainTabParamList>
 >;
 
+/** Starters either send a complete question or fill the composer for the owner to finish. */
 const STARTERS = [
-  { label: 'New invoice', text: 'Invoice ', send: false },
-  { label: 'Who owes me money?', text: 'Who owes me money?', send: true },
-  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false },
-];
+  { label: 'Who owes me money?', text: 'Who owes me money?', send: true, icon: 'dollar-sign' },
+  { label: 'Business summary', text: 'Give me a business summary', send: true, icon: 'bar-chart-2' },
+  { label: 'Draft an invoice', text: 'Invoice ', send: false, icon: 'file-text' },
+  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false, icon: 'user-plus' },
+] as const;
 
-type UserTurn = { kind: 'user'; id: string; text: string };
+/** A quiet time label shows above a turn when this much time has passed since the last one. */
+const TIME_GAP_MS = 5 * 60_000;
+
+function timeLabel(at: number): string {
+  return new Date(at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }).toUpperCase();
+}
+
+function sessionCountLabel(count: number): string {
+  return `${count} saved ${count === 1 ? 'chat' : 'chats'}`;
+}
+
+type UserTurn = { kind: 'user'; id: string; text: string; at?: number };
 type StoredPart = { id: string; part: AssistantPart };
 type AssistantTurn = { kind: 'assistant'; id: string; conversationId: string; parts: StoredPart[]; preview?: string; status?: string };
 type ThreadItem = UserTurn | AssistantTurn;
+
+function HeaderIconButton({ icon, label, onPress, disabled }: Readonly<{
+  icon: React.ComponentProps<typeof Feather>['name'];
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}>) {
+  const theme = useTheme();
+  return (
+    <AppPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.iconButton,
+        { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
+      ]}
+    >
+      <Feather name={icon} size={17} color={theme.colors.text} />
+    </AppPressable>
+  );
+}
+
+/**
+ * One compact flex row: close and Chats on the left, the title in the middle, chat actions on the right.
+ * Both side groups share a min width so the title stays centred, and the title column shrinks
+ * instead of overlapping when a side grows (99+ badge, large text).
+ */
+/**
+ * On iOS the assistant opens as a modal sheet, which already sits below the status bar, so the
+ * full top inset only adds dead space. Android and full-screen contexts still clear the status bar.
+ */
+function headerTopPadding(insetTop: number): number {
+  return Platform.OS === 'ios' ? Math.min(insetTop, 14) : Math.max(insetTop, 12);
+}
+
+function AssistantHeader({ onClose, chats }: Readonly<{
+  onClose: () => void;
+  chats?: { count: number; open: boolean; onToggle: () => void; onNew: () => void; onDelete: () => void; canDelete: boolean };
+}>) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.header, { paddingTop: headerTopPadding(insets.top), backgroundColor: theme.colors.background, borderBottomColor: theme.colors.separator }]}>
+      <View style={styles.headerSide}>
+        <HeaderIconButton icon="chevron-left" label="Close" onPress={onClose} />
+        {chats ? (
+          <AppPressable
+            accessibilityRole="button"
+            accessibilityLabel="Chats"
+            accessibilityState={{ expanded: chats.open }}
+            hitSlop={4}
+            onPress={chats.onToggle}
+            style={({ pressed }) => [
+              styles.chatsPill,
+              {
+                backgroundColor: chats.open ? theme.colors.accentFill : theme.colors.surface,
+                borderColor: theme.colors.border,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Feather name="message-square" size={15} color={chats.open ? theme.colors.accentText : theme.colors.text} />
+            {chats.count > 0 ? (
+              <View accessibilityLabel={sessionCountLabel(chats.count)} style={[styles.badge, { backgroundColor: theme.colors.fill }]}>
+                <Text style={[theme.type.caption, { color: theme.colors.textSecondary }]}>{chats.count > 99 ? '99+' : chats.count}</Text>
+              </View>
+            ) : null}
+          </AppPressable>
+        ) : null}
+      </View>
+      <View style={styles.headerCenter}>
+        <View style={[styles.titlePill, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={[styles.titleDot, { backgroundColor: theme.colors.accent }]} />
+          <Text accessibilityRole="header" numberOfLines={1} style={[theme.type.callout, styles.titleText]}>Assistant</Text>
+        </View>
+      </View>
+      <View style={[styles.headerSide, styles.headerRight]}>
+        {chats ? (
+          <>
+            <HeaderIconButton icon="edit" label="New chat" onPress={chats.onNew} />
+            <HeaderIconButton icon="trash-2" label="Delete chat" disabled={!chats.canDelete} onPress={chats.onDelete} />
+          </>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onDraft, onSave }: Readonly<{
   entry: StoredPart;
@@ -83,11 +189,30 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
 }>) {
   const theme = useTheme();
   const { part } = entry;
-  if (part.type === 'text') return <Text style={theme.type.body}>{part.text}</Text>;
+  if (part.type === 'text') {
+    return (
+      <View
+        testID="assistant-text-bubble"
+        style={[styles.bubble, isRichTextBlock(part.text) && styles.bubbleBlock, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
+      >
+        <RichText text={part.text} />
+      </View>
+    );
+  }
   if (part.type === 'link') {
     return (
-      <AppPressable accessibilityRole="link" accessibilityLabel={part.label} onPress={() => onOpen(part.href)} style={styles.link}>
-        <Text style={[theme.type.callout, { color: theme.colors.accentText }]}>{part.label}</Text>
+      <AppPressable
+        accessibilityRole="link"
+        accessibilityLabel={part.label}
+        onPress={() => onOpen(part.href)}
+        style={({ pressed }) => [
+          styles.linkChip,
+          { backgroundColor: theme.colors.accentFill, borderColor: theme.colors.border, opacity: pressed ? 0.8 : 1 },
+        ]}
+      >
+        <Feather name={part.href.startsWith('/invoices/') && part.href !== '/invoices/new' ? 'file-text' : 'arrow-up-right'} size={16} color={theme.colors.accentText} />
+        <Text numberOfLines={2} style={[theme.type.callout, styles.linkLabel, { color: theme.colors.accentText }]}>{part.label}</Text>
+        <Text style={[theme.type.headline, { color: theme.colors.accentText }]}>›</Text>
       </AppPressable>
     );
   }
@@ -99,19 +224,29 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
   }
   if (part.type === 'quick_picks') {
     return (
-      <View accessibilityLabel={part.prompt}>
-        <Text style={theme.type.subhead}>{part.prompt}</Text>
+      <View accessibilityLabel={part.prompt} style={[styles.pickCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Text style={theme.type.headline}>{part.prompt}</Text>
         <View style={styles.picks}>
-          {part.options.map((option) => (
+          {part.options.map((option, index) => (
             <AppPressable
               key={option.id}
               accessibilityRole="button"
               accessibilityLabel={option.label}
               accessibilityHint={part.prompt}
               onPress={() => onPick(part.field, option)}
-              style={[styles.chip, { backgroundColor: theme.colors.accentFill, minHeight: theme.control.default }]}
+              style={({ pressed }) => [
+                styles.pickRow,
+                {
+                  minHeight: theme.control.default,
+                  borderTopColor: theme.colors.separator,
+                  borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                  backgroundColor: pressed ? theme.colors.fill : 'transparent',
+                },
+              ]}
             >
-              <Text style={[theme.type.callout, { color: theme.colors.accentText }]}>{option.label}</Text>
+              <Feather name={part.field === 'customerId' ? 'user' : 'package'} size={16} color={theme.colors.textSecondary} />
+              <Text style={[theme.type.body, styles.pickLabel]}>{option.label}</Text>
+              <Text style={[theme.type.headline, { color: theme.colors.textTertiary }]}>›</Text>
             </AppPressable>
           ))}
         </View>
@@ -162,6 +297,8 @@ export default function AssistantScreen() {
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
   const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const [scope, setScope] = useState<{ userId: string; organisationId: string } | null>(null);
   const savingRef = useRef<string | null>(null);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -209,7 +346,8 @@ export default function AssistantScreen() {
     const nextItems: ThreadItem[] = [];
     for (const message of conversation.messages) {
       if (message.role === 'user') {
-        nextItems.push({ kind: 'user', id: message.id, text: message.content });
+        const at = Date.parse(message.createdAt);
+        nextItems.push({ kind: 'user', id: message.id, text: message.content, ...(Number.isFinite(at) ? { at } : {}) });
         continue;
       }
       if (message.role !== 'assistant') continue;
@@ -273,6 +411,22 @@ export default function AssistantScreen() {
     };
   }, [drafts, scope]);
 
+  const chatReady = capabilities.data?.assistant === 'available' && (agreed || consent.data === true);
+
+  /** Keeps the Chats badge honest. A failed read leaves the last known list. */
+  const refreshSessions = () => {
+    void listAssistantConversations().then(setSessions).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    // Count once the chat is usable.
+    if (chatReady) refreshSessions();
+  }, [chatReady]);
+
+  const closeScreen = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+  };
+
   const openForm = (href = '/invoices/new') => {
     const link = assistantScreenLink(href);
     navigation.navigate(link.tab, link.params);
@@ -288,10 +442,12 @@ export default function AssistantScreen() {
     askAttempt.current = { stamp, key: idempotencyKey };
     setFailure(null);
     setComposer('');
+    setTrayOpen(false);
     followEnd.current = true;
+    setShowJump(false);
     setItems((current) => [
       ...current,
-      { kind: 'user', id, text: message },
+      { kind: 'user', id, text: message, at: Date.now() },
       { kind: 'assistant', id: liveId, conversationId: conversationId ?? '', parts: [], preview: '' },
     ]);
     setRunning(true);
@@ -348,6 +504,7 @@ export default function AssistantScreen() {
           ? { kind: 'assistant', id: liveId, conversationId: reply.conversationId, parts: reply.parts.map((part) => ({ id: randomId(), part })) }
           : item
       )));
+      refreshSessions();
     } catch (error) {
       if (error instanceof AssistantTurnPending) {
         turnIdRef.current = error.turnId;
@@ -451,7 +608,7 @@ export default function AssistantScreen() {
 
   const openSessions = () => {
     setSessionsOpen((open) => !open);
-    void listAssistantConversations().then(setSessions).catch(() => setSessions([]));
+    refreshSessions();
   };
 
   const chooseSession = (id: string) => {
@@ -470,9 +627,22 @@ export default function AssistantScreen() {
 
   const removeChat = () => {
     if (!conversationId || running) return;
-    void deleteAssistantConversation(conversationId).then(clearChat).catch((error: unknown) => {
-      setFailure(readAssistantFailure(error));
-    });
+    const target = conversationId;
+    Alert.alert('Delete this chat?', 'The messages and any unsaved invoice proposals in it are removed. Saved invoices are kept.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void deleteAssistantConversation(target).then(() => {
+            clearChat();
+            refreshSessions();
+          }).catch((error: unknown) => {
+            setFailure(readAssistantFailure(error));
+          });
+        },
+      },
+    ]);
   };
 
   const save = async (turnId: string, proposal: AssistantProposal) => {
@@ -509,7 +679,8 @@ export default function AssistantScreen() {
       });
       return;
     }
-    void submit(`Use ${option.label}`);
+    // Same follow-up text as the web assistant, so the server reads it the same way.
+    void submit(field === 'customerId' ? `Use customer ${option.label}` : `Use item ${option.label}`);
   };
 
   useEffect(() => {
@@ -524,32 +695,41 @@ export default function AssistantScreen() {
 
   if (capabilities.isPending || consent.isPending) {
     return (
-      <View style={[styles.center, { backgroundColor: theme.colors.background }]}>
-        <ActivityIndicator color={theme.colors.accent} accessibilityLabel="Checking the assistant" />
+      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+        <AssistantHeader onClose={closeScreen} />
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.colors.accent} accessibilityLabel="Checking the assistant" />
+        </View>
       </View>
     );
   }
 
   if (capabilities.data?.assistant !== 'available') {
     return (
-      <View style={[styles.fallback, { backgroundColor: theme.colors.background }]}>
-        <Text style={theme.type.headline}>The assistant is turned off.</Text>
-        <Text style={theme.type.subhead}>Use the invoice form to continue.</Text>
-        <PillButton label="Open the invoice form" onPress={() => openForm('/invoices/new')} />
+      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+        <AssistantHeader onClose={closeScreen} />
+        <View style={styles.fallback}>
+          <Text style={theme.type.headline}>The assistant is turned off.</Text>
+          <Text style={theme.type.subhead}>Use the invoice form to continue.</Text>
+          <PillButton label="Open the invoice form" onPress={() => openForm('/invoices/new')} />
+        </View>
       </View>
     );
   }
 
   if (!agreed && consent.data !== true) {
     return (
-      <AiConsentSheet
-        copy={ASSISTANT_CONSENT}
-        onAgree={async () => {
-          await recordAiConsent('assistant');
-          setAgreed(true);
-        }}
-        onDecline={() => openForm('/invoices/new')}
-      />
+      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+        <AssistantHeader onClose={closeScreen} />
+        <AiConsentSheet
+          copy={ASSISTANT_CONSENT}
+          onAgree={async () => {
+            await recordAiConsent('assistant');
+            setAgreed(true);
+          }}
+          onDecline={() => openForm('/invoices/new')}
+        />
+      </View>
     );
   }
 
@@ -566,131 +746,263 @@ export default function AssistantScreen() {
     ? nextPromptChips(latest.parts.map((entry) => entry.part).filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id])), drafts)
     : [];
 
+  const chooseStarter = (starter: typeof STARTERS[number]) => {
+    setTrayOpen(false);
+    if (starter.send) void submit(starter.text);
+    else setComposer(starter.text);
+  };
+
+  const jumpToEnd = () => {
+    followEnd.current = true;
+    setShowJump(false);
+    scrollRef.current?.scrollToEnd({ animated: true });
+  };
+
+  let lastAt: number | undefined;
+  const thread = items.map((item, index) => {
+    let stamp: string | null = null;
+    if (item.kind === 'user' && item.at !== undefined) {
+      if (lastAt === undefined || item.at - lastAt >= TIME_GAP_MS || index === 0) stamp = timeLabel(item.at);
+      lastAt = item.at;
+    }
+    return { item, stamp };
+  });
+
+  const starterChips = (label: string) => (
+    <View accessibilityLabel={label} style={styles.starterGrid}>
+      {STARTERS.map((starter) => (
+        <AppPressable
+          key={starter.label}
+          accessibilityRole="button"
+          accessibilityLabel={starter.label}
+          accessibilityHint={starter.send ? 'Sends this question' : 'Fills the message box for you to finish'}
+          onPress={() => chooseStarter(starter)}
+          style={({ pressed }) => [
+            styles.starter,
+            { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, minHeight: theme.control.touchTarget, opacity: pressed ? 0.8 : 1 },
+          ]}
+        >
+          <Feather name={starter.icon} size={15} color={theme.colors.accentText} />
+          <Text style={[theme.type.callout, styles.starterText]}>{starter.label}</Text>
+        </AppPressable>
+      ))}
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView
       style={[styles.screen, { backgroundColor: theme.colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
       accessibilityLabel="Assistant conversation"
     >
-      <ScrollView
-        ref={scrollRef}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.thread}
-        scrollEventThrottle={100}
-        onScroll={({ nativeEvent }) => {
-          const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-          followEnd.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
+      <AssistantHeader
+        onClose={closeScreen}
+        chats={{
+          count: sessions.length,
+          open: sessionsOpen,
+          onToggle: openSessions,
+          onNew: clearChat,
+          onDelete: removeChat,
+          canDelete: Boolean(conversationId) && !running,
         }}
-        onContentSizeChange={() => {
-          if (followEnd.current) scrollRef.current?.scrollToEnd({ animated: false });
-        }}
-      >
-        <View style={styles.sessions}>
-          <PillButton label="Chats" variant="ghost" onPress={openSessions} />
-          <PillButton label="New chat" variant="ghost" onPress={clearChat} />
-          <PillButton label="Delete chat" variant="ghost" disabled={!conversationId || running} onPress={removeChat} />
-        </View>
-        {items.length === 0 && !running ? (
-          <View style={styles.empty}>
-            <Text style={theme.type.title}>What are we invoicing today?</Text>
-            <Text style={theme.type.subhead}>Try “Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday”. I’ll ask for anything missing, and add the customer if they’re new.</Text>
-            <View style={styles.suggestRow}>
-              {STARTERS.map((starter) => (
+      />
+      <View style={styles.threadWrap}>
+        <ScrollView
+          ref={scrollRef}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.thread}
+          scrollEventThrottle={100}
+          onScroll={({ nativeEvent }) => {
+            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+            const fromEnd = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+            followEnd.current = fromEnd < 120;
+            setShowJump(fromEnd > 240);
+          }}
+          onContentSizeChange={() => {
+            if (followEnd.current) scrollRef.current?.scrollToEnd({ animated: false });
+          }}
+        >
+          {items.length === 0 && !running ? (
+            <View style={styles.empty}>
+              <View style={[styles.emptyMark, { backgroundColor: theme.colors.accentFill }]}>
+                <Feather name="zap" size={22} color={theme.colors.accentText} />
+              </View>
+              <Text style={[theme.type.title, styles.emptyTitle]}>What are we invoicing today?</Text>
+              <Text style={[theme.type.subhead, styles.emptyBody]}>Try “Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday”. I’ll ask for anything missing, and add the customer if they’re new.</Text>
+              {starterChips('Suggested prompts')}
+            </View>
+          ) : null}
+          {thread.map(({ item, stamp }) => (
+            <React.Fragment key={item.id}>
+              {stamp ? <Text style={[theme.type.caption, styles.stamp]}>{stamp}</Text> : null}
+              {item.kind === 'user' ? (
+                <View style={styles.userRow}>
+                  <View style={[styles.user, { backgroundColor: theme.colors.accent }]}>
+                    <Text style={[theme.type.body, styles.userText, { color: theme.colors.accentForeground }]}>{item.text}</Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.reply}>
+                  {item.status ? (
+                    <View style={styles.statusRow}>
+                      <ActivityIndicator size="small" color={theme.colors.textTertiary} />
+                      <Text style={theme.type.footnote}>{item.status}</Text>
+                    </View>
+                  ) : null}
+                  {item.preview ? (
+                    <View style={[styles.bubble, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                      <Text style={theme.type.body}>{item.preview}</Text>
+                    </View>
+                  ) : null}
+                  {item.parts.map((entry) => (
+                    <AssistantPartView
+                      key={entry.id}
+                      entry={entry}
+                      siblings={item.parts.map((sibling) => sibling.part)}
+                      savedInvoices={savedInvoices}
+                      latestProposalId={latestProposalId}
+                      drafts={drafts}
+                      savingId={savingId}
+                      conversationId={item.conversationId}
+                      onOpen={openForm}
+                      onPick={(field, option) => pick(item, field, option)}
+                      onDraft={(proposalId, next) => setDrafts((current) => ({ ...current, [proposalId]: next }))}
+                      onSave={(proposal) => { void save(item.conversationId, proposal); }}
+                    />
+                  ))}
+                </View>
+              )}
+            </React.Fragment>
+          ))}
+          {running ? (
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Assistant is working"
+              style={[styles.progress, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
+            >
+              <ActivityIndicator color={theme.colors.accent} />
+              <Text style={[theme.type.subhead, styles.progressText]}>Working on that{elapsed > 0 ? ` · ${elapsed}s` : ''}</Text>
+              <PillButton label="Cancel" variant="secondary" onPress={cancel} />
+            </View>
+          ) : null}
+          {notice ? <Text style={[theme.type.footnote, styles.notice]}>{notice}</Text> : null}
+          {failure ? (
+            <View accessibilityRole="alert" style={[styles.error, { backgroundColor: theme.colors.dangerFill }]}>
+              <Text style={[theme.type.body, { color: theme.colors.danger }]}>{failure.message}</Text>
+              <PillButton label="Open the invoice form" variant="secondary" onPress={() => openForm('/invoices/new')} />
+            </View>
+          ) : null}
+        </ScrollView>
+        {sessionsOpen ? (
+          <View
+            accessibilityLabel="Assistant chats"
+            style={[styles.drawer, elevatedShadow, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}
+          >
+            <Text style={[theme.type.section, styles.drawerTitle]}>Recent chats</Text>
+            {sessions.length === 0 ? (
+              <View style={styles.drawerEmpty}>
+                <Feather name="message-circle" size={20} color={theme.colors.textTertiary} />
+                <Text style={theme.type.subhead}>No saved chats yet.</Text>
+              </View>
+            ) : (
+              <ScrollView style={styles.drawerList} keyboardShouldPersistTaps="handled">
+                {sessions.map((session, index) => {
+                  const active = session.id === conversationId;
+                  return (
+                    <AppPressable
+                      key={session.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => chooseSession(session.id)}
+                      style={({ pressed }) => [
+                        styles.drawerRow,
+                        {
+                          backgroundColor: active ? theme.colors.accentFill : pressed ? theme.colors.fill : 'transparent',
+                          borderTopColor: theme.colors.separator,
+                          borderTopWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                        },
+                      ]}
+                    >
+                      <Feather name="message-square" size={15} color={active ? theme.colors.accentText : theme.colors.textSecondary} />
+                      <Text numberOfLines={1} style={[theme.type.body, styles.drawerLabel, active ? { color: theme.colors.accentText, fontWeight: '600' } : null]}>
+                        {assistantSessionLabel(session)}
+                      </Text>
+                    </AppPressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        ) : null}
+        {showJump ? (
+          <AppPressable
+            accessibilityRole="button"
+            accessibilityLabel="Scroll to latest"
+            onPress={jumpToEnd}
+            style={[styles.jump, groupedShadow, { backgroundColor: theme.colors.surfaceRaised, borderColor: theme.colors.border }]}
+          >
+            <Feather name="chevron-down" size={20} color={theme.colors.text} />
+          </AppPressable>
+        ) : null}
+      </View>
+      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {trayOpen ? starterChips('Quick prompts') : null}
+        {suggestedPrompts.length > 0 && !trayOpen ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestRow}>
+            <View accessibilityLabel="Suggested next prompts" style={styles.suggestRow}>
+              {suggestedPrompts.map((chip) => (
                 <AppPressable
-                  key={starter.label}
+                  key={chip.id}
                   accessibilityRole="button"
-                  accessibilityLabel={starter.label}
-                  onPress={() => (starter.send ? void submit(starter.text) : setComposer(starter.text))}
-                  style={[styles.suggest, { backgroundColor: theme.colors.fill, borderColor: theme.colors.border, minHeight: theme.control.default }]}
+                  accessibilityLabel={chip.text}
+                  onPress={() => setComposer(chip.text)}
+                  style={[styles.suggest, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, minHeight: theme.control.compact }]}
                 >
-                  <Text style={[theme.type.callout, { color: theme.colors.text }]}>{starter.label}</Text>
+                  <Text style={[theme.type.footnote, { color: theme.colors.text, fontWeight: '600' }]}>{chip.text}</Text>
                 </AppPressable>
               ))}
             </View>
-          </View>
+          </ScrollView>
         ) : null}
-        {sessionsOpen ? (
-          <View accessibilityLabel="Assistant chats">
-            {sessions.length === 0 ? <Text style={theme.type.body}>No saved chats yet.</Text> : sessions.map((session) => (
-              <AppPressable key={session.id} accessibilityRole="button" onPress={() => chooseSession(session.id)}>
-                <Text style={theme.type.body}>{assistantSessionLabel(session)}</Text>
-              </AppPressable>
-            ))}
-          </View>
-        ) : null}
-        {items.map((item) => item.kind === 'user' ? (
-          <View key={item.id} style={styles.userRow}>
-            <Text style={[theme.type.body, styles.user, { color: theme.colors.text, backgroundColor: theme.colors.fill }]}>{item.text}</Text>
-          </View>
-        ) : (
-          <View key={item.id} style={styles.reply}>
-            {item.status ? <Text style={theme.type.subhead}>{item.status}</Text> : null}
-            {item.preview ? <Text style={theme.type.body}>{item.preview}</Text> : null}
-            {item.parts.map((entry) => (
-              <AssistantPartView
-                key={entry.id}
-                entry={entry}
-                siblings={item.parts.map((sibling) => sibling.part)}
-                savedInvoices={savedInvoices}
-                latestProposalId={latestProposalId}
-                drafts={drafts}
-                savingId={savingId}
-                conversationId={item.conversationId}
-                onOpen={openForm}
-                onPick={(field, option) => pick(item, field, option)}
-                onDraft={(proposalId, next) => setDrafts((current) => ({ ...current, [proposalId]: next }))}
-                onSave={(proposal) => { void save(item.conversationId, proposal); }}
-              />
-            ))}
-          </View>
-        ))}
-        {running ? (
-          <View accessibilityRole="progressbar" accessibilityLabel="Assistant is working" style={styles.progress}>
-            <ActivityIndicator color={theme.colors.accent} />
-            <Text style={theme.type.body}>Working on that{elapsed > 0 ? ` · ${elapsed}s` : ''}</Text>
-            <PillButton label="Cancel" variant="secondary" onPress={cancel} />
-          </View>
-        ) : null}
-        {notice ? <Text style={theme.type.body}>{notice}</Text> : null}
-        {failure ? (
-          <View accessibilityRole="alert" style={[styles.error, { backgroundColor: theme.colors.dangerFill }]}>
-            <Text style={[theme.type.body, { color: theme.colors.danger }]}>{failure.message}</Text>
-            <PillButton label="Open the invoice form" variant="secondary" onPress={() => openForm('/invoices/new')} />
-          </View>
-        ) : null}
-      </ScrollView>
-      <View style={[styles.composer, { borderTopColor: theme.colors.separator, paddingBottom: Math.max(insets.bottom, 12) }]}>
-        {suggestedPrompts.length > 0 ? (
-          <View accessibilityLabel="Suggested next prompts" style={styles.suggestRow}>
-            {suggestedPrompts.map((chip) => (
-              <AppPressable
-                key={chip.id}
-                accessibilityRole="button"
-                accessibilityLabel={chip.text}
-                onPress={() => setComposer(chip.text)}
-                style={[styles.suggest, { backgroundColor: theme.colors.fill, borderColor: theme.colors.border, minHeight: theme.control.default }]}
-              >
-                <Text style={[theme.type.callout, { color: theme.colors.text }]}>{chip.text}</Text>
-              </AppPressable>
-            ))}
-          </View>
-        ) : null}
-        <View style={styles.composerRow}>
-        <TextInput
-          accessibilityLabel="Message"
-          value={composer}
-          onChangeText={setComposer}
-          editable={!running}
-          placeholder={items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
-          placeholderTextColor={theme.colors.textTertiary}
-          style={[styles.input, theme.type.body, { color: theme.colors.text, backgroundColor: theme.colors.fill, minHeight: theme.control.default }]}
-          multiline
-        />
-        <PillButton label="Ask" disabled={running || composer.trim().length === 0} onPress={() => { void submit(composer); }} />
+        <View style={[styles.pill, groupedShadow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <AppPressable
+            accessibilityRole="button"
+            accessibilityLabel="Quick prompts"
+            accessibilityState={{ expanded: trayOpen }}
+            onPress={() => setTrayOpen((open) => !open)}
+            hitSlop={4}
+            style={[styles.plus, { backgroundColor: trayOpen ? theme.colors.accentFill : theme.colors.fill }]}
+          >
+            <Feather name={trayOpen ? 'x' : 'plus'} size={18} color={trayOpen ? theme.colors.accentText : theme.colors.text} />
+          </AppPressable>
+          <TextInput
+            accessibilityLabel="Message"
+            value={composer}
+            onChangeText={setComposer}
+            editable={!running}
+            placeholder={items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
+            placeholderTextColor={theme.colors.textTertiary}
+            style={[styles.input, theme.type.body, { color: theme.colors.text }]}
+            multiline
+          />
+          <AppPressable
+            accessibilityRole="button"
+            accessibilityLabel="Ask"
+            disabled={running || composer.trim().length === 0}
+            onPress={() => { void submit(composer); }}
+            style={[
+              styles.send,
+              { backgroundColor: running || composer.trim().length === 0 ? theme.colors.fill : theme.colors.accent },
+            ]}
+          >
+            <Feather
+              name="arrow-up"
+              size={19}
+              color={running || composer.trim().length === 0 ? theme.colors.textTertiary : theme.colors.accentForeground}
+            />
+          </AppPressable>
         </View>
-        <Text style={theme.type.footnote}>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</Text>
+        <Text style={[theme.type.caption, styles.retention]}>Assistant messages and proposals older than 90 days are deleted, including archived chats. Saved invoices are kept.</Text>
       </View>
     </KeyboardAvoidingView>
   );
@@ -700,20 +1012,59 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   fallback: { flex: 1, justifyContent: 'center', gap: 12, padding: 20 },
-  thread: { padding: 20, gap: 16 },
-  sessions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  reply: { gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 8, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  headerSide: { minWidth: 112, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerCenter: { flex: 1, minWidth: 0, alignItems: 'center' },
+  headerRight: { justifyContent: 'flex-end' },
+  iconButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  chatsPill: { height: 36, minWidth: 36, borderRadius: 18, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderWidth: StyleSheet.hairlineWidth },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  titlePill: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 7, height: 34, borderRadius: 17, paddingHorizontal: 13, borderWidth: StyleSheet.hairlineWidth },
+  titleDot: { width: 7, height: 7, borderRadius: 4 },
+  titleText: { fontSize: 15, flexShrink: 1 },
+  drawer: { position: 'absolute', zIndex: 10, top: 8, left: 12, right: 12, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 8, maxHeight: 360 },
+  drawerTitle: { paddingHorizontal: 16, paddingVertical: 6 },
+  drawerList: { flexGrow: 0 },
+  drawerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 16, marginHorizontal: 6, borderRadius: 12 },
+  drawerLabel: { flex: 1 },
+  drawerEmpty: { alignItems: 'center', gap: 8, paddingVertical: 20 },
+  threadWrap: { flex: 1 },
+  thread: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 12 },
+  reply: { gap: 8, alignItems: 'stretch', maxWidth: '100%' },
+  bubble: { alignSelf: 'flex-start', maxWidth: '92%', borderRadius: 20, borderBottomLeftRadius: 6, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 10 },
+  // Multi-line / bulleted replies: give the bubble a definite width so bullet
+  // rows (flex: 1, no intrinsic width) wrap at the bubble edge and the bubble
+  // grows to contain every line instead of shrinking to the title's width.
+  bubbleBlock: { width: '92%' },
   userRow: { alignItems: 'flex-end' },
-  user: { maxWidth: '85%', borderRadius: 20, borderBottomRightRadius: 8, paddingHorizontal: 14, paddingVertical: 10, overflow: 'hidden' },
-  empty: { gap: 12, paddingTop: 12 },
-  picks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  chip: { borderRadius: 999, paddingHorizontal: 16, justifyContent: 'center' },
-  link: { minHeight: 48, justifyContent: 'center' },
-  progress: { gap: 8 },
+  user: { maxWidth: '82%', borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
+  userText: { lineHeight: 23 },
+  stamp: { alignSelf: 'center', marginTop: 4, letterSpacing: 0.2 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
+  empty: { gap: 12, paddingTop: 28, alignItems: 'center' },
+  emptyMark: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { textAlign: 'center', fontSize: 24 },
+  emptyBody: { textAlign: 'center', paddingHorizontal: 8 },
+  starterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  starter: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, maxWidth: '100%' },
+  starterText: { fontSize: 15, flexShrink: 1 },
+  pickCard: { alignSelf: 'stretch', borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingTop: 14, paddingBottom: 4, paddingHorizontal: 4, gap: 6 },
+  picks: { marginTop: 2 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: 12 },
+  pickLabel: { flex: 1 },
+  linkChip: { alignSelf: 'flex-start', maxWidth: '92%', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  linkLabel: { flexShrink: 1, fontSize: 15 },
+  progress: { alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, paddingVertical: 8 },
+  progressText: { flexShrink: 1 },
+  notice: { alignSelf: 'center', textAlign: 'center' },
   error: { borderRadius: 16, padding: 12, gap: 8 },
-  composer: { gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  suggestRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  suggest: { maxWidth: '100%', flexShrink: 1, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, justifyContent: 'center' },
-  input: { flex: 1, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, maxHeight: 160 },
+  jump: { position: 'absolute', right: 16, bottom: 12, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  composer: { gap: 8, paddingHorizontal: 12, paddingTop: 6 },
+  suggestRow: { flexDirection: 'row', gap: 8 },
+  suggest: { borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, justifyContent: 'center' },
+  pill: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, padding: 6 },
+  plus: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, minHeight: 36, maxHeight: 140, paddingHorizontal: 6, paddingTop: 7, paddingBottom: 7 },
+  send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  retention: { textAlign: 'center', fontWeight: '400', paddingHorizontal: 12 },
 });

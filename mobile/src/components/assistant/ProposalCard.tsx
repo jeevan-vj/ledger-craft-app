@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import type { AssistantProposal } from '@ledgercraft/contracts';
 import { ModernInput, PillButton } from '@/components/ui';
 import type { ProposalDraft } from '@/features/assistant/model/proposalDraft';
@@ -51,12 +52,27 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
 
   return (
     <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-      <Text style={theme.type.headline}>Invoice draft</Text>
-      <Text style={theme.type.footnote}>Nothing is saved until you tap Save draft.</Text>
-      <Text style={theme.type.footnote}>Customer</Text>
-      <Text style={theme.type.body} accessibilityLabel={draft.customerName ? `Customer ${draft.customerName}` : 'Customer needed'}>
-        {draft.customerName ?? 'Customer needed'}
-      </Text>
+      <View style={styles.header}>
+        <View style={[styles.headerIcon, { backgroundColor: theme.colors.accentFill }]}>
+          <Feather name="file-text" size={16} color={theme.colors.accentText} />
+        </View>
+        <View style={styles.headerText}>
+          <Text style={theme.type.headline}>Invoice draft</Text>
+          <Text style={theme.type.footnote}>Nothing is saved until you tap Save draft.</Text>
+        </View>
+        <View style={[styles.badge, { backgroundColor: ready ? theme.colors.successFill : theme.colors.warningFill }]}>
+          <Text style={[theme.type.caption, { color: ready ? theme.colors.success : theme.colors.warning }]}>{ready ? 'Ready' : 'Needs details'}</Text>
+        </View>
+      </View>
+      <View style={[styles.customer, { backgroundColor: theme.colors.fill }]}>
+        <Feather name="user" size={15} color={theme.colors.textSecondary} />
+        <View style={styles.headerText}>
+          <Text style={theme.type.footnote}>Customer</Text>
+          <Text style={theme.type.body} accessibilityLabel={draft.customerName ? `Customer ${draft.customerName}` : 'Customer needed'}>
+            {draft.customerName ?? 'Customer needed'}
+          </Text>
+        </View>
+      </View>
       {fieldMessage(preview, 'customerId') ? <Text style={[theme.type.footnote, { color: theme.colors.danger }]}>{fieldMessage(preview, 'customerId')}</Text> : null}
       <ModernInput
         label="Issue date"
@@ -103,7 +119,7 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
         const lineName = line.description || `line ${index + 1}`;
         const serverLine = preview.status === 'ready' ? preview.preview.lines[index] : undefined;
         return (
-          <View key={`${line.description}-${index}`} style={styles.line}>
+          <View key={`${line.description}-${index}`} style={[styles.line, { borderColor: theme.colors.separator }]}>
             <ModernInput
               label={`Description ${index + 1}`}
               value={line.description}
@@ -136,13 +152,13 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
         onChangeText={(notes) => onChange({ ...draft, notes })}
       />
       {priced ? (
-        <View accessibilityLabel={`Total ${moneyText(priced.total, proposal.currency)}`}>
+        <View accessibilityLabel={`Total ${moneyText(priced.total, proposal.currency)}`} style={[styles.totals, { borderTopColor: theme.colors.separator }]}>
           <Text style={theme.type.subhead}>Subtotal {moneyText(priced.subtotal, proposal.currency)}</Text>
           <Text style={theme.type.subhead}>GST {moneyText(priced.taxAmount, proposal.currency)}</Text>
           <Text style={[theme.type.headline, styles.total]}>{moneyText(priced.total, proposal.currency)}</Text>
         </View>
       ) : (
-        <View>
+        <View style={[styles.totals, { borderTopColor: theme.colors.separator }]}>
           <Text style={[theme.type.headline, { color: theme.colors.warning }]}>{unconfirmed ? 'Unconfirmed' : 'Incomplete'}</Text>
           {preview.status === 'error' ? <Text accessibilityRole="alert" style={[theme.type.subhead, { color: theme.colors.danger }]}>{preview.message}</Text> : (
             <Text style={theme.type.subhead}>
@@ -183,8 +199,14 @@ function pricedTotals(
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, padding: 16, gap: 12 },
+  card: { alignSelf: 'stretch', borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, padding: 16, gap: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  headerText: { flex: 1, gap: 2 },
+  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  customer: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
   gst: { gap: 8 },
-  line: { gap: 8 },
+  line: { gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+  totals: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 2 },
   total: { fontVariant: ['tabular-nums'] },
 });

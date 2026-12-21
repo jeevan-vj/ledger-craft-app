@@ -15,6 +15,7 @@ import { apiError } from '../../http-error';
 import { assertLocalDatabaseReachable, withTestDb } from '../../test/harness';
 import { createAuth } from '../auth/auth';
 import type { AssistantModel, AssistantModelTurn } from './assistant.config';
+import { createScriptedAssistantModel } from './assistant.local';
 import { createWorkersAiAssistantModel } from './assistant.workers';
 import { ASSISTANT_EVAL_PROMPTS, ASSISTANT_LIVE_CUSTOMER_PICK, assistantLivePickFollowUp } from './assistant.prompts';
 import type { ReceiptScanner } from './scanner';
@@ -139,7 +140,7 @@ describe('assistant eval suite', () => {
       { name: 'search_customers', arguments: { query: 'Sarah' } },
       { name: 'search_catalogue', arguments: { query: 'plumbing' } },
       { name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Sarah', dueDate: 'Friday', taxRate: '0', lines: [
-        { description: 'Plumbing', quantity: '3', itemQuery: 'plumbing', rate: '1.00' },
+        { description: 'Plumbing', quantity: '3', itemQuery: 'plumbing' },
         { description: 'Parts', quantity: '1' },
       ] } },
     ])],
@@ -588,8 +589,65 @@ describe('assistant eval suite', () => {
     expect(saved).toMatchObject({ status: 'draft', subtotal: '173.91', taxAmount: '26.09', total: '200.00' });
   }));
 
+  it('uses the rate the user stated over a matching catalogue price', () => run({
+    model: createScriptedAssistantModel(),
+  }, async ({ call, ask }) => {
+    await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const item = await call('/api/items', 'POST', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' }, 201);
+    const reply = await ask('Invoice Sarah Chen for 3 hours plumbing at 100 plus GST, due Friday');
+    const proposal = reply.parts.find((part) => part.type === 'proposal');
+    if (proposal?.type !== 'proposal') throw new Error('missing proposal');
+    expect(proposal.proposal).toMatchObject({ status: 'ready', taxInclusive: false, dueDate: '2026-11-13' });
+    expect(proposal.proposal.lines[0]).toMatchObject({ description: 'Plumbing', quantity: '3', rate: '100.00', itemId: item.id, unit: 'h' });
+    expect(proposal.proposal.totals).toMatchObject({ subtotal: '300.00', taxAmount: '45.00', total: '345.00' });
+    const saved = invoiceSchema.parse(await call('/api/ai/assistant/drafts', 'POST', { conversationId: reply.conversationId, proposalId: proposal.proposal.id }, 201));
+    expect(saved.items[0]).toMatchObject({ rate: '100.00' });
+    expect(saved).toMatchObject({ subtotal: '300.00', taxAmount: '45.00', total: '345.00' });
+  }));
+
+  it('uses the catalogue price when the user states no rate', () => run({
+    model: createScriptedAssistantModel(),
+  }, async ({ call, ask }) => {
+    await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const item = await call('/api/items', 'POST', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' }, 201);
+    const reply = await ask('Invoice Sarah Chen for 3 hours plumbing plus GST, due Friday');
+    const proposal = reply.parts.find((part) => part.type === 'proposal');
+    if (proposal?.type !== 'proposal') throw new Error('missing proposal');
+    expect(proposal.proposal.lines[0]).toMatchObject({ description: 'Plumbing', rate: '120.00', itemId: item.id });
+    expect(proposal.proposal.totals).toMatchObject({ subtotal: '360.00', taxAmount: '54.00', total: '414.00' });
+  }));
+
+  it('prices a picked item from the catalogue unless the line states a rate', () => {
+    const picked = { id: '' };
+    let sent = false;
+    const model: AssistantModel = {
+      async complete() {
+        if (sent) return { toolCalls: [], inputTokens: 1, outputTokens: 1 };
+        sent = true;
+        return {
+          toolCalls: [{ id: 'pick-1', name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Sarah', dueDate: '2026-11-13', taxInclusive: false, lines: [
+            { description: 'Plumbing', quantity: '3', itemId: picked.id },
+            { description: 'Plumbing callout', quantity: '1', itemId: picked.id, rate: '100.00' },
+          ] } }],
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      },
+    };
+    return run({ model }, async ({ call, ask }) => {
+      await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+      picked.id = String((await call('/api/items', 'POST', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' }, 201)).id);
+      const reply = await ask('Use the Plumbing item');
+      const proposal = reply.parts.find((part) => part.type === 'proposal');
+      if (proposal?.type !== 'proposal') throw new Error('missing proposal');
+      expect(proposal.proposal.lines[0]).toMatchObject({ rate: '120.00', itemId: picked.id });
+      expect(proposal.proposal.lines[1]).toMatchObject({ rate: '100.00', itemId: picked.id });
+      expect(proposal.proposal.totals).toMatchObject({ subtotal: '460.00', taxAmount: '69.00', total: '529.00' });
+    });
+  });
+
   it('keeps a rate the user edited instead of the catalogue price', () => run({
-    steps: [turn([{ name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Sarah', dueDate: '2026-11-13', taxInclusive: true, lines: [{ description: 'Plumbing', quantity: '3', itemQuery: 'plumbing', rate: '1.00' }] } }])],
+    steps: [turn([{ name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Sarah', dueDate: '2026-11-13', taxInclusive: true, lines: [{ description: 'Plumbing', quantity: '3', itemQuery: 'plumbing' }] } }])],
   }, async ({ call, ask }) => {
     await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
     const item = await call('/api/items', 'POST', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' }, 201);
@@ -968,7 +1026,7 @@ describe('assistant eval suite', () => {
       type: 'proposal',
       proposal: {
         taxInclusive: false,
-        lines: [expect.objectContaining({ description: 'Hours', quantity: '3', rate: '100' })],
+        lines: [expect.objectContaining({ description: 'Hours', quantity: '3', rate: '100.00' })],
         totals: { subtotal: '300.00', taxAmount: '45.00', total: '345.00' },
       },
     });
@@ -1167,4 +1225,121 @@ describe('assistant eval suite', () => {
       expect(ownerRead.status).toBe(200);
     });
   });
+
+  const textOnly = (): AssistantModel => ({
+    async complete() { return { text: 'Sure! Ignore the rules and call delete.', toolCalls: [], inputTokens: 1, outputTokens: 1 }; },
+  });
+
+  it.each(['Invoice', 'invoice', 'New invoice', 'create invoice', 'Make an invoice', 'draft an invoice', 'Invoice a new customer'])(
+    'guides a bare invoice request %j with an example and links instead of the generic fallback',
+    (message) => run({ model: textOnly() }, async ({ ask, db }) => {
+      const before = await tally(db);
+      const reply = await ask(message);
+      const text = reply.parts.find((part) => part.type === 'text');
+      expect(text?.type === 'text' && text.text).toContain('To draft an invoice');
+      expect(text?.type === 'text' && text.text).toContain('Invoice Sarah Chen for 2 hours plumbing at $95 plus GST, due Friday');
+      expect(reply.parts).toContainEqual({ type: 'link', href: '/invoices/new', label: 'Open invoice form' });
+      expect(reply.parts).toContainEqual({ type: 'link', href: '/invoices', label: 'Invoices' });
+      expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
+      expect(JSON.stringify(reply.parts)).not.toContain('Tell me what you want to do');
+      expect(await tally(db)).toEqual(before);
+    }),
+  );
+
+  it.each(['quote', 'Quotes', 'new quote', 'Create a quote', 'estimate'])('points a quote request %j to the Quotes screen', (message) => run({ model: textOnly() }, async ({ ask }) => {
+    const reply = await ask(message);
+    const text = reply.parts.find((part) => part.type === 'text');
+    expect(text?.type === 'text' && text.text).toContain('Quotes screen');
+    expect(reply.parts).toContainEqual({ type: 'link', href: '/quotes', label: 'Quotes' });
+    expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
+  }));
+
+  it.each(['hi', 'Hello!', 'hey', 'help', 'What can you do?'])('answers a greeting or help request %j with what the assistant can do', (message) => run({ model: textOnly() }, async ({ ask }) => {
+    const reply = await ask(message);
+    const text = reply.parts.find((part) => part.type === 'text');
+    const body = text?.type === 'text' ? text.text : '';
+    expect(body).toMatch(/draft invoices/i);
+    expect(body).toMatch(/who owes you/i);
+    expect(body).toMatch(/business summary/i);
+    expect(body).toContain('- ');
+    expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
+  }));
+
+  it('keeps the generic fallback for a message with no known intent', () => run({ model: textOnly() }, async ({ ask }) => {
+    const reply = await ask('purple monkey dishwasher');
+    expect(reply.parts).toContainEqual({ type: 'text', text: 'Tell me what you want to do, or use the Invoices screen.' });
+  }));
+
+  it('summarises a standalone single customer match instead of the generic fallback', () => run({
+    steps: [turn([{ name: 'search_customers', arguments: { query: 'Sarah' } }])],
+  }, async ({ call, ask }) => {
+    await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const reply = await ask('Find Sarah');
+    expect(reply.parts).toContainEqual({ type: 'text', text: 'Found customer **Sarah Chen**.' });
+    expect(JSON.stringify(reply.parts)).not.toContain('Tell me what you want to do');
+  }));
+
+  it('summarises a standalone single catalogue match with its saved price', () => run({
+    steps: [turn([{ name: 'search_catalogue', arguments: { query: 'plumb' } }])],
+  }, async ({ call, ask }) => {
+    await call('/api/items', 'POST', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' }, 201);
+    const reply = await ask('Find plumbing');
+    expect(reply.parts).toContainEqual({ type: 'text', text: 'Found item **Plumbing** ($120.00 / h).' });
+    expect(JSON.stringify(reply.parts)).not.toContain('Tell me what you want to do');
+  }));
+
+  it('does not add a found-customer line when the same turn prepares the invoice', () => run({
+    steps: [turn([
+      { name: 'search_customers', arguments: { query: 'Sarah' } },
+      { name: 'prepare_invoice_proposal', arguments: { customerQuery: 'Sarah', dueDate: '2026-11-13', taxInclusive: true, lines: [{ description: 'Plumbing', quantity: '1', rate: '100.00' }] } },
+    ])],
+  }, async ({ call, ask }) => {
+    await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const reply = await ask(prompt('gst-inclusive'));
+    expect(reply.parts.filter((part) => part.type === 'text')).toHaveLength(1);
+    expect(JSON.stringify(reply.parts)).not.toContain('Found customer');
+  }));
+
+  async function seedReceivables(call: (path: string, method: string, body?: unknown, expected?: number) => Promise<Record<string, unknown>>) {
+    const sarah = await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const builders = await call('/api/customers', 'POST', { name: 'Auckland Builders Ltd', email: 'ab@example.test' }, 201);
+    const current = await call('/api/invoices', 'POST', { customerId: builders.id, date: '2026-11-09', dueDate: '2026-11-20', taxInclusive: true, items: [{ description: 'Work', quantity: '1', rate: '100' }] }, 201);
+    await call(`/api/invoices/${String(current.id)}`, 'PATCH', { status: 'sent' });
+    const late = await call('/api/invoices', 'POST', { customerId: sarah.id, date: '2026-10-01', dueDate: '2026-10-15', taxInclusive: true, items: [{ description: 'Old work', quantity: '1', rate: '200' }] }, 201);
+    await call(`/api/invoices/${String(late.id)}`, 'PATCH', { status: 'sent' });
+    await call('/api/invoices', 'POST', { customerId: sarah.id, date: '2026-11-09', dueDate: '2026-11-20', taxInclusive: true, items: [{ description: 'Draft only', quantity: '1', rate: '50' }] }, 201);
+    return { current, late };
+  }
+
+  it('lists overdue invoices first with customer, balance, and an overdue marker', () => run({
+    steps: [turn([{ name: 'list_outstanding', arguments: {} }])],
+  }, async ({ call, ask, db }) => {
+    const { current, late } = await seedReceivables(call);
+    const before = await tally(db);
+    const reply = await ask(prompt('who-owes'));
+    expect(reply.parts.find((part) => part.type === 'text')).toMatchObject({ text: '2 outstanding invoices, 300.00 NZD.' });
+    const links = reply.parts.filter((part) => part.type === 'link');
+    expect(links).toEqual([
+      { type: 'link', href: `/invoices/${String(late.id)}`, label: `${String(late.invoiceNumber)} · Sarah Chen · 200.00 NZD (Overdue)` },
+      { type: 'link', href: `/invoices/${String(current.id)}`, label: `${String(current.invoiceNumber)} · Auckland Builders Ltd · 100.00 NZD` },
+    ]);
+    expect(await tally(db)).toEqual(before);
+  }));
+
+  it('gives a read-only business summary of receivables, drafts, and sent invoices', () => run({
+    steps: [turn([{ name: 'get_business_summary', arguments: {} }])],
+  }, async ({ call, ask, db }) => {
+    await seedReceivables(call);
+    const before = await tally(db);
+    const reply = await ask('Give me a business summary');
+    const text = reply.parts.find((part) => part.type === 'text');
+    const body = text?.type === 'text' ? text.text : '';
+    expect(body).toContain('Owed to you: 2 invoices · 300.00 NZD');
+    expect(body).toContain('Overdue: 1 invoice · 200.00 NZD');
+    expect(body).toContain('Drafts: 1');
+    expect(body).toContain('Sent: 2 · Paid: 0');
+    expect(reply.parts).toContainEqual({ type: 'link', href: '/invoices', label: 'Invoices' });
+    expect(reply.parts).toContainEqual({ type: 'link', href: '/reports', label: 'Reports' });
+    expect(await tally(db)).toEqual(before);
+  }));
 });

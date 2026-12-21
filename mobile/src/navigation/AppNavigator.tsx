@@ -69,7 +69,7 @@ function HomeNavigator() {
   const form = createFormHeaderOptions(colors);
   return <HomeStack.Navigator screenOptions={createListHeaderOptions(colors)}>
     <HomeStack.Screen name="DashboardHome" component={DashboardScreen} options={{ headerShown: false }} />
-    <HomeStack.Screen name="Assistant" component={AssistantScreen} options={{ ...form, title: 'Assistant' }} />
+    <HomeStack.Screen name="Assistant" component={AssistantScreen} options={{ ...form, title: 'Assistant', headerShown: false }} />
   </HomeStack.Navigator>;
 }
 function InvoiceNavigator() {
