@@ -29,6 +29,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
 }
 
+const REPLY_TO_PATTERN = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
+
+/** Only a single plain address is forwarded, so profile text cannot add headers or recipients. */
+export function replyToAddress(value?: string | null): string | undefined {
+  const address = value?.trim();
+  return address && address.length <= 254 && REPLY_TO_PATTERN.test(address) ? address : undefined;
+}
+
 function content(mail: InvoiceMail) {
   const label = mail.kind === 'statement' ? 'Customer statement' : mail.kind === 'quote' ? 'Quote' : mail.kind === 'reminder' ? 'Payment reminder for invoice' : 'Invoice';
   const amount = presentMoney(mail.amountDue, mail.currency);
@@ -53,6 +61,7 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
       throw apiError(503, 'EMAIL_UNAVAILABLE', 'Email is not configured');
     }
     const bodyContent = content(mail);
+    const replyTo = replyToAddress(mail.replyTo);
     let response: Response;
     try {
       response = await fetchImpl('https://api.resend.com/emails', {
@@ -69,6 +78,7 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
           subject: mail.subject ?? fallbackSubject,
           text: bodyContent.text,
           html: bodyContent.html,
+          ...(replyTo ? { reply_to: replyTo } : {}),
         }),
       });
     } catch {

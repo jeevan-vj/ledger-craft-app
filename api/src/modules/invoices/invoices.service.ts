@@ -307,7 +307,7 @@ export async function prepareInvoiceDeliveryInTx(tx: Database, ctx: { organisati
     const profile = await profileRepo.getBusinessProfile(tx, ctx.organisationId);
     assertGstBuyerInformation(profile, customer, invoice.currency, invoice.total, invoice.date, invoice);
     assertGstSellerReady(profile, invoice.date, invoice.taxAmount);
-    return { invoice, recipients: validRecipients, businessName: profile?.name ?? 'EasyBizInvoice' };
+    return { invoice, recipients: validRecipients, businessName: profile?.name ?? 'EasyBizInvoice', businessEmail: profile?.email ?? null };
 }
 
 export async function completeInvoiceDeliveryInTx(tx: Database, ctx: { organisationId: string; userId: string }, prepared: InvoiceDto): Promise<InvoiceDto> {
@@ -331,19 +331,35 @@ export async function completeInvoiceDeliveryInTx(tx: Database, ctx: { organisat
     return sent;
 }
 
+export type ManualDeliveryOptions = {
+  /** Resend Idempotency-Key for this attempt. Omit to give the attempt a fresh key. */
+  deliveryKey?: string;
+};
+
+/**
+ * Manual sends and reminders need a key per attempt: Resend caches a key for
+ * 24 hours and silently drops a repeat, so a static `invoice/<id>` key would
+ * swallow a deliberate resend. Scheduled and recurring jobs keep passing their
+ * own deterministic keys straight to the mailer.
+ */
+export function manualDeliveryKey(kind: 'invoice' | 'reminder', invoiceId: string, attempt: string = crypto.randomUUID()): string {
+  return `manual-${kind}/${invoiceId}/${attempt}`;
+}
+
 export async function sendInvoiceForUser(
   db: Database,
   userId: string,
   id: string,
   input: SendInvoiceRequest,
   mailer: InvoiceMailer,
+  options: ManualDeliveryOptions = {},
 ): Promise<InvoiceDto> {
   const prepared = await withOrganisationTx(db, userId, (tx, ctx) => prepareInvoiceDeliveryInTx(tx, ctx, id, input));
 
   if (mailer.availability === 'unavailable') {
     await mailer.sendInvoice({ invoiceId: prepared.invoice.id, invoiceNumber: prepared.invoice.invoiceNumber, to: prepared.recipients });
   }
-  const shared = await shareService.createShareForUser(db, userId, id, { templateName: 'classic' });
+  const shared = await shareService.createShareForUser(db, userId, id, { templateName: input.templateName ?? 'classic' });
 
   // Mail is after the create/update transaction. Status becomes sent only if the mailer accepts.
   try {
@@ -356,6 +372,8 @@ export async function sendInvoiceForUser(
       dueDate: prepared.invoice.dueDate,
       businessName: prepared.businessName,
       publicUrl: `${PUBLIC_APP_URL}/shared/invoice/${encodeURIComponent(shared.share.shareToken)}`,
+      deliveryKey: options.deliveryKey ?? manualDeliveryKey('invoice', prepared.invoice.id),
+      replyTo: prepared.businessEmail ?? undefined,
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status === 503) throw error;
@@ -374,6 +392,7 @@ export async function remindInvoiceForUser(
   id: string,
   input: RemindInvoiceRequest,
   mailer: InvoiceMailer,
+  options: ManualDeliveryOptions = {},
 ): Promise<InvoiceDto> {
   const prepared = await withOrganisationTx(db, userId, async (tx, ctx) => {
     const invoice = await invoicesRepo.getInvoice(tx, ctx.organisationId, id);
@@ -388,14 +407,14 @@ export async function remindInvoiceForUser(
     }
 
     const profile = await profileRepo.getBusinessProfile(tx, ctx.organisationId);
-    return { invoice, recipients: validRecipients, businessName: profile?.name ?? 'EasyBizInvoice' };
+    return { invoice, recipients: validRecipients, businessName: profile?.name ?? 'EasyBizInvoice', businessEmail: profile?.email ?? null };
   });
 
   if (mailer.availability === 'unavailable') {
     const sendReminder = mailer.sendReminder?.bind(mailer) ?? mailer.sendInvoice.bind(mailer);
     await sendReminder({ invoiceId: prepared.invoice.id, invoiceNumber: prepared.invoice.invoiceNumber, to: prepared.recipients });
   }
-  const shared = await shareService.createShareForUser(db, userId, id, { templateName: 'classic' });
+  const shared = await shareService.createShareForUser(db, userId, id, { templateName: input.templateName ?? 'classic' });
 
   try {
     const sendReminder = mailer.sendReminder?.bind(mailer) ?? mailer.sendInvoice.bind(mailer);
@@ -410,6 +429,8 @@ export async function remindInvoiceForUser(
       dueDate: prepared.invoice.dueDate,
       businessName: prepared.businessName,
       publicUrl: `${PUBLIC_APP_URL}/shared/invoice/${encodeURIComponent(shared.share.shareToken)}`,
+      deliveryKey: options.deliveryKey ?? manualDeliveryKey('reminder', prepared.invoice.id),
+      replyTo: prepared.businessEmail ?? undefined,
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status === 503) throw error;

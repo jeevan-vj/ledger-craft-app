@@ -67,7 +67,7 @@ export async function generateOccurrence(db: Database, template: ScheduledTempla
       const shared = await createInvoiceShareInTx(tx, ctx, document.id, { templateName: 'classic' });
       return { ...delivery, shared };
     });
-    try { await mailer.sendInvoice({ invoiceId: document.id, invoiceNumber: prepared.invoice.invoiceNumber, to: prepared.recipients, amountDue: prepared.invoice.balanceDue, currency: prepared.invoice.currency, dueDate: prepared.invoice.dueDate, businessName: prepared.businessName, publicUrl: `https://easybiz.iamjeevan.com/shared/invoice/${encodeURIComponent(prepared.shared.share.shareToken)}`, deliveryKey: `recurring-${key}` }); } catch (error) { if (error instanceof HTTPException && error.status === 503) throw error; throw new DeliveryFailure(document.id, 'Failed to send invoice email'); }
+    try { await mailer.sendInvoice({ invoiceId: document.id, invoiceNumber: prepared.invoice.invoiceNumber, to: prepared.recipients, amountDue: prepared.invoice.balanceDue, currency: prepared.invoice.currency, dueDate: prepared.invoice.dueDate, businessName: prepared.businessName, publicUrl: `https://easybiz.iamjeevan.com/shared/invoice/${encodeURIComponent(prepared.shared.share.shareToken)}`, deliveryKey: `recurring-${key}`, replyTo: prepared.businessEmail ?? undefined }); } catch (error) { if (error instanceof HTTPException && error.status === 503) throw error; throw new DeliveryFailure(document.id, 'Failed to send invoice email'); }
     const sent = await inTemplate((tx, ctx) => completeInvoiceDeliveryInTx(tx, ctx, invoiceSchema.parse(prepared.invoice)));
     return { document: sent, delivery: 'sent', deliveryMessage: null };
   } catch (error) {

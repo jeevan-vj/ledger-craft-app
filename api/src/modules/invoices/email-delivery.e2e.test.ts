@@ -70,7 +70,9 @@ describe('invoice delivery acceptance', () => {
         expect(accepted.status).toBe(200);
         expect(await accepted.json()).toMatchObject({ status: 'sent' });
         expect(received).toHaveLength(2);
-        expect(received[1].headers['idempotency-key']).toBe(`invoice/${invoice.id}`);
+        expect(received[1].headers['idempotency-key']).toMatch(new RegExp(`^manual-invoice/${invoice.id}/`));
+        expect(received[1].headers['idempotency-key']).not.toBe(received[0].headers['idempotency-key']);
+        expect(received[1].body).toMatchObject({ reply_to: 'owner@example.test' });
         expect(received[1].body.to).toEqual(['buyer@example.test']);
         expect(received[1].body.text).toContain('NZD 1,150.00');
         expect(received[1].body.text).toContain('Kauri Email Limited');

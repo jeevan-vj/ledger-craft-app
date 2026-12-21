@@ -135,7 +135,7 @@ const CreateInvoice = () => {
         templateName: values.templateName,
       });
       if (intent === 'send') {
-        await invoicesApi.send(created.id);
+        await invoicesApi.send(created.id, values.templateName ? { templateName: values.templateName } : {});
         await refreshInvoices();
         toast({
           title: "Invoice sent",

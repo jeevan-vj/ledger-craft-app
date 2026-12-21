@@ -12,8 +12,11 @@ export type InvoiceMail = {
   businessName?: string;
   publicUrl?: string;
   kind?: 'invoice' | 'quote' | 'reminder' | 'statement';
+  /** Resend Idempotency-Key. Manual sends pass a per-attempt key; scheduled jobs pass a deterministic one. */
   deliveryKey?: string;
   message?: string;
+  /** Business email for customer replies. Omitted from the provider payload unless it is a plain address. */
+  replyTo?: string;
 };
 
 export type InvoiceMailer = {

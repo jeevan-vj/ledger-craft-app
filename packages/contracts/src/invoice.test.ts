@@ -9,6 +9,7 @@ import {
   invoiceSchema,
   invoiceShareListResponseSchema,
   publicSharedInvoiceSchema,
+  remindInvoiceRequestSchema,
   revokeInvoiceSharesResponseSchema,
   sendInvoiceRequestSchema,
   shareInvoiceResponseSchema,
@@ -130,6 +131,13 @@ describe('invoice contracts', () => {
   it('accepts send recipients and rejects invalid emails', () => {
     expect(sendInvoiceRequestSchema.parse({ to: ['hello@nhcafe.nz'] }).to).toEqual(['hello@nhcafe.nz']);
     expect(sendInvoiceRequestSchema.safeParse({ to: ['not-an-email'] }).success).toBe(false);
+  });
+
+  it('accepts an optional share template on send and remind', () => {
+    expect(sendInvoiceRequestSchema.parse({ templateName: 'modern' }).templateName).toBe('modern');
+    expect(sendInvoiceRequestSchema.parse({}).templateName).toBeUndefined();
+    expect(sendInvoiceRequestSchema.safeParse({ templateName: '' }).success).toBe(false);
+    expect(remindInvoiceRequestSchema.parse({ subject: 'Reminder', html: '<p>Pay</p>', templateName: 'modern' }).templateName).toBe('modern');
   });
 
   it('accepts a share create body without ownership ids', () => {

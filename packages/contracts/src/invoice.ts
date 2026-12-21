@@ -108,6 +108,8 @@ export const updateInvoiceRequestSchema = z
 export const sendInvoiceRequestSchema = z
   .object({
     to: z.array(z.string().email()).max(5).optional(),
+    /** Template for the emailed share link. Defaults to classic. */
+    templateName: z.string().min(1).max(64).optional(),
   })
   .strict();
 
@@ -118,6 +120,8 @@ export const remindInvoiceRequestSchema = z
     html: z.string().min(1),
     reminderType: z.enum(['gentle', 'firm', 'final']).optional(),
     daysPastDue: z.number().int().optional(),
+    /** Template for the emailed share link. Defaults to classic. */
+    templateName: z.string().min(1).max(64).optional(),
   })
   .strict();
 

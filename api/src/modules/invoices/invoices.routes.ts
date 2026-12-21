@@ -16,11 +16,22 @@ import { hashIdempotencyPayload, parseIdempotencyKey } from './idempotency';
 import * as invoicesService from './invoices.service';
 import * as lifecycleService from './invoice-lifecycle.service';
 import { createUnavailableInvoiceMailer } from './mailer';
+import { limitPublicShareRequest } from './public-share-rate-limit';
 import * as shareService from './share';
 import { createFilesystemObjectStore } from '../storage/filesystem';
 
 const fallbackMailer = createUnavailableInvoiceMailer();
 const fallbackObjectStore = createFilesystemObjectStore();
+
+/**
+ * A client Idempotency-Key makes a retried request reuse its delivery key, so
+ * Resend dedupes it. It is hashed to stay inside Resend's 256-character limit.
+ * Without one, the service gives the attempt a fresh key.
+ */
+function manualDeliveryKeyFromHeader(header: string | undefined, kind: 'invoice' | 'reminder', invoiceId: string): string | undefined {
+  const key = parseIdempotencyKey(header);
+  return key ? invoicesService.manualDeliveryKey(kind, invoiceId, hashIdempotencyPayload(key)) : undefined;
+}
 
 export function invoiceRoutes() {
   const routes = new Hono<AppEnv>();
@@ -50,12 +61,16 @@ export function invoiceRoutes() {
     });
 
     routes.get(`${prefix}/public/invoices/:token`, async (c) => {
+      const limited = limitPublicShareRequest(c, 'public-invoice');
+      if (limited) return limited;
       const db = c.get('db');
       if (!db) throw new HTTPException(503, { message: 'Database unavailable' });
       return c.json(await shareService.getPublicSharedInvoice(db, c.req.param('token')));
     });
 
     routes.get(`${prefix}/public/invoices/:token/attachments/:attachmentId`, async (c) => {
+      const limited = limitPublicShareRequest(c, 'public-invoice-attachment');
+      if (limited) return limited;
       const db = c.get('db');
       if (!db) throw new HTTPException(503, { message: 'Database unavailable' });
       const attachment = await shareService.getPublicSharedAttachment(db, c.req.param('token'), c.req.param('attachmentId'));
@@ -175,14 +190,16 @@ export function invoiceRoutes() {
       }
       const input = sendInvoiceRequestSchema.parse(body ?? {});
       const mailer = c.get('invoiceMailer') ?? fallbackMailer;
-      return c.json(await invoicesService.sendInvoiceForUser(db, user.id, c.req.param('id'), input, mailer));
+      const deliveryKey = manualDeliveryKeyFromHeader(c.req.header('Idempotency-Key'), 'invoice', c.req.param('id'));
+      return c.json(await invoicesService.sendInvoiceForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey }));
     });
 
     routes.post(`${prefix}/invoices/:id/remind`, async (c) => {
       const { db, user } = await requireSession(c);
       const input = remindInvoiceRequestSchema.parse(await c.req.json());
       const mailer = c.get('invoiceMailer') ?? fallbackMailer;
-      return c.json(await invoicesService.remindInvoiceForUser(db, user.id, c.req.param('id'), input, mailer));
+      const deliveryKey = manualDeliveryKeyFromHeader(c.req.header('Idempotency-Key'), 'reminder', c.req.param('id'));
+      return c.json(await invoicesService.remindInvoiceForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey }));
     });
 
     routes.patch(`${prefix}/invoices/:id`, async (c) => {
