@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ReportsScreen from './ReportsScreen';
 import { useStore } from '@/store';
@@ -161,4 +162,52 @@ it('does not invent an earnings bridge when an older server omits accumulated ea
   (reportsApi.financial as jest.Mock).mockResolvedValue(report);
   const screen = renderScreen(); await screen.findByText('Share PDF'); fireEvent.press(screen.getByText('Balance sheet'));
   expect(screen.queryByText('Accumulated earnings (included in equity)')).toBeNull();
+});
+
+describe('mobile report layout on a 390-402pt iPhone', () => {
+  beforeEach(()=>{(reportsApi.financial as jest.Mock).mockResolvedValue(report);});
+  const period=(from:string,to:string,label:string)=>({from,to,label,profitLoss:{rows:[],revenue:'12345.67',expenses:'740.00',netIncome:'11605.67'},cashFlow:{rows:[],openingCash:'0.00',inflows:'1234567.89',outflows:'0.00',netCashFlow:'1234567.89',closingCash:'1234567.89'}});
+  const columnsReport={...report,meta:{...report.meta,basis:'cash' as const},columns:{mode:'month' as const,periods:[period('2026-01-01','2026-01-31','Jan 2026'),period('2026-02-01','2026-02-28','Feb 2026')]}};
+
+  it('bleeds the period table to the screen edges and sizes columns for full headers and currency values', async () => {
+    (reportsApi.financial as jest.Mock).mockResolvedValue(columnsReport);
+    const screen=renderScreen();await screen.findByText('Share PDF');fireEvent.press(screen.getByText('Cash flow'));
+    const table=screen.getByLabelText('Report period columns');
+    expect(StyleSheet.flatten(table.props.style)).toEqual(expect.objectContaining({marginHorizontal:-20}));
+    expect(StyleSheet.flatten(table.props.contentContainerStyle)).toEqual(expect.objectContaining({paddingHorizontal:20}));
+    for(const header of ['Revenue / inflows','Expenses / outflows','Net income / cash flow']){
+      const text=screen.getByText(header);expect(text.props.numberOfLines).toBeUndefined();expect(StyleSheet.flatten(text.props.style).width).toBeGreaterThanOrEqual(144);
+    }
+    const amount=screen.getAllByText('$1,234,567.89')[0];
+    expect(amount.props.numberOfLines).toBe(1);
+    expect(StyleSheet.flatten(amount.props.style)).toEqual(expect.objectContaining({width:expect.any(Number),textAlign:'right',fontVariant:['tabular-nums']}));
+    expect(StyleSheet.flatten(amount.props.style).width).toBeGreaterThanOrEqual(144);
+  });
+
+  it('gives the report chip strips breathing room at both screen edges', async () => {
+    const screen=renderScreen();await screen.findByText('Share PDF');
+    for(const label of ['Quarterly columns','Receivables aging','Payables aging']){
+      const chip=screen.getByText(label);expect(chip.props.numberOfLines).toBe(1);
+    }
+    const strips=screen.UNSAFE_getAllByType(ScrollView).filter(view=>view.props.horizontal&&view.props.accessibilityLabel!=='Report period columns');
+    expect(strips.length).toBeGreaterThanOrEqual(3);
+    for(const strip of strips){expect(StyleSheet.flatten(strip.props.style)).toEqual(expect.objectContaining({marginHorizontal:-20}));expect(StyleSheet.flatten(strip.props.contentContainerStyle)).toEqual(expect.objectContaining({paddingHorizontal:20}));}
+  });
+
+  it('shows the running balance of a credit-normal revenue account as its natural balance, matching the report row', async () => {
+    const revenueRow={accountId:'22222222-2222-4222-8222-222222222222',accountNumber:'4000',accountName:'Sales',accountClass:'revenue' as const,debit:'0.00',credit:'1739.13',balance:'1739.13'};
+    (reportsApi.financial as jest.Mock).mockResolvedValue({...report,profitLoss:{...report.profitLoss,rows:[revenueRow]}});
+    (reportsApi.generalLedger as jest.Mock).mockResolvedValueOnce({lines:[{journalEntryId:'33333333-3333-4333-8333-333333333333',entryNumber:'JE-1',date:'2026-03-01',description:'Invoice INV-1',referenceType:'invoice',referenceId:null,accountId:revenueRow.accountId,accountNumber:'4000',accountName:'Sales',debit:'0.00',credit:'1739.13',runningBalance:'-1739.13'}]});
+    const screen=renderScreen();await screen.findByText('Share PDF');
+    fireEvent.press(screen.getByLabelText('View Sales journal lines'));
+    expect(await screen.findByText('Debit $0.00 · Credit $1,739.13 · Running $1,739.13')).toBeTruthy();
+  });
+
+  it('keeps debit-normal asset running balances exactly as the server sent them', async () => {
+    (reportsApi.financial as jest.Mock).mockResolvedValue({...report,trialBalance:{...report.trialBalance,rows:[{...accountRow,openingDebit:'0.00',openingCredit:'0.00',closingDebit:'50.00',closingCredit:'0.00'}]}});
+    (reportsApi.generalLedger as jest.Mock).mockResolvedValueOnce({lines:[{journalEntryId:'33333333-3333-4333-8333-333333333333',entryNumber:'JE-2',date:'2026-03-01',description:'Refund',referenceType:null,referenceId:null,accountId:accountRow.accountId,accountNumber:'1200',accountName:'Accounts Receivable',debit:'0.00',credit:'50.00',runningBalance:'-50.00'}]});
+    const screen=renderScreen();await screen.findByText('Share PDF');fireEvent.press(screen.getByText('Trial balance'));
+    fireEvent.press(screen.getByLabelText('View Accounts Receivable journal lines'));
+    expect(await screen.findByText('Debit $0.00 · Credit $50.00 · Running -$50.00')).toBeTruthy();
+  });
 });

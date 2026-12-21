@@ -10,6 +10,8 @@ interface FilterPillsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   labels?: Partial<Record<T, string>>;
+  /** Parent horizontal padding to bleed through, so the strip scrolls edge to edge with matching end padding. */
+  edgeInset?: number;
 }
 
 export function FilterPills<T extends string>({
@@ -17,6 +19,7 @@ export function FilterPills<T extends string>({
   value,
   onChange,
   labels,
+  edgeInset,
 }: FilterPillsProps<T>) {
   const theme = useTheme();
   const { colors: palette, type } = theme;
@@ -25,8 +28,8 @@ export function FilterPills<T extends string>({
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-      style={styles.scroller}
+      contentContainerStyle={[styles.row, edgeInset !== undefined && { paddingHorizontal: edgeInset }]}
+      style={[styles.scroller, edgeInset !== undefined && { marginHorizontal: -edgeInset }]}
     >
       <View style={styles.track} accessibilityRole="tablist">
         {options.map((option) => {
@@ -48,7 +51,7 @@ export function FilterPills<T extends string>({
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={[styles.label, active && styles.labelActive]}>{label}</Text>
+              <Text numberOfLines={1} style={[styles.label, active && styles.labelActive]}>{label}</Text>
             </AppPressable>
           );
         })}
