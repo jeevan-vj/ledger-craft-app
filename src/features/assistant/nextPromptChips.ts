@@ -1,6 +1,15 @@
-import type { AssistantPart, AssistantProposal } from '@ledgercraft/contracts';
+import type { AssistantPart, AssistantProposal, AssistantSuggestedReply } from '@ledgercraft/contracts';
 
 export type NextPromptChip = { id: string; text: string };
+
+/** The server's tappable next replies in a turn: the last suggested_replies part, if any. */
+export function suggestedRepliesOf(parts: readonly AssistantPart[]): AssistantSuggestedReply[] {
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part.type === 'suggested_replies') return part.replies;
+  }
+  return [];
+}
 
 export type NextPromptDraft = {
   customerId: string | null;

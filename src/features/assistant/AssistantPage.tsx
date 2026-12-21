@@ -13,7 +13,7 @@ import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type Pr
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
 import { assistantConversationKey, assistantSessionLabel, assistantTurnKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
-import { nextPromptChips } from './nextPromptChips';
+import { nextPromptChips, suggestedRepliesOf } from './nextPromptChips';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { GuidedQuestionCard } from './GuidedQuestionCard';
 import { NewCustomerCard } from './NewCustomerCard';
@@ -38,22 +38,59 @@ function AssistantFallback() {
   );
 }
 
-function CustomerPicks({ prompt, options, onPick }: {
+type PickOption = { id?: string; label?: string; subtitle?: string };
+
+function PickButton({ option, index, onPick }: { option: PickOption; index: number; onPick: (option: { id: string; label: string }) => void }) {
+  const letter = String.fromCharCode(65 + (index % 26));
+  const id = option.id ?? '';
+  const label = option.label ?? '';
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left"
+      aria-label={label}
+      title={option.subtitle}
+      onClick={() => onPick({ id, label })}
+    >
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-semibold text-foreground">{letter}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-medium">{label}</span>
+        {option.subtitle ? <span className="truncate text-xs font-normal text-muted-foreground">{option.subtitle}</span> : null}
+      </span>
+    </Button>
+  );
+}
+
+function CustomerPicks({ prompt, options, customLabel, onPick }: {
   prompt: string;
-  options: { id: string; label: string }[];
+  options: PickOption[];
+  customLabel?: string;
   onPick: (option: { id: string; label: string }) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  if (adding) return <NewCustomerCard name="" intro="Add a new customer" onCreated={(customer) => onPick({ id: customer.id, label: customer.name })} />;
-  return (
-    <div className="space-y-2" role="group" aria-label={prompt}>
-      <p className="text-sm font-medium text-foreground">{prompt}</p>
-      <div className="flex flex-wrap gap-2">
-        {options.map((option) => (
-          <Button key={option.id} type="button" variant="outline" size="sm" onClick={() => onPick(option)}>{option.label}</Button>
-        ))}
-        <Button type="button" variant="secondary" size="sm" onClick={() => setAdding(true)}>+ New customer</Button>
+  if (adding) {
+    return (
+      <div className="space-y-2">
+        <NewCustomerCard name="" intro="Add a new customer" onCreated={(customer) => onPick({ id: customer.id, label: customer.name })} />
+        <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>Not now</Button>
       </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <div className="space-y-2 rounded-2xl border bg-card p-3.5 shadow-sm" role="group" aria-label={prompt}>
+        <p className="text-sm font-semibold text-foreground">{prompt}</p>
+        <div className="flex flex-col gap-1.5">
+          {options.map((option, index) => <PickButton key={option.id ?? index} option={option} index={index} onPick={onPick} />)}
+          <Button type="button" variant="secondary" size="sm" className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2" onClick={() => setAdding(true)}>
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">+</span>
+            <span>{(customLabel ?? '+ New customer').replace(/^\+\s*/, '')}</span>
+          </Button>
+        </div>
+      </div>
+      <p className="px-1 text-xs text-muted-foreground">Or answer in the chat below</p>
     </div>
   );
 }
@@ -68,6 +105,7 @@ function AssistantParts({
   onDraft,
   onSave,
   onPick,
+  onPrefill,
 }: {
   parts: AssistantPart[];
   drafts: Record<string, ProposalDraft>;
@@ -79,6 +117,8 @@ function AssistantParts({
   onSave: (proposal: AssistantProposal) => void;
   /** `proposalId` is the proposal in the same reply as the pick, or null when that reply has none. */
   onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }, proposalId?: string | null) => void;
+  /** Puts text in the composer for the owner to finish. */
+  onPrefill: (text: string) => void;
 }) {
   let ownProposalId: string | null = null;
   for (const part of parts) if (part.type === 'proposal') ownProposalId = part.proposal.id;
@@ -109,26 +149,35 @@ function AssistantParts({
             />
           );
         }
+        // Shown under the latest reply instead.
+        if (part.type === 'suggested_replies') return null;
         if (part.type === 'quick_picks') {
           if (part.field === 'customerId') {
-            return <CustomerPicks key={`picks-${index}`} prompt={part.prompt} options={part.options.map((option) => ({ id: String(option.id), label: String(option.label) }))} onPick={(option) => onPick('customerId', option, ownProposalId)} />;
+            return (
+              <CustomerPicks
+                key={`picks-${index}`}
+                prompt={part.prompt}
+                options={part.options}
+                customLabel={part.allowCustom?.action === 'new_customer' ? part.allowCustom.label : undefined}
+                onPick={(option) => onPick('customerId', option, ownProposalId)}
+              />
+            );
           }
           return (
-            <div key={`picks-${index}`} className="space-y-2" role="group" aria-label={part.prompt}>
-              <p className="text-sm font-medium text-foreground">{part.prompt}</p>
-              <div className="flex flex-wrap gap-2">
-                {part.options.map((option) => (
-                  <Button
-                    key={option.id}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onPick(part.field, { id: option.id, label: option.label })}
-                  >
-                    {option.label}
-                  </Button>
-                ))}
+            <div key={`picks-${index}`} className="space-y-1.5">
+              <div className="space-y-2 rounded-2xl border bg-card p-3.5 shadow-sm" role="group" aria-label={part.prompt}>
+                <p className="text-sm font-semibold text-foreground">{part.prompt}</p>
+                <div className="flex flex-col gap-1.5">
+                  {part.options.map((option, optionIndex) => <PickButton key={option.id ?? optionIndex} option={option} index={optionIndex} onPick={(picked) => onPick(part.field, picked)} />)}
+                  {part.allowCustom?.action === 'custom_item' ? (
+                    <Button type="button" variant="secondary" size="sm" className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2" onClick={() => onPrefill('For ')}>
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">+</span>
+                      <span>{part.allowCustom.label.replace(/^\+\s*/, '')}</span>
+                    </Button>
+                  ) : null}
+                </div>
               </div>
+              <p className="px-1 text-xs text-muted-foreground">Or answer in the chat below</p>
             </div>
           );
         }
@@ -622,9 +671,28 @@ export function AssistantPage() {
   }
   const latestDraft = latestProposalId ? drafts[latestProposalId] : undefined;
   const guiding = Boolean(latestProposalId && !savedInvoices[latestProposalId] && latestDraft && nextGuidedQuestion(latestDraft));
-  const suggestedPrompts = !pending && !error && !guiding && message.trim() === '' && latest?.role === 'assistant'
-    ? nextPromptChips(latest.parts.filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id])), drafts)
+  const latestParts = latest?.role === 'assistant'
+    ? latest.parts.filter((part) => !(part.type === 'proposal' && savedInvoices[part.proposal.id]))
     : [];
+  const replyBarOpen = !pending && !error && message.trim() === '' && latest?.role === 'assistant';
+  // Server replies continue from what the server last proposed; once the proposal is edited
+  // on screen the guided card carries on locally, so a tap cannot drop the edit.
+  const latestEdited = latestParts.some((part) => part.type === 'proposal' && Boolean(drafts[part.proposal.id]) && proposalIsDirty(part.proposal, drafts[part.proposal.id]));
+  const latestSaved = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'proposal' && Boolean(savedInvoices[part.proposal.id]));
+  const serverReplies = replyBarOpen && !latestEdited && !latestSaved ? suggestedRepliesOf(latestParts) : [];
+  const suggestedPrompts = replyBarOpen && !guiding && serverReplies.length === 0
+    ? nextPromptChips(latestParts, drafts)
+    : [];
+
+  const prefill = (text: string) => {
+    setMessage(text);
+    window.setTimeout(() => {
+      const box = composerRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }, 0);
+  };
   const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
   const statusText = [...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request';
 
@@ -633,13 +701,7 @@ export function AssistantPage() {
       void ask(starter.text);
       return;
     }
-    setMessage(starter.text);
-    window.setTimeout(() => {
-      const box = composerRef.current;
-      if (!box) return;
-      box.focus();
-      box.setSelectionRange(box.value.length, box.value.length);
-    }, 0);
+    prefill(starter.text);
   };
 
   return (
@@ -718,6 +780,7 @@ export function AssistantPage() {
                   onDraft={(proposal, draft) => setDrafts((current) => ({ ...current, [proposal.id]: draft }))}
                   onSave={save}
                   onPick={onPick}
+                  onPrefill={prefill}
                 />
               </>
             )}
@@ -734,6 +797,26 @@ export function AssistantPage() {
           </p>
         )}
         {cancelledNote ? <p className="text-sm text-muted-foreground">{cancelledNote}</p> : null}
+        {serverReplies.length > 0 ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested replies">
+            {serverReplies.map((reply, index) => (
+              <Button
+                key={`${index}:${reply.label}`}
+                type="button"
+                variant={reply.mode === 'prefill' ? 'outline' : 'secondary'}
+                size="sm"
+                className="h-auto min-h-9 max-w-full whitespace-normal rounded-full text-left"
+                title={reply.mode === 'prefill' ? 'Fills the message box for you to finish' : 'Sends this reply'}
+                onClick={() => {
+                  if (reply.mode === 'prefill') prefill(reply.message);
+                  else void ask(reply.message);
+                }}
+              >
+                {reply.label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         {suggestedPrompts.length > 0 ? (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
             {suggestedPrompts.map((chip) => (

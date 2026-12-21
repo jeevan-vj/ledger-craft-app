@@ -25,7 +25,7 @@ import { apiFetch, apiRequest, AuthApiError, rejectFailedResponse } from '@/feat
 import { takeAssistantSseEvents } from '@/features/assistant/model/assistantStream';
 
 /** Newer reply parts this client can show; the API sends older apps plain text instead. */
-const CLIENT_PARTS = 'parts=new_customer';
+const CLIENT_PARTS = 'parts=new_customer,suggested_replies';
 
 const savedDraftSchema = invoiceSchema.pick({ id: true, status: true });
 

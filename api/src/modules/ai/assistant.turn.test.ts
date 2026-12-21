@@ -1,7 +1,9 @@
+import type { AssistantPart, AssistantTurnResponse } from '@ledgercraft/contracts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assertLocalDatabaseReachable } from '../../test/harness';
 import { ASSISTANT_DEFAULTS, resolveAssistantTurnBudget, type AssistantModel } from './assistant.config';
-import { assistantToolCallKey, dedupeAssistantParts, isExpenseRequest } from './assistant.loop';
+import { arrangeSuggestedReplies, assistantToolCallKey, dedupeAssistantParts, isExpenseRequest } from './assistant.loop';
+import { createScriptedAssistantModel } from './assistant.local';
 import { assistantRows, withAssistantClient } from './assistant.turn.fixture';
 
 describe('assistant turn budget', () => {
@@ -52,6 +54,41 @@ describe('assistant repeated tool results', () => {
       .not.toBe(assistantToolCallKey('search_customers', {}));
     expect(assistantToolCallKey('search_customers', { query: 'Sarah' }))
       .not.toBe(assistantToolCallKey('search_customers', { query: 'Jones' }));
+  });
+});
+
+describe('assistant suggested replies in a turn', () => {
+  const plusGst = { type: 'suggested_replies' as const, replies: [{ label: 'Plus GST', message: 'Plus GST', mode: 'send' as const }] };
+  const summary = { type: 'suggested_replies' as const, replies: [{ label: 'Business summary', message: 'Give me a business summary', mode: 'send' as const }] };
+  const text = { type: 'text' as const, text: 'Some invoice details are still missing.' };
+  const proposal = (status: 'ready' | 'needs_input') => ({
+    type: 'proposal' as const,
+    proposal: {
+      id: '11111111-1111-4111-8111-111111111111',
+      kind: 'invoice' as const,
+      status,
+      customerId: null,
+      customerName: null,
+      date: '2026-11-09',
+      dueDate: null,
+      taxInclusive: null,
+      taxRate: '15',
+      currency: 'NZD',
+      notes: null,
+      lines: [{ description: 'Labour', quantity: '1', rate: '90.00', unit: null, itemId: null, missing: [] }],
+      missing: [],
+      totals: null,
+      actions: { saveDraft: true as const, send: false as const },
+    },
+  });
+
+  it('keeps only the latest suggested replies, after everything else', () => {
+    expect(arrangeSuggestedReplies([summary, text, plusGst, proposal('needs_input')])).toEqual([text, proposal('needs_input'), plusGst]);
+    expect(arrangeSuggestedReplies([text])).toEqual([text]);
+  });
+
+  it('drops needs-input replies once the proposal is ready', () => {
+    expect(arrangeSuggestedReplies([text, plusGst, proposal('ready')])).toEqual([text, proposal('ready')]);
   });
 });
 
@@ -134,4 +171,105 @@ describe('assistant turn idempotency', () => {
       expect(rows.events.filter((event) => event.action === 'turn')).toHaveLength(2);
     });
   });
+});
+
+type GuidedReply = AssistantTurnResponse & { error?: { code: string; message: string } };
+type AssistantApp = Parameters<Parameters<typeof withAssistantClient>[1]>[0]['app'];
+
+function guidedClient(app: AssistantApp, cookie: string) {
+  const jsonHeaders = { Origin: 'http://localhost:8080', 'Content-Type': 'application/json', Cookie: cookie };
+  let conversationId: string | undefined;
+  const call = async (path: string, body: unknown) => {
+    const response = await app.request(path, { method: 'POST', headers: jsonHeaders, body: JSON.stringify(body) });
+    return { status: response.status, json: await response.json() as unknown };
+  };
+  const ask = async (message: string): Promise<GuidedReply> => {
+    const reply = await call('/api/ai/assistant?parts=new_customer,suggested_replies', conversationId ? { conversationId, message } : { message });
+    expect(reply.status, message).toBe(200);
+    const json = reply.json as GuidedReply;
+    conversationId = json.conversationId;
+    return json;
+  };
+  return { call, ask };
+}
+
+function partsOfType<T extends AssistantPart['type']>(reply: GuidedReply, type: T): Array<Extract<AssistantPart, { type: T }>> {
+  return reply.parts.filter((part): part is Extract<AssistantPart, { type: T }> => part.type === type);
+}
+
+describe('assistant guided invoice flow with the scripted model', () => {
+  beforeAll(async () => { await assertLocalDatabaseReachable(); });
+
+  it('walks from a bare request to a ready proposal by taps alone, saving nothing', () => (
+    withAssistantClient({ model: createScriptedAssistantModel() }, async ({ app, cookie, db }) => {
+      const { call, ask } = guidedClient(app, cookie);
+      expect((await call('/api/customers', { name: 'Sarah Chen', email: 'sarah@example.test' })).status).toBe(201);
+      expect((await call('/api/items', { name: 'Plumbing', type: 'service', salePrice: '120.00', unit: 'h' })).status).toBe(201);
+
+      const start = await ask('Draft an invoice');
+      const [customers] = partsOfType(start, 'quick_picks');
+      expect(customers).toMatchObject({
+        field: 'customerId',
+        prompt: 'Who is this invoice for?',
+        options: [{ label: 'Sarah Chen', subtitle: 'sarah@example.test' }],
+        allowCustom: { action: 'new_customer', label: '+ New customer' },
+      });
+
+      const picked = await ask('Use customer Sarah Chen');
+      expect(partsOfType(picked, 'text').map((part) => part.text)).toContain('Found customer **Sarah Chen**.');
+      const [items] = partsOfType(picked, 'quick_picks');
+      expect(items).toMatchObject({ field: 'itemId', prompt: 'What are you invoicing for?', allowCustom: { action: 'custom_item', label: '+ Custom item' } });
+      expect(items.options[0]).toMatchObject({ label: 'Plumbing' });
+      expect(items.options[0].subtitle).toMatch(/^\$120(\.00)? \/ h$/);
+
+      const item = await ask('Use item Plumbing');
+      const [first] = partsOfType(item, 'proposal');
+      expect(first.proposal).toMatchObject({ status: 'needs_input', customerName: 'Sarah Chen', taxInclusive: null });
+      expect(first.proposal.lines[0]).toMatchObject({ description: 'Plumbing', itemId: items.options[0].id });
+      expect(first.proposal.lines[0].rate).toMatch(/^120(\.00)?$/);
+      expect(item.parts.at(-1)).toEqual({
+        type: 'suggested_replies',
+        replies: [{ label: 'Plus GST', message: 'Plus GST', mode: 'send' }, { label: 'Including GST', message: 'Including GST', mode: 'send' }],
+      });
+
+      const taxed = await ask('Plus GST');
+      const [second] = partsOfType(taxed, 'proposal');
+      expect(second.proposal).toMatchObject({ status: 'needs_input', taxInclusive: false, missing: ['dueDate'] });
+      expect(taxed.parts.at(-1)).toMatchObject({ type: 'suggested_replies', replies: [{ message: 'Due in 7 days' }, { message: 'Due in 14 days' }, { message: 'Due Friday' }] });
+
+      const due = await ask('Due in 7 days');
+      const [ready] = partsOfType(due, 'proposal');
+      const expectedDue = new Date(Date.parse(`${ready.proposal.date}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+      expect(ready.proposal).toMatchObject({ status: 'ready', customerName: 'Sarah Chen', taxInclusive: false, dueDate: expectedDue, missing: [] });
+      expect(ready.proposal.totals).not.toBeNull();
+      expect(partsOfType(due, 'suggested_replies')).toEqual([]);
+
+      const rows = await assistantRows(db);
+      expect(rows.invoices).toBe(0);
+      expect(rows.journals).toBe(0);
+    })
+  ));
+
+  it('offers the add-customer card to a business with no customers, and plain text to older apps', () => (
+    withAssistantClient({ model: createScriptedAssistantModel() }, async ({ app, cookie, post }) => {
+      const { ask } = guidedClient(app, cookie);
+      const reply = await ask('Draft an invoice');
+      expect(reply.parts).toEqual([{ type: 'new_customer', name: '' }]);
+      const older = await post({ message: 'Draft an invoice' });
+      expect(older.json.parts).toEqual([{ type: 'text', text: "You don't have any customers yet. Add one under Customers, then ask again." }]);
+    })
+  ));
+
+  it('offers to add an unknown customer with a way back to the picker, without creating one', () => (
+    withAssistantClient({ model: createScriptedAssistantModel() }, async ({ app, cookie, db }) => {
+      const { ask } = guidedClient(app, cookie);
+      const reply = await ask('Invoice Mike Ross');
+      expect(reply.parts).toEqual([
+        { type: 'new_customer', name: 'Mike Ross' },
+        { type: 'suggested_replies', replies: [{ label: 'Pick existing customer', message: 'Pick an existing customer', mode: 'send' }] },
+      ]);
+      const rows = await assistantRows(db);
+      expect(rows.invoices).toBe(0);
+    })
+  ));
 });

@@ -1,6 +1,6 @@
 import React from 'react';
-import { KeyboardAvoidingView, Linking, Platform, StyleSheet } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet } from 'react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { AssistantProposal } from '@ledgercraft/contracts';
@@ -68,10 +68,19 @@ jest.mock('@/services/capabilitiesService', () => ({
 }));
 
 const mockNavigate = jest.fn();
+const mockGoBack = jest.fn();
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
-  return { ...actual, useNavigation: () => ({ navigate: mockNavigate }) };
+  return { ...actual, useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack, canGoBack: () => true }) };
 });
+
+/** Taps the named button in the next Alert.alert call. */
+function answerAlert(label: string) {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementationOnce((_title, _message, buttons) => {
+    buttons?.find((button) => button.text === label)?.onPress?.();
+  });
+  return alert;
+}
 
 const conversationId = '33333333-3333-4333-8333-333333333333';
 const proposalId = '22222222-2222-4222-8222-222222222222';
@@ -222,7 +231,9 @@ describe('assistant chat', () => {
     expect(await screen.findByText('Second reply')).toBeTruthy();
     expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ message: 'Who owes me money?' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Delete chat' })).toBeEnabled());
+    const alert = answerAlert('Delete');
     fireEvent.press(screen.getByRole('button', { name: 'Delete chat' }));
+    expect(alert).toHaveBeenCalledWith('Delete this chat?', expect.any(String), expect.any(Array));
     await waitFor(() => expect(deleteAssistantConversation).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777'));
     await waitFor(() => expect(screen.queryByText('Second reply')).toBeNull());
   });
@@ -291,6 +302,7 @@ describe('assistant chat', () => {
 
   beforeEach(async () => {
     mockNavigate.mockClear();
+    mockGoBack.mockClear();
     jest.mocked(getServerCapabilities).mockResolvedValue(available);
     jest.mocked(askAssistant).mockReset();
     jest.mocked(saveAssistantDraft).mockReset();
@@ -307,6 +319,7 @@ describe('assistant chat', () => {
     jest.mocked(cancelAssistantTurn).mockResolvedValue(null);
     jest.mocked(getMe).mockReset();
     jest.mocked(getMe).mockResolvedValue(null);
+    jest.mocked(customersApi.create).mockReset();
     await AsyncStorage.clear();
     await recordAiConsent('assistant');
     jest.mocked(previewAssistantProposal).mockImplementation(() => new Promise(() => undefined));
@@ -389,7 +402,7 @@ describe('assistant chat', () => {
       ],
     });
     const screen = await ask('Invoice Mike Ross for 3 hours plumbing');
-    expect(await screen.findByText("Mike Ross isn't a customer yet.")).toBeTruthy();
+    expect(await screen.findByText('Create customer “Mike Ross”?')).toBeTruthy();
     expect(screen.queryByText('Who is this invoice for?')).toBeNull();
     expect(customersApi.create).not.toHaveBeenCalled();
     fireEvent.changeText(screen.getByLabelText('Customer email'), 'mike@example.test');
@@ -413,6 +426,249 @@ describe('assistant chat', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Send to Sarah Chen' }));
     await waitFor(() => expect(invoicesApi.send).toHaveBeenCalledWith(invoiceId, ['sarah@example.test']));
     expect(await screen.findByText('Sent to sarah@example.test.')).toBeTruthy();
+  });
+
+  it('keeps the chat when Delete chat is cancelled', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'text', text: 'Keep me' }] });
+    const screen = await ask('Who owes me money?');
+    expect(await screen.findByText('Keep me')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete chat' })).toBeEnabled());
+    const alert = answerAlert('Cancel');
+    fireEvent.press(screen.getByRole('button', { name: 'Delete chat' }));
+    expect(alert).toHaveBeenCalled();
+    expect(deleteAssistantConversation).not.toHaveBeenCalled();
+    expect(screen.getByText('Keep me')).toBeTruthy();
+  });
+
+  it('shows the saved chat count on the Chats button when the screen opens', async () => {
+    jest.mocked(listAssistantConversations).mockResolvedValue([
+      { id: conversationId, title: 'Invoice Sarah plumbing', updatedAt: '2026-11-09T01:00:00.000Z', snippet: 'a' },
+      { id: '88888888-8888-4888-8888-888888888888', title: 'Who owes', updatedAt: '2026-11-09T00:00:00.000Z', snippet: 'b' },
+    ]);
+    const screen = renderScreen();
+    await screen.findByLabelText('Message');
+    expect(await screen.findByLabelText('2 saved chats')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chats' })).toBeTruthy();
+  });
+
+  it('refreshes the chat count after a reply', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'text', text: 'Reply' }] });
+    jest.mocked(listAssistantConversations)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: conversationId, title: 'Who owes', updatedAt: '2026-11-09T01:00:00.000Z', snippet: 'a' }]);
+    const screen = renderScreen();
+    await screen.findByLabelText('Message');
+    await waitFor(() => expect(listAssistantConversations).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText(/saved chat/)).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Message'), 'Who owes me money?');
+    fireEvent.press(screen.getByRole('button', { name: 'Ask' }));
+    await screen.findByText('Reply');
+    expect(await screen.findByLabelText('1 saved chat')).toBeTruthy();
+  });
+
+  it('sends the business summary starter', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'text', text: 'Summary reply' }] });
+    const screen = renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Business summary' }));
+    expect(await screen.findByText('Summary reply')).toBeTruthy();
+    expect(jest.mocked(askAssistant).mock.calls[0]?.[0]).toEqual({ message: 'Give me a business summary' });
+  });
+
+  it('starts the guided customer picker straight from the Draft an invoice starter', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{
+        type: 'quick_picks',
+        field: 'customerId',
+        prompt: 'Who is this invoice for?',
+        options: [{ id: sarahChen, label: 'Sarah Chen', subtitle: 'sarah@example.test' }],
+        allowCustom: { action: 'new_customer', label: '+ New customer' },
+      }],
+    });
+    const screen = renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Draft an invoice' }));
+    await waitFor(() => expect(jest.mocked(askAssistant).mock.calls[0]?.[0]).toEqual({ message: 'Draft an invoice' }));
+    expect(await screen.findByText('Who is this invoice for?')).toBeTruthy();
+    expect(screen.getByText('sarah@example.test')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sarah Chen' })).toBeTruthy();
+    expect(screen.getByLabelText('Message').props.value).toBe('');
+  });
+
+  it('opens an inline add-customer form from the picker and creates the customer only on Add customer', async () => {
+    const mike = '66666666-6666-4666-8666-666666666666';
+    jest.mocked(customersApi.create).mockResolvedValue({ id: mike, name: 'Mike Ross', email: 'mike@example.test' } as never);
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{
+        type: 'quick_picks',
+        field: 'customerId',
+        prompt: 'Who is this invoice for?',
+        options: [{ id: sarahChen, label: 'Sarah Chen' }],
+        allowCustom: { action: 'new_customer', label: '+ New customer' },
+      }],
+    });
+    const screen = await ask('Draft an invoice');
+    fireEvent.press(await screen.findByRole('button', { name: '+ New customer' }));
+    expect(await screen.findByText('Add a new customer')).toBeTruthy();
+    expect(customersApi.create).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(screen.queryByText('Add a new customer')).toBeNull());
+    fireEvent.press(screen.getByRole('button', { name: '+ New customer' }));
+    fireEvent.changeText(await screen.findByLabelText('Customer name'), 'Mike Ross');
+    fireEvent.changeText(screen.getByLabelText('Customer email'), 'mike@example.test');
+    expect(customersApi.create).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByRole('button', { name: 'Add customer' }));
+    await waitFor(() => expect(customersApi.create).toHaveBeenCalledWith({ name: 'Mike Ross', email: 'mike@example.test', phone: null }));
+    await waitFor(() => expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ conversationId, message: 'Use customer Mike Ross' }));
+  });
+
+  it('shows the add-customer form for a business with no customers yet', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'new_customer', name: '' }] });
+    const screen = await ask('Draft an invoice');
+    expect(await screen.findByText('Add a new customer')).toBeTruthy();
+    expect(screen.getByLabelText('Customer name').props.value).toBe('');
+    expect(customersApi.create).not.toHaveBeenCalled();
+  });
+
+  it('picks a catalogue item with its price shown, or fills the composer for a custom item', async () => {
+    const plumbing = '77777777-7777-4777-8777-777777777777';
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{
+        type: 'quick_picks',
+        field: 'itemId',
+        prompt: 'What are you invoicing for?',
+        options: [{ id: plumbing, label: 'Plumbing', subtitle: '$120.00 / h' }],
+        allowCustom: { action: 'custom_item', label: '+ Custom item' },
+      }],
+    });
+    const screen = await ask('Use customer Sarah Chen');
+    expect(await screen.findByText('$120.00 / h')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: '+ Custom item' }));
+    expect(screen.getByLabelText('Message').props.value).toBe('For ');
+    expect(askAssistant).toHaveBeenCalledTimes(1);
+    fireEvent.changeText(screen.getByLabelText('Message'), '');
+    fireEvent.press(screen.getByRole('button', { name: 'Plumbing' }));
+    await waitFor(() => expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ conversationId, message: 'Use item Plumbing' }));
+  });
+
+  it('sends a suggested reply on tap, and fills the composer for a prefill reply', async () => {
+    const needsInput = {
+      conversationId,
+      parts: [
+        { type: 'text' as const, text: 'Some invoice details are still missing.' },
+        { type: 'proposal' as const, proposal: proposal({ status: 'needs_input', taxInclusive: null, totals: null, missing: ['taxInclusive'] }) },
+        { type: 'suggested_replies' as const, replies: [
+          { label: 'Plus GST', message: 'Plus GST', mode: 'send' as const },
+          { label: 'Set price…', message: 'At $', mode: 'prefill' as const },
+        ] },
+      ],
+    };
+    jest.mocked(askAssistant).mockResolvedValueOnce(needsInput).mockResolvedValueOnce({ conversationId, parts: [{ type: 'text', text: 'Done' }] });
+    const screen = await ask('Draft an invoice');
+    const bar = await screen.findByLabelText('Suggested replies');
+    expect(bar).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Set price…' }));
+    expect(screen.getByLabelText('Message').props.value).toBe('At $');
+    expect(askAssistant).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Suggested replies')).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Message'), '');
+    const replies = await screen.findByLabelText('Suggested replies');
+    fireEvent.press(within(replies).getByRole('button', { name: 'Plus GST' }));
+    await waitFor(() => expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ conversationId, message: 'Plus GST' }));
+    expect(await screen.findByText('Done')).toBeTruthy();
+    expect(screen.queryByLabelText('Suggested replies')).toBeNull();
+  });
+
+  it('shows no suggested replies bar when the reply has none, and leaves the guided card to ask', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'proposal', proposal: proposal({ status: 'needs_input', dueDate: null, totals: null, missing: ['dueDate'] }) },
+      ],
+    });
+    const screen = await ask('Invoice Sarah for plumbing');
+    await screen.findByText('Incomplete');
+    expect(screen.queryByLabelText('Suggested replies')).toBeNull();
+    expect(screen.getByText('When should it be paid?')).toBeTruthy();
+  });
+
+  it('hides server replies once the proposal is edited on screen, so a tap cannot drop the edit', async () => {
+    jest.mocked(customersApi.list).mockResolvedValue([{ id: sarahChen, name: 'Sarah Chen', email: 'sarah@example.test' }] as never);
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'proposal', proposal: proposal({ status: 'needs_input', customerId: null, customerName: null, taxInclusive: null, totals: null, missing: ['taxInclusive', 'customer'] }) },
+        { type: 'suggested_replies', replies: [{ label: 'Plus GST', message: 'Plus GST', mode: 'send' }, { label: 'Including GST', message: 'Including GST', mode: 'send' }] },
+      ],
+    });
+    const screen = await ask('Invoice for plumbing');
+    expect(await screen.findByLabelText('Suggested replies')).toBeTruthy();
+    fireEvent.press(await screen.findByRole('button', { name: 'Sarah Chen' }));
+    await waitFor(() => expect(screen.queryByLabelText('Suggested replies')).toBeNull());
+    expect(askAssistant).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens quick prompts from the plus button in the composer', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'text', text: 'First' }] });
+    const screen = await ask('Who owes me money?');
+    await screen.findByText('First');
+    fireEvent.press(screen.getByRole('button', { name: 'Quick prompts' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Invoice a new customer' }));
+    expect(screen.getByLabelText('Message').props.value).toBe('Invoice a new customer for ');
+  });
+
+  it('answers a customer pick outside a proposal with Use customer and the name', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{ type: 'quick_picks', field: 'customerId', prompt: 'Which customer?', options: [
+        { id: sarahChen, label: 'Sarah Chen' },
+        { id: sarahPatel, label: 'Sarah Patel' },
+      ] }],
+    });
+    const screen = await ask('Find Sarah');
+    fireEvent.press(await screen.findByRole('button', { name: 'Sarah Chen' }));
+    await waitFor(() => expect(jest.mocked(askAssistant).mock.calls.at(-1)?.[0]).toEqual({ conversationId, message: 'Use customer Sarah Chen' }));
+  });
+
+  it('renders bold text and bullets without markdown markers, and links as chips', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [
+        { type: 'text', text: '**Business summary**\n- Owed to you: 2 invoices · 300.00 NZD\n- Drafts: 1' },
+        { type: 'link', href: '/reports', label: 'Reports' },
+      ],
+    });
+    const screen = await ask('Give me a business summary');
+    expect(await screen.findByText('Business summary')).toBeTruthy();
+    expect(screen.queryByText(/\*\*/)).toBeNull();
+    expect(screen.getByText('Owed to you: 2 invoices · 300.00 NZD')).toBeTruthy();
+    expect(screen.getByText('Drafts: 1')).toBeTruthy();
+    // Bulleted replies take the full bubble width so bullets don't wrap into a
+    // narrow column and overflow the bubble.
+    expect(StyleSheet.flatten(screen.getByTestId('assistant-text-bubble').props.style)).toMatchObject({ width: '92%', maxWidth: '92%' });
+    const link = screen.getByRole('link', { name: 'Reports' });
+    expect(link).toBeTruthy();
+    expect(screen.getAllByText('›').length).toBeGreaterThan(0);
+    fireEvent.press(link);
+    expect(mockNavigate).toHaveBeenCalledWith('More', { state: { index: 1, routes: [{ name: 'SettingsList' }, { name: 'Reports' }] } });
+  });
+
+  it('keeps a short single-line reply bubble compact', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({ conversationId, parts: [{ type: 'text', text: 'Done.' }] });
+    const screen = await ask('Thanks');
+    expect(await screen.findByText('Done.')).toBeTruthy();
+    const style = StyleSheet.flatten(screen.getByTestId('assistant-text-bubble').props.style);
+    expect(style.width).toBeUndefined();
+    expect(style).toMatchObject({ alignSelf: 'flex-start', maxWidth: '92%' });
+  });
+
+  it('draws its own compact header with a close control', async () => {
+    const screen = renderScreen();
+    await screen.findByLabelText('Message');
+    expect(screen.getByText('Assistant')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(mockGoBack).toHaveBeenCalled();
   });
 
   it('shows customer picks for an ambiguous Sarah', async () => {
@@ -863,6 +1119,29 @@ describe('assistant chat', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('renders A/B letter badges, dismiss button, and chat hint on quick_picks cards', async () => {
+    jest.mocked(askAssistant).mockResolvedValue({
+      conversationId,
+      parts: [{
+        type: 'quick_picks',
+        field: 'customerId',
+        prompt: 'Who is this invoice for?',
+        options: [
+          { id: '11111111-1111-4111-8111-111111111111', label: 'Sarah Chen', subtitle: 'sarah@example.test' },
+          { id: '22222222-2222-4222-8222-222222222222', label: 'Bayside Builders', subtitle: 'accounts@bayside.test' },
+        ],
+        allowCustom: { action: 'new_customer', label: '+ New customer' },
+      }],
+    });
+    const screen = await ask('Draft an invoice');
+    expect(await screen.findByText('Who is this invoice for?')).toBeTruthy();
+    expect(screen.getByText('A')).toBeTruthy();
+    expect(screen.getByText('B')).toBeTruthy();
+    expect(screen.getByText('Or answer in the chat below')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Dismiss choices' }));
+    expect(screen.queryByText('Who is this invoice for?')).toBeNull();
   });
 
   it('renders tool progress and partial text from a fixture stream, then the final card', async () => {

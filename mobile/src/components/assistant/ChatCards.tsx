@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { Feather } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppPressable, PillButton } from '@/components/ui';
 import { customersApi } from '@/features/customers/api/customersApi';
@@ -61,8 +62,21 @@ function Card({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+/** 'Create customer "Acme Plumbing"?' for a named offer, 'Add a new customer' otherwise. */
+export function newCustomerHeading(name: string): string {
+  const trimmed = name.trim();
+  return trimmed ? `Create customer “${trimmed}”?` : 'Add a new customer';
+}
+
 /** Adds a customer from the chat. Nothing is created until the owner taps Add customer. */
-export function NewCustomerCard({ name, intro, hidden, onCreated }: { name: string; intro?: string; hidden?: boolean; onCreated: (customer: { id: string; name: string }) => void }) {
+export function NewCustomerCard({ name, intro, hidden, onCreated, onCancel }: {
+  name: string;
+  intro?: string;
+  hidden?: boolean;
+  onCreated: (customer: { id: string; name: string }) => void;
+  /** Shown as "Not now" when the card was opened from a picker, so the owner can go back to it. */
+  onCancel?: () => void;
+}) {
   const theme = useTheme();
   const [form, setForm] = useState({ name, email: '', phone: '' });
   const [saving, setSaving] = useState(false);
@@ -87,9 +101,16 @@ export function NewCustomerCard({ name, intro, hidden, onCreated }: { name: stri
   };
   return (
     <Card label="New customer">
-      <Text style={theme.type.headline}>{intro ?? (name ? `${name} isn't a customer yet.` : 'Who is this invoice for?')}</Text>
-      <Text style={theme.type.subhead}>Add their details. The email is where the invoice will be sent.</Text>
-      <Field label="Customer name" value={form.name} onChangeText={(value) => setForm({ ...form, name: value })} autoCorrect={false} />
+      <View style={styles.cardHeading}>
+        <View style={[styles.cardIcon, { backgroundColor: theme.colors.accentFill }]}>
+          <Feather name="user-plus" size={16} color={theme.colors.accentText} />
+        </View>
+        <Text accessibilityRole="header" style={[theme.type.headline, styles.grow]}>{intro ?? newCustomerHeading(name)}</Text>
+      </View>
+      <Text style={theme.type.subhead}>
+        {name.trim() ? `${name.trim()} isn't a customer yet. ` : ''}Add their details. The email is where the invoice will be sent. Nothing is saved until you tap Add customer.
+      </Text>
+      <Field label="Customer name" value={form.name} onChangeText={(value) => setForm({ ...form, name: value })} autoCorrect={false} autoFocus={!name.trim() && Boolean(onCancel)} />
       <Field
         label="Customer email"
         value={form.email}
@@ -104,6 +125,7 @@ export function NewCustomerCard({ name, intro, hidden, onCreated }: { name: stri
       {emailInvalid ? <Text style={[theme.type.footnote, { color: theme.colors.danger }]}>Enter an email like name@example.co.nz</Text> : null}
       {error ? <Text accessibilityRole="alert" style={[theme.type.footnote, { color: theme.colors.danger }]}>{error}</Text> : null}
       <PillButton label={saving ? 'Adding…' : 'Add customer'} disabled={!form.name.trim() || emailInvalid || saving} onPress={() => { void submit(); }} />
+      {onCancel ? <PillButton label="Not now" variant="ghost" disabled={saving} onPress={onCancel} /> : null}
     </Card>
   );
 }
@@ -275,7 +297,9 @@ export function SavedInvoiceCard({ invoiceId, onOpen }: { invoiceId: string; onO
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  card: { alignSelf: 'stretch', borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  cardIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   question: { gap: space.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: { borderRadius: radius.pill, paddingHorizontal: space.lg, justifyContent: 'center' },
