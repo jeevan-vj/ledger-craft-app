@@ -43,7 +43,7 @@ const Signup = () => {
     } else {
       toast({
         title: 'Sign Up Successful',
-        description: 'Your account is ready. You can start using LedgerCraft.',
+        description: 'Your account is ready. You can start using EasyBizInvoice.',
       });
       navigate('/');
     }

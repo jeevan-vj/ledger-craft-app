@@ -73,7 +73,7 @@ export default function CompanyTeamScreen() {
     if (!active || !email.trim()) return;
     try {
       const created = await organisationService.invite(active.id, email.trim(), role);
-      await Share.share({ message: `Join ${active.name} in LedgerCraft: easybizinvoice://settings?invite=${created.acceptToken}` });
+      await Share.share({ message: `Join ${active.name} in EasyBizInvoice: easybizinvoice://settings?invite=${created.acceptToken}` });
       setEmail(''); Alert.alert('Invitation link ready', 'Email delivery is unavailable, so share the secure seven-day link directly.');
     } catch (reason) { Alert.alert('Could not invite teammate', reason instanceof Error ? reason.message : 'Try again.'); }
   };
@@ -97,7 +97,7 @@ export default function CompanyTeamScreen() {
       { text: 'Cancel', style: 'cancel' as const },
     ]);
   };
-  const shareInvitation = async (acceptToken: string) => Share.share({ message: `Join ${active?.name ?? 'this company'} in LedgerCraft: easybizinvoice://settings?invite=${acceptToken}` });
+  const shareInvitation = async (acceptToken: string) => Share.share({ message: `Join ${active?.name ?? 'this company'} in EasyBizInvoice: easybizinvoice://settings?invite=${acceptToken}` });
   const manageInvitation = (item: OrganisationInvitation) => {
     if (!active || !canManage) return;
     Alert.alert(item.email, 'Refresh the seven-day link or revoke this invitation.', [
@@ -119,7 +119,7 @@ export default function CompanyTeamScreen() {
       {members.map((member) => <ListRow key={member.id} label={member.name} subtitle={member.email} value={label(member.role)} showChevron={canManage && member.role !== 'owner'} onPress={canManage && member.role !== 'owner' ? () => manageMember(member) : undefined} accessibilityHint={canManage && member.role !== 'owner' ? 'Changes this teammate role or removes access' : undefined} icon={<Feather name="user" size={18} color={theme.colors.accentText} />} />)}
     </GroupedSection>
     {invitations.some((item) => item.status === 'pending') ? <GroupedSection title="Pending invitations" footer="Tap an invitation to refresh its secure link or revoke it.">{invitations.filter((item) => item.status === 'pending').map((item) => <ListRow key={item.id} label={item.email} subtitle={`${label(item.role)} · expires ${new Date(item.expiresAt).toLocaleDateString()}`} showChevron={canManage} onPress={canManage ? () => manageInvitation(item) : undefined} icon={<Feather name="mail" size={18} color={theme.colors.accentText} />} />)}</GroupedSection> : null}
-    {canManage ? <GroupedSection title="Invite teammate" footer="Email delivery is unavailable. LedgerCraft creates a secure link you can share."><View style={styles.form}><ModernInput label="Email" value={email} onChangeText={setEmail} placeholder="books@example.com" keyboardType="email-address" autoCapitalize="none" /><Text style={[theme.type.footnote, { color: theme.colors.textSecondary }]}>Role</Text><View style={styles.roles}>{roles.map((value) => <AppPressable key={value} accessibilityRole="button" accessibilityState={{ selected: role === value }} onPress={() => setRole(value)} style={[styles.role, { backgroundColor: role === value ? theme.colors.accent : theme.colors.fill }]}><Text style={{ color: role === value ? theme.colors.accentForeground : theme.colors.text, fontWeight: '700' }}>{label(value)}</Text></AppPressable>)}</View><ModernButton onPress={() => void invite()} disabled={!email.trim()}>Create and share link</ModernButton></View></GroupedSection> : null}
+    {canManage ? <GroupedSection title="Invite teammate" footer="Email delivery is unavailable. EasyBizInvoice creates a secure link you can share."><View style={styles.form}><ModernInput label="Email" value={email} onChangeText={setEmail} placeholder="books@example.com" keyboardType="email-address" autoCapitalize="none" /><Text style={[theme.type.footnote, { color: theme.colors.textSecondary }]}>Role</Text><View style={styles.roles}>{roles.map((value) => <AppPressable key={value} accessibilityRole="button" accessibilityState={{ selected: role === value }} onPress={() => setRole(value)} style={[styles.role, { backgroundColor: role === value ? theme.colors.accent : theme.colors.fill }]}><Text style={{ color: role === value ? theme.colors.accentForeground : theme.colors.text, fontWeight: '700' }}>{label(value)}</Text></AppPressable>)}</View><ModernButton onPress={() => void invite()} disabled={!email.trim()}>Create and share link</ModernButton></View></GroupedSection> : null}
   </ScrollView>;
 }
 

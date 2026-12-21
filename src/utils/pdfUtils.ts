@@ -92,7 +92,7 @@ export const generatePdfFromElement = async (
       }
       y += captureHeight;
     }
-    pdf.setProperties({ title: fileName.replace(/\.pdf$/i, ''), subject, creator: 'LedgerCraft' });
+    pdf.setProperties({ title: fileName.replace(/\.pdf$/i, ''), subject, creator: 'EasyBizInvoice' });
     await pdf.save(fileName, { returnPromise: true });
   } catch (error) {
     throw new Error(`Failed to generate PDF: ${error instanceof Error ? error.message : String(error)}`);

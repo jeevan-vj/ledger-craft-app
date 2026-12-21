@@ -205,9 +205,9 @@ const SharedInvoice: React.FC = () => {
             
             <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
               <Button variant="outline" asChild className="min-h-11">
-                <a href={appUrl} aria-label="Open in LedgerCraft">
+                <a href={appUrl} aria-label="Open in EasyBizInvoice">
                   <Smartphone className="h-4 w-4" />
-                  Open in LedgerCraft
+                  Open in EasyBizInvoice
                 </a>
               </Button>
               <Button variant="ghost" asChild className="min-h-11">

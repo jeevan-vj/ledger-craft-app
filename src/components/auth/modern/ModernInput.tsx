@@ -1,5 +1,5 @@
-import React, { useState, forwardRef, useId, useEffect } from 'react';
-import { Eye, EyeOff, LucideIcon } from 'lucide-react';
+import React, { forwardRef, useId, useState } from 'react';
+import { AlertCircle, Check, Eye, EyeOff, LucideIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
 interface ModernInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -9,159 +9,121 @@ interface ModernInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   success?: boolean;
   showPasswordToggle?: boolean;
   helpText?: string;
-  placeholder?: string;
+  /** Rendered at the end of the label row, e.g. a "Forgot password?" link. */
+  labelAddon?: React.ReactNode;
 }
 
+/**
+ * Auth-form field. The label always stays visible above the control, so it is
+ * never confused with placeholder text and survives browser autofill.
+ * Styling follows the web `Input` primitive: muted resting fill, card surface
+ * and ring on focus, 12px corners.
+ */
 const ModernInput = forwardRef<HTMLInputElement, ModernInputProps>(
-  ({ 
-    label, 
-    icon: Icon, 
-    error, 
-    success, 
-    showPasswordToggle, 
-    helpText, 
-    type, 
-    className,
-    placeholder,
-    ...props 
-  }, ref) => {
+  (
+    {
+      label,
+      icon: Icon,
+      error,
+      success,
+      showPasswordToggle,
+      helpText,
+      labelAddon,
+      type,
+      className,
+      id,
+      ...props
+    },
+    ref,
+  ) => {
     const [showPassword, setShowPassword] = useState(false);
-    const [isFocused, setIsFocused] = useState(false);
-    const [hasValue, setHasValue] = useState(false);
-    const inputId = useId();
+    const generatedId = useId();
+    const inputId = id ?? generatedId;
+    const messageId = `${inputId}-message`;
 
     const inputType = showPasswordToggle ? (showPassword ? 'text' : 'password') : type;
-    const hasError = !!error;
-    const hasSuccess = success && !hasError;
-
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      setHasValue(e.target.value.length > 0);
-      props.onChange?.(e);
-    };
-
-    // Check for initial value or value changes from props
-    useEffect(() => {
-      setHasValue((props.value?.toString() || props.defaultValue?.toString() || '').length > 0);
-    }, [props.value, props.defaultValue]);
+    const hasError = Boolean(error);
+    const hasSuccess = Boolean(success) && !hasError;
+    const message = error || helpText;
 
     return (
-      <div className="space-y-2">
-        <div className="relative">
-          {/* Floating Label */}
-          <label
-            htmlFor={inputId}
-            className={cn(
-              "absolute left-3 transition-all duration-300 ease-out pointer-events-none",
-              "transform-gpu", // Hardware acceleration
-              (isFocused || hasValue) 
-                ? "top-2 text-xs text-primary font-medium scale-90" 
-                : "top-1/2 -translate-y-1/2 text-muted-foreground scale-100",
-              Icon && !isFocused && !hasValue && "left-10"
-            )}
-          >
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <label htmlFor={inputId} className="text-sm font-medium text-foreground">
             {label}
           </label>
+          {labelAddon}
+        </div>
 
-          {/* Left Icon */}
+        <div className="relative">
           {Icon && (
-            <div className={cn(
-              "absolute left-3 top-1/2 -translate-y-1/2 transition-all duration-300 ease-out",
-              "transform-gpu", // Hardware acceleration
-              isFocused ? "text-primary scale-105" : "text-muted-foreground scale-100",
-              (isFocused || hasValue) && "top-7"
-            )}>
-              <Icon className="h-4 w-4" />
-            </div>
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2',
+                hasError ? 'text-destructive' : 'text-muted-foreground',
+              )}
+            />
           )}
 
-          {/* Input Field */}
           <input
+            {...props}
             ref={ref}
             id={inputId}
             type={inputType}
-            placeholder={placeholder}
+            aria-invalid={hasError || undefined}
+            aria-describedby={message ? messageId : undefined}
             className={cn(
-              "w-full px-3 pt-6 pb-2 border rounded-lg transition-all duration-300 ease-out",
-              "bg-background text-foreground",
-              "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary",
-              "hover:border-primary/50 hover:shadow-sm",
-              "transform-gpu", // Hardware acceleration
-              isFocused && "shadow-md shadow-primary/10 scale-[1.01]",
-              Icon && "pl-10",
-              showPasswordToggle && "pr-10",
-              hasError && "border-destructive focus:border-destructive focus:ring-destructive/20 animate-pulse",
-              hasSuccess && "border-green-500 focus:border-green-500 focus:ring-green-500/20",
-              // Dynamic placeholder styling based on focus state
-              isFocused || hasValue 
-                ? "placeholder:text-muted-foreground/40 placeholder:text-xs" 
-                : "placeholder:text-muted-foreground/60 placeholder:text-sm",
-              className
+              'flex h-12 w-full rounded-xl border bg-muted/80 px-3.5 text-base text-foreground',
+              'placeholder:text-muted-foreground/80',
+              'transition-[background-color,border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+              'hover:bg-muted',
+              'focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+              'disabled:cursor-not-allowed disabled:opacity-50',
+              hasError
+                ? 'border-destructive/70 bg-destructive/[0.04] focus-visible:ring-destructive/60'
+                : 'border-transparent focus-visible:border-primary/35',
+              Icon && 'pl-10',
+              (showPasswordToggle || hasSuccess) && 'pr-11',
+              className,
             )}
-            onFocus={(e) => {
-              setIsFocused(true);
-              props.onFocus?.(e);
-            }}
-            onBlur={(e) => {
-              setIsFocused(false);
-              setHasValue(e.target.value.length > 0);
-              props.onBlur?.(e);
-            }}
-            onChange={handleInputChange}
-            {...props}
           />
 
-          {/* Password Toggle */}
           {showPasswordToggle && (
             <button
               type="button"
-              onClick={() => setShowPassword(!showPassword)}
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
               className={cn(
-                "absolute right-3 transition-all duration-300 ease-out",
-                "text-muted-foreground hover:text-foreground hover:scale-110",
-                "transform-gpu active:scale-95", // Hardware acceleration + click animation
-                (isFocused || hasValue) ? "top-6" : "top-1/2 -translate-y-1/2"
+                'absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg',
+                'text-muted-foreground transition-colors hover:bg-background hover:text-foreground',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               )}
-              tabIndex={-1}
-              aria-label={showPassword ? "Hide password" : "Show password"}
             >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4 transition-transform duration-200" />
-              ) : (
-                <Eye className="h-4 w-4 transition-transform duration-200" />
-              )}
+              {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
             </button>
           )}
 
-          {/* Success Indicator */}
-          {hasSuccess && (
-            <div className={cn(
-              "absolute right-3 transition-all duration-300 ease-out animate-in fade-in scale-in",
-              "transform-gpu", // Hardware acceleration
-              (isFocused || hasValue) ? "top-6" : "top-1/2 -translate-y-1/2",
-              showPasswordToggle && "right-10"
-            )}>
-              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-            </div>
+          {hasSuccess && !showPasswordToggle && (
+            <Check aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-success" />
           )}
         </div>
 
-        {/* Help Text or Error */}
-        {(error || helpText) && (
-          <div
-            role={hasError ? 'alert' : undefined}
-            className={cn(
-            "text-xs transition-all duration-300 ease-out animate-in slide-in-from-top-1",
-            "transform-gpu", // Hardware acceleration
-            hasError ? "text-destructive animate-pulse" : "text-muted-foreground"
-          )}>
-            {error || helpText}
-          </div>
+        {message && (
+          <p
+            id={messageId}
+            className={cn('flex items-start gap-1.5 text-sm', hasError ? 'text-destructive' : 'text-muted-foreground')}
+          >
+            {hasError && <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+            <span>{message}</span>
+          </p>
         )}
       </div>
     );
-  }
+  },
 );
 
-ModernInput.displayName = "ModernInput";
+ModernInput.displayName = 'ModernInput';
 
 export { ModernInput };

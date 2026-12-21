@@ -56,11 +56,15 @@ export function GoogleSignInSection({ errorPath }: { errorPath: '/login' | '/sig
   };
 
   return (
-    <div className="space-y-4">
-      <ModernButton type="button" variant="outline" size="lg" fullWidth loading={loading} onClick={() => void start()}>
+    <div className="space-y-5">
+      <ModernButton type="button" variant="outline" size="lg" fullWidth loading={loading} onClick={() => void start()} className="h-12">
         Continue with Google
       </ModernButton>
-      <p className="text-center text-sm text-muted-foreground">or</p>
+      <div className="flex items-center gap-3 text-sm text-muted-foreground" aria-hidden="true">
+        <span className="h-px flex-1 bg-border" />
+        or use email
+        <span className="h-px flex-1 bg-border" />
+      </div>
     </div>
   );
 }

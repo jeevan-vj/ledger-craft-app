@@ -33,6 +33,7 @@ import ImportCaptureScreen from '@/screens/imports/ImportCaptureScreen';
 import ImportReviewScreen from '@/screens/imports/ImportReviewScreen';
 import ImportOriginalScreen from '@/screens/imports/ImportOriginalScreen';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { BrandMark } from '@/components/ui/BrandMark';
 import { RootForgotPasswordScreen, RootResetPasswordScreen } from '@/screens/auth/PasswordRecoveryScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -65,9 +66,7 @@ function AnimatedLoadingScreen() {
   return (
     <View style={[styles.loadingContainer, { backgroundColor: theme.colors.background }]}>
       <Animated.View style={[styles.logoContainer, animatedStyle]}>
-        <View style={[styles.logo, { backgroundColor: theme.colors.accent }]}>
-          <Animated.Text style={[styles.logoText, { color: theme.colors.accentForeground }]}>LC</Animated.Text>
-        </View>
+        <BrandMark size={80} />
       </Animated.View>
       <ActivityIndicator
         size="large"
@@ -188,17 +187,6 @@ const styles = StyleSheet.create({
   },
   logoContainer: {
     marginBottom: 32,
-  },
-  logo: {
-    width: 80,
-    height: 80,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontSize: 28,
-    fontWeight: '700',
   },
   activityIndicator: {
     marginTop: 16,

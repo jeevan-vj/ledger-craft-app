@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,13 +8,17 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
+  TextInput,
 } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth, useStore } from '@/store';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AuthStackParamList } from '@/navigation/types';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { ModernButton } from '@/components/ui/ModernButton';
+import { BrandMark, BRAND_NAME } from '@/components/ui/BrandMark';
 import { authErrorMessage } from '@/features/auth/api/authApi';
 import { GoogleContinue } from '@/features/auth/GoogleContinue';
 import { radius, space } from '@/theme/tokens';
@@ -22,37 +26,37 @@ import { useTheme } from '@/theme';
 
 type LoginScreenNavigationProp = NativeStackNavigationProp<AuthStackParamList, 'Login'>;
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const WRONG_CREDENTIALS = 'That email and password don’t match. Check them and try again.';
+
+// Sign-in only checks that something sensible was entered. Password rules
+// belong to sign-up; enforcing them here locks out older accounts.
+function validate(email: string, password: string) {
+  const trimmed = email.trim();
+  return {
+    email: !trimmed ? 'Enter your email address.' : EMAIL_PATTERN.test(trimmed) ? '' : 'Enter a valid email address, like name@business.co.nz.',
+    password: password ? '' : 'Enter your password.',
+  };
+}
+
+function signInFailureCopy(error: unknown): string {
+  const message = authErrorMessage(error);
+  return !message || message === 'Please sign in again.' ? WRONG_CREDENTIALS : message;
+}
+
 export default function LoginScreen() {
   const theme = useTheme();
-  const { colors: palette, type } = theme;
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
   const navigation = useNavigation<LoginScreenNavigationProp>();
   const { signIn, signInWithGoogle } = useAuth();
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [emailError, setEmailError] = useState('');
-  const [passwordError, setPasswordError] = useState('');
   const [googleLoading, setGoogleLoading] = useState(false);
-
-  const validateEmail = (text: string) => {
-    setEmail(text);
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (text && !emailRegex.test(text)) {
-      setEmailError('Invalid email address');
-    } else {
-      setEmailError('');
-    }
-  };
-
-  const validatePassword = (text: string) => {
-    setPassword(text);
-    if (text && text.length < 8) {
-      setPasswordError('Use at least 8 characters.');
-    } else {
-      setPasswordError('');
-    }
-  };
+  const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
+  const [formError, setFormError] = useState('');
 
   const handleGoogle = async () => {
     setGoogleLoading(true);
@@ -67,94 +71,109 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
-    if (!email || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
-      return;
-    }
-
-    if (emailError || passwordError) {
-      Alert.alert('Error', 'Please fix the errors before continuing');
-      return;
-    }
+    if (loading) return;
+    const errors = validate(email, password);
+    setFieldErrors(errors);
+    setFormError('');
+    if (errors.email || errors.password) return;
 
     setLoading(true);
-    const { error } = await signIn(email, password);
+    const { error } = await signIn(email.trim(), password);
     setLoading(false);
 
     if (error) {
-      Alert.alert('Login Failed', authErrorMessage(error));
+      setFormError(signInFailureCopy(error));
     } else if (!useStore.getState().hasCompletedOnboarding) {
       navigation.replace('Onboarding');
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.screen}
-    >
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.screen}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.brand}>
-          <View style={styles.mark}>
-            <Text style={styles.markText}>LC</Text>
-          </View>
-          <Text style={styles.wordmark}>EasyBizInvoice</Text>
+          <BrandMark size={48} />
+          <Text style={styles.wordmark}>{BRAND_NAME}</Text>
         </View>
 
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>Sign in to continue</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          Sign in to {BRAND_NAME}
+        </Text>
+        <Text style={styles.subtitle}>Welcome back.</Text>
+
+        <GoogleContinue divider loading={googleLoading} onPress={() => void handleGoogle()} />
 
         <ModernInput
           label="Email address"
           value={email}
-          onChangeText={validateEmail}
-          placeholder="Enter your email"
+          onChangeText={(text) => {
+            setEmail(text);
+            if (fieldErrors.email) setFieldErrors((current) => ({ ...current, email: '' }));
+          }}
+          placeholder="name@business.co.nz"
           keyboardType="email-address"
           autoCapitalize="none"
-          error={emailError}
+          autoCorrect={false}
+          autoComplete="email"
+          textContentType="username"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          error={fieldErrors.email}
         />
 
         <ModernInput
+          ref={passwordRef}
           label="Password"
           value={password}
-          onChangeText={validatePassword}
-          placeholder="Enter your password"
+          onChangeText={(text) => {
+            setPassword(text);
+            if (fieldErrors.password) setFieldErrors((current) => ({ ...current, password: '' }));
+          }}
+          placeholder="Your password"
           secureTextEntry
           showPasswordToggle
-          error={passwordError}
+          autoCorrect={false}
+          autoComplete="current-password"
+          textContentType="password"
+          returnKeyType="go"
+          onSubmitEditing={() => void handleLogin()}
+          error={fieldErrors.password}
         />
 
-        <GoogleContinue loading={googleLoading} onPress={() => void handleGoogle()} />
-
-        <View style={styles.cta}>
-          <ModernButton
-            onPress={handleLogin}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={loading}
-            disabled={!email || !password || !!emailError || !!passwordError}
-          >
-            {loading ? 'Signing in...' : 'Continue'}
-          </ModernButton>
-        </View>
-
-        <Pressable onPress={() => navigation.navigate('ForgotPassword')} accessibilityRole="button" accessibilityLabel="Forgot password" style={styles.footerLink}>
-          <Text style={[styles.footer, styles.footerAction]}>Forgot password?</Text>
+        <Pressable
+          onPress={() => navigation.navigate('ForgotPassword')}
+          accessibilityRole="button"
+          accessibilityLabel="Forgot password?"
+          hitSlop={8}
+          style={styles.forgot}
+        >
+          <Text style={styles.link}>Forgot password?</Text>
         </Pressable>
+
+        {formError ? (
+          <View style={styles.formError} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+            <Feather name="alert-circle" size={16} color={theme.colors.danger} style={styles.formErrorIcon} />
+            <Text style={styles.formErrorText}>{formError}</Text>
+          </View>
+        ) : null}
+
+        <ModernButton onPress={handleLogin} variant="primary" size="lg" fullWidth loading={loading}>
+          {loading ? 'Signing in…' : 'Sign in'}
+        </ModernButton>
 
         <Pressable
           onPress={() => navigation.navigate('Signup')}
           accessibilityRole="button"
-          accessibilityLabel="Sign up"
+          accessibilityLabel={`New to ${BRAND_NAME}? Create an account`}
           style={styles.footerLink}
         >
           <Text style={styles.footer}>
-            Don’t have an account? <Text style={styles.footerAction}>Sign up</Text>
+            New to {BRAND_NAME}? <Text style={styles.link}>Create an account</Text>
           </Text>
         </Pressable>
       </ScrollView>
@@ -162,60 +181,71 @@ export default function LoginScreen() {
   );
 }
 
-const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) => StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: palette.surface,
-  },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: space.xxl,
-    paddingTop: 72,
-    paddingBottom: 40,
-  },
-  brand: {
-    marginBottom: 36,
-  },
-  mark: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.well,
-    backgroundColor: palette.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.md,
-  },
-  markText: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: palette.accentForeground,
-  },
-  wordmark: {
-    ...type.headline,
-  },
-  title: {
-    ...type.title,
-    marginBottom: 6,
-  },
-  subtitle: {
-    ...type.subhead,
-    marginBottom: 28,
-  },
-  cta: {
-    marginTop: 8,
-    marginBottom: 12,
-  },
-  footerLink: {
-    marginTop: 28,
-    minHeight: 44,
-    justifyContent: 'center',
-  },
-  footer: {
-    ...type.subhead,
-    textAlign: 'center',
-  },
-  footerAction: {
-    color: palette.accentForeground,
-    fontWeight: '600',
-  },
-});
+const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.surface,
+    },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: space.xxl,
+    },
+    brand: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.md,
+      marginBottom: 40,
+    },
+    wordmark: {
+      ...type.headline,
+    },
+    title: {
+      ...type.title,
+      marginBottom: 6,
+    },
+    subtitle: {
+      ...type.subhead,
+      marginBottom: 28,
+    },
+    forgot: {
+      alignSelf: 'flex-end',
+      minHeight: 44,
+      justifyContent: 'center',
+      marginTop: -space.sm,
+      marginBottom: space.md,
+    },
+    link: {
+      color: palette.accentText,
+      fontWeight: '600',
+      fontSize: 15,
+    },
+    formError: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: space.sm,
+      backgroundColor: palette.dangerFill,
+      borderRadius: radius.md,
+      paddingHorizontal: space.md,
+      paddingVertical: space.md,
+      marginBottom: space.lg,
+    },
+    formErrorIcon: {
+      marginTop: 1,
+    },
+    formErrorText: {
+      flex: 1,
+      color: palette.danger,
+      fontSize: 15,
+      lineHeight: 20,
+    },
+    footerLink: {
+      marginTop: space.xl,
+      minHeight: 44,
+      justifyContent: 'center',
+    },
+    footer: {
+      ...type.subhead,
+      textAlign: 'center',
+    },
+  });

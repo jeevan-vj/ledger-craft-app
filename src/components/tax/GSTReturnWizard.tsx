@@ -847,7 +847,7 @@ export const GSTReturnWizard: React.FC<GSTReturnWizardProps> = ({
             <Alert>
               <Shield className="h-4 w-4" />
               <AlertDescription>
-                Review these figures carefully, then save the draft. LedgerCraft does not send
+                Review these figures carefully, then save the draft. EasyBizInvoice does not send
                 returns to IRD. File through myIR, then record the IRD confirmation reference here.
               </AlertDescription>
             </Alert>

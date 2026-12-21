@@ -27,6 +27,6 @@ export async function downloadCompanyTaxPdf(value: CompanyIncomeTaxPreparationRe
   for (const adjustment of value.adjustments) text(`${adjustment.kind === 'add_back' ? 'Add-back' : 'Deduction'} NZD ${adjustment.amount} · ${adjustment.sourceReference}: ${adjustment.reason}`);
   for (const warning of value.warnings) text(warning);
   text('Your accountant must confirm entity eligibility, tax adjustments, loss continuity and credit availability before filing separately in myIR.');
-  pdf.setProperties({ title: `Company tax worksheet ${value.from} to ${value.to}`, creator: 'LedgerCraft' });
+  pdf.setProperties({ title: `Company tax worksheet ${value.from} to ${value.to}`, creator: 'EasyBizInvoice' });
   await pdf.save(`Company-Tax-Worksheet-${value.from}-to-${value.to}.pdf`, { returnPromise: true });
 }
