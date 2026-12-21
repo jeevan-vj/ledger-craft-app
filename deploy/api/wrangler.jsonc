@@ -29,6 +29,20 @@
   // RESEND_API_KEY + RESEND_FROM enable invoice/reminder/quote email; without both, clients offer share links.
   // OPENAI_API_KEY enables receipt/import AI; XAI_API_KEY is the fallback when OpenAI is absent.
   // Keep these optional: deployment must remain possible with honest unavailable capabilities.
+  //
+  // AI provider registry (api/src/modules/ai/provider-registry.ts). Leave both unset to keep
+  // today's behaviour: Workers AI assistant, OpenAI/xAI chat, OpenAI -> xAI -> Workers AI documents.
+  // An explicit choice uses only that provider and reports the capability unavailable if incomplete.
+  // Non-secret selectors may go in "vars" (placeholders shown, do not uncomment as-is):
+  //   "AI_CHAT_PROVIDER": "azure_foundry",                    // cloudflare | azure_foundry | openai
+  //   "AI_DOCUMENT_PROVIDER": "azure_document_intelligence",  // cloudflare | azure_document_intelligence | openai
+  //   "AZURE_FOUNDRY_ENDPOINT": "https://<resource>.openai.azure.com",
+  //   "AZURE_FOUNDRY_CHAT_DEPLOYMENT": "<deployment-name>",
+  //   "AZURE_FOUNDRY_API_VERSION": "2024-10-21",              // optional
+  //   "AZURE_DOC_INTEL_ENDPOINT": "https://<resource>.cognitiveservices.azure.com",
+  //   "AZURE_DOC_INTEL_API_VERSION": "2024-11-30",            // optional
+  // Keys are secrets only (`npx wrangler secret put NAME`), never vars:
+  //   AZURE_FOUNDRY_API_KEY, AZURE_DOC_INTEL_API_KEY
   "observability": { "enabled": true },
   "upload_source_maps": true,
   "version_metadata": { "binding": "CF_VERSION_METADATA" },

@@ -11,6 +11,17 @@ export type AiProviderEnv = {
   XAI_API_KEY?: string;
   WORKERS_AI_MODEL?: string;
   AI?: import('./modules/ai/workers-ai').WorkersAiBinding;
+  /** 'cloudflare' (default) | 'azure_foundry' | 'openai'. See modules/ai/provider-registry.ts. */
+  AI_CHAT_PROVIDER?: string;
+  /** 'cloudflare' (default, legacy selection) | 'azure_document_intelligence' | 'openai'. */
+  AI_DOCUMENT_PROVIDER?: string;
+  AZURE_FOUNDRY_ENDPOINT?: string;
+  AZURE_FOUNDRY_API_KEY?: string;
+  AZURE_FOUNDRY_CHAT_DEPLOYMENT?: string;
+  AZURE_FOUNDRY_API_VERSION?: string;
+  AZURE_DOC_INTEL_ENDPOINT?: string;
+  AZURE_DOC_INTEL_API_KEY?: string;
+  AZURE_DOC_INTEL_API_VERSION?: string;
 };
 
 export function getDatabaseUrl(): string {

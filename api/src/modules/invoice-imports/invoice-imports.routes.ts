@@ -6,7 +6,8 @@ import { createFilesystemFileStorage } from '../storage/filesystem-file-storage'
 import type { FileStorage } from '../storage/file-storage';
 import * as service from './invoice-imports.service';
 import * as reviewService from './invoice-import-review.service';
-import { createExtractionProvider } from './extraction';
+import { lazyDocumentExtractionProvider } from '../ai/provider-registry';
+import type { InvoiceImportExtractionProvider } from './extraction';
 
 const fallbackStorage = createFilesystemFileStorage();
 
@@ -19,8 +20,8 @@ function contentDisposition(filename: string): string {
   return `attachment; filename="${ascii}"`;
 }
 
-function requireExtractor(c: { get: (key: 'invoiceImportExtractor') => ReturnType<typeof createExtractionProvider> | undefined }) {
-  return c.get('invoiceImportExtractor') ?? createExtractionProvider();
+function requireExtractor(c: { get: (key: 'invoiceImportExtractor') => InvoiceImportExtractionProvider | undefined }) {
+  return c.get('invoiceImportExtractor') ?? lazyDocumentExtractionProvider(process.env);
 }
 
 export function invoiceImportRoutes() {

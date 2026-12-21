@@ -23,8 +23,7 @@ import { runOperationalJobs } from './operational-alarm';
 import { runPaymentReminders } from '../modules/payment-reminders/payment-reminders.service';
 import { bankFeedConfigFromEnv, bankFeedPreDeleteHook, runDueBankFeeds } from '../modules/bank-feeds/bank-feeds.service';
 import { runDue } from '../modules/recurring/recurring.service';
-import { createOpenAiChatCompleter, createOpenAiReceiptScanner } from '../modules/ai/openai';
-import { createExtractionProvider } from '../modules/invoice-imports/extraction';
+import { aiCapabilities, createAiRuntime } from '../modules/ai/provider-registry';
 import type { WorkersAiBinding } from '../modules/ai/workers-ai';
 import { stripePaymentsCapability, stripeRuntimeFromEnv } from '../modules/stripe/stripe.real-gateway';
 import { processVerifiedWebhook } from '../modules/stripe/stripe.service';
@@ -49,6 +48,16 @@ export interface Env {
   INVOICE_IMPORT_AI_PROVIDER?: string;
   WORKERS_AI_MODEL?: string;
   ASSISTANT_ENABLED?: string;
+  /** Provider registry (modules/ai/provider-registry.ts). Unset keeps the existing providers. */
+  AI_CHAT_PROVIDER?: string;
+  AI_DOCUMENT_PROVIDER?: string;
+  AZURE_FOUNDRY_ENDPOINT?: string;
+  AZURE_FOUNDRY_API_KEY?: string;
+  AZURE_FOUNDRY_CHAT_DEPLOYMENT?: string;
+  AZURE_FOUNDRY_API_VERSION?: string;
+  AZURE_DOC_INTEL_ENDPOINT?: string;
+  AZURE_DOC_INTEL_API_KEY?: string;
+  AZURE_DOC_INTEL_API_VERSION?: string;
   AI?: WorkersAiBinding;
   SENTRY_DSN?: string;
   SENTRY_TRACES_SAMPLE_RATE?: string;
@@ -100,11 +109,12 @@ function isIdentityHealthPath(path: string): boolean {
 function identityHealthResponse(storage: DurableObjectState['storage'], env: Env, path: string): Response {
   storage.sql.exec('SELECT 1').toArray();
   const applied = storage.sql.exec<{name:string}>('SELECT name FROM _migrations ORDER BY name DESC LIMIT 1').toArray()[0];
+  const ai = aiCapabilities(env);
   const capabilities = {
     email: createInvoiceMailerFromEnv(env).availability ?? 'unavailable',
-    ai: env.OPENAI_API_KEY?.trim() || env.XAI_API_KEY?.trim() || env.AI ? 'available' : 'unavailable',
+    ai: ai.ai,
     stripe: stripePaymentsCapability(env as unknown as Record<string, string | undefined>),
-    assistant: env.ASSISTANT_ENABLED === '1' && env.AI ? 'available' : 'unavailable',
+    assistant: ai.assistant,
   };
   const body = path === '/api/healthz' ? { status: 'ok', capabilities } : { status: 'ok' };
   return Response.json(body, { headers: { 'X-Ledgercraft-Migration': applied?.name ?? 'none' } });
@@ -223,7 +233,7 @@ class LedgerBase extends DurableObject<Env> {
       const sessionAuth = identity ? { api: {getSession: async () => ({user:identity.user})} } as unknown as Auth : undefined;
       const stripe = stripeRuntimeFromEnv(this.env as unknown as Record<string, string | undefined>);
       const invoiceMailer = createInvoiceMailerFromEnv(this.env);
-      const receiptScanner = this.env.OPENAI_API_KEY || this.env.XAI_API_KEY || this.env.AI ? createOpenAiReceiptScanner({ env: this.env }) : undefined;
+      const ai = createAiRuntime(this.env);
       const app = createApp({
         db:this.db,
         auth:sessionAuth,
@@ -234,18 +244,17 @@ class LedgerBase extends DurableObject<Env> {
           ? createR2FileStorage(this.env.DOCUMENTS)
           : durableFileStorage(this.ctx.storage),
         invoiceMailer,
-        receiptScanner,
+        receiptScanner: ai.receiptScanner,
         workersAi: this.env.AI,
+        ...(ai.assistantModel ? { assistant: { model: ai.assistantModel } } : {}),
         capabilities: {
           email: invoiceMailer.availability ?? 'unavailable',
-          ai: receiptScanner ? 'available' : 'unavailable',
+          ai: ai.capabilities.ai,
           stripe: stripePaymentsCapability(this.env as unknown as Record<string, string | undefined>),
-          assistant: this.env.ASSISTANT_ENABLED === '1' && this.env.AI ? 'available' : 'unavailable',
+          assistant: ai.capabilities.assistant,
         },
-        chatCompleter: this.env.OPENAI_API_KEY || this.env.XAI_API_KEY ? createOpenAiChatCompleter({ env: this.env }) : undefined,
-        invoiceImportExtractor: {
-          extractDocument: (file, context) => createExtractionProvider({ env: this.env }).extractDocument(file, context),
-        },
+        chatCompleter: ai.chatCompleter,
+        invoiceImportExtractor: ai.invoiceImportExtractor,
         actorUserId: userId,
         recurringExecutionAuthorizer: (organisationId, actorId, kind) => this.env.IDENTITY.getByName('identity-v1').canRunRecurring(organisationId, actorId, kind),
         scheduleRecurringAlarm: async (timestamp) => this.accountPurgeGate.scheduleAlarm(() => {
