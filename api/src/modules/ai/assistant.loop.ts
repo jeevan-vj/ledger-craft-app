@@ -25,7 +25,7 @@ const turnSchema = z.object({
 });
 
 const SYSTEM = [
-  'You are the LedgerCraft assistant for the signed-in business.',
+  'You are the EasyBizInvoice assistant for the signed-in business.',
   'When the user asks for an invoice, call prepare_invoice_proposal in this turn. Do not answer an invoice request with only text.',
   'Pass lines with description, quantity, and rate as decimal strings. Set taxInclusive true when the price includes GST and false when the price is plus GST.',
   'Use search_customers or search_catalogue only when a name or item is ambiguous or the price is missing.',

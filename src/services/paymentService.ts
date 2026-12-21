@@ -175,7 +175,7 @@ export class PaymentService {
 
   async reversePayment(paymentId: string, input: ReversePaymentRequest): Promise<Payment> {
     if (!paymentsApiEnabled()) {
-      throw new Error('Payment reversals require the LedgerCraft API');
+      throw new Error('Payment reversals require the EasyBizInvoice API');
     }
     return paymentsApi.reverse(paymentId, input);
   }

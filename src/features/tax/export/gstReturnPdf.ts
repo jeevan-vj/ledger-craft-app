@@ -67,6 +67,6 @@ export async function downloadGstReturnPdf(taxReturn: TaxReturn | TaxReturnDto):
   if (reconciliation) { row('Reconciliation', reconciliation.status.replace('_', ' ')); row('Unreconciled transactions', String(reconciliation.unreconciledTransactionCount)); row('Figures match books', reconciliation.figuresMatch ? 'Yes' : 'No'); }
   pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8);
   pdf.text('Preparation record only. File separately in myIR; this PDF does not submit a return to IRD.', left, Math.max(y + 8, 278));
-  pdf.setProperties({ title: `GST return ${taxReturn.periodStart} to ${taxReturn.periodEnd}`, subject: 'GST return preparation and filing record', creator: 'LedgerCraft' });
+  pdf.setProperties({ title: `GST return ${taxReturn.periodStart} to ${taxReturn.periodEnd}`, subject: 'GST return preparation and filing record', creator: 'EasyBizInvoice' });
   await pdf.save(`GST-Return-${taxReturn.periodStart}-to-${taxReturn.periodEnd}.pdf`, { returnPromise: true });
 }

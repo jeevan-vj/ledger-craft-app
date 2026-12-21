@@ -489,7 +489,7 @@ export function IRDReportingDashboard({
           <DialogHeader>
             <DialogTitle>Record GST return as filed</DialogTitle>
             <DialogDescription>
-              LedgerCraft cannot submit directly to IRD. File this return in myIR first, then
+              EasyBizInvoice cannot submit directly to IRD. File this return in myIR first, then
               enter the confirmation reference below to lock in the filing record.
             </DialogDescription>
           </DialogHeader>

@@ -53,7 +53,7 @@ export function StripeSettingsSection({ canManage }: { canManage: boolean }) {
   if (!available) return null;
   const ready = status?.chargesEnabled && status.payoutsEnabled && status.paymentsApproved !== false;
   return (
-    <GroupedSection title="Card payments" footer="Stripe handles identity checks, card details, and payouts. LedgerCraft never stores card numbers.">
+    <GroupedSection title="Card payments" footer="Stripe handles identity checks, card details, and payouts. EasyBizInvoice never stores card numbers.">
       <View style={styles.content}>
         <Text style={[theme.type.body, { color: theme.colors.text }]}>{status?.status === 'active' && status.paymentsApproved === false ? 'Card payments await beta approval' : ready ? 'Ready to accept card payments' : status?.status === 'not_connected' ? 'Connect Stripe to accept invoice card payments.' : 'Finish Stripe setup to accept card payments.'}</Text>
         <ModernButton onPress={() => void startOnboarding()} loading={busy} fullWidth>{status?.status === 'not_connected' ? 'Set up card payments' : 'Continue Stripe setup'}</ModernButton>

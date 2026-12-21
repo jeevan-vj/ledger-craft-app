@@ -91,7 +91,7 @@ export function PaymentReversalModal({ visible, payment, onClose, onSubmit }: Re
         </View>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.explainer}>
-            The original payment and receipt stay in the audit trail. LedgerCraft posts an equal reversal and reopens the invoice balance.
+            The original payment and receipt stay in the audit trail. EasyBizInvoice posts an equal reversal and reopens the invoice balance.
           </Text>
           <SmartDatePicker
             label="Reversal date"

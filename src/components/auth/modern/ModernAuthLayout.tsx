@@ -1,140 +1,127 @@
 import React from 'react';
 import { ThemeToggle } from '../../ui/theme-toggle';
-import { TrendingUp, Users, Shield, Zap } from 'lucide-react';
 
 interface ModernAuthLayoutProps {
   children: React.ReactNode;
   title: string;
-  subtitle: string;
+  subtitle?: React.ReactNode;
+  /** Shows the example invoice on the brand panel. */
   showFeatures?: boolean;
 }
 
-const features = [
-  {
-    icon: TrendingUp,
-    title: "Professional Invoicing",
-    description: "Create stunning invoices in minutes"
-  },
-  {
-    icon: Users,
-    title: "Client Management", 
-    description: "Keep track of all your customers"
-  },
-  {
-    icon: Shield,
-    title: "Secure & Reliable",
-    description: "Bank-level security for your data"
-  },
-  {
-    icon: Zap,
-    title: "Lightning Fast",
-    description: "Optimized for speed and performance"
-  }
+export const BRAND_NAME = 'EasyBizInvoice';
+
+function BrandLockup({ size = 'md' }: { size?: 'md' | 'lg' }) {
+  const large = size === 'lg';
+  return (
+    <div className="flex items-center gap-3">
+      <img
+        src="/logo.png"
+        alt=""
+        width={large ? 44 : 36}
+        height={large ? 44 : 36}
+        className={large ? 'h-11 w-11 rounded-xl shadow-surface ring-1 ring-border' : 'h-9 w-9 rounded-[10px] shadow-surface ring-1 ring-border'}
+      />
+      <span className={large ? 'text-xl font-bold tracking-tight text-foreground' : 'text-lg font-bold tracking-tight text-foreground'}>
+        {BRAND_NAME}
+      </span>
+    </div>
+  );
+}
+
+const exampleLines = [
+  { description: 'Gutter clean, two-storey', amount: '380.00' },
+  { description: 'Downpipe replacement × 2', amount: '260.00' },
 ];
+
+/** Illustrative invoice: real interface pieces, with totals that add up. */
+function ExampleInvoice() {
+  return (
+    <figure
+      role="img"
+      aria-label="Example invoice for Kauri Gutters Ltd, total $736.00 including GST, paid"
+      className="relative w-full max-w-md rounded-2xl bg-card p-6 shadow-surface-lg"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-muted-foreground">Invoice INV-0042</p>
+          <p className="mt-1 text-lg font-semibold text-card-foreground">Kauri Gutters Ltd</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-3 py-1 text-sm font-semibold text-success motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-90 motion-safe:duration-500 motion-safe:delay-500 motion-safe:fill-mode-both">
+          <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+          Paid
+        </span>
+      </div>
+
+      <dl className="mt-6 space-y-3 text-sm tabular-nums">
+        {exampleLines.map((line) => (
+          <div key={line.description} className="flex justify-between gap-4">
+            <dt className="text-card-foreground">{line.description}</dt>
+            <dd className="text-card-foreground">${line.amount}</dd>
+          </div>
+        ))}
+        <div className="flex justify-between gap-4 border-t border-border pt-3 text-muted-foreground">
+          <dt>Subtotal</dt>
+          <dd>$640.00</dd>
+        </div>
+        <div className="flex justify-between gap-4 text-muted-foreground">
+          <dt>GST 15%</dt>
+          <dd>$96.00</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 pt-1">
+          <dt className="font-semibold text-card-foreground">Total NZD</dt>
+          <dd className="text-2xl font-bold tracking-tight text-card-foreground">$736.00</dd>
+        </div>
+      </dl>
+    </figure>
+  );
+}
 
 export default function ModernAuthLayout({ children, title, subtitle, showFeatures = true }: ModernAuthLayoutProps) {
   return (
-    <div className="min-h-screen bg-background">
-      {/* Theme Toggle */}
-      <div className="absolute top-4 right-4 z-10">
+    <div className="min-h-dvh bg-background">
+      <div className="absolute right-4 top-4 z-10">
         <ThemeToggle />
       </div>
-      
+
       <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden">
-        {/* Left Panel - Brand & Features */}
-        <div className="hidden lg:flex lg:flex-1 lg:overflow-y-auto relative bg-accent/[0.45]">
-            
-            <div className="relative flex flex-col justify-center px-12 py-10">
-            {/* Logo & Brand */}
-            <div className="mb-12">
-              <div className="flex items-center mb-6">
-                <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center mr-4 shadow-lg">
-                  <img src="/logo.png" alt="EasyBizInvoice" className="w-10 h-10" />
-                </div>
-                <div>
-                  <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                    EasyBizInvoice
-                  </h1>
-                  <p className="text-muted-foreground text-sm">Professional Business Solutions</p>
-                </div>
-              </div>
-              
+        {/* Brand panel */}
+        <aside className="relative hidden overflow-y-auto bg-accent/50 lg:flex lg:flex-1">
+          <div className="mx-auto flex w-full max-w-xl flex-col gap-12 px-12 py-10 xl:px-16">
+            <BrandLockup size="lg" />
+
+            <div className="my-auto space-y-10">
               <div className="space-y-4">
-                <h2 className="text-4xl font-bold text-foreground leading-tight">
-                  Streamline Your
-                  <span className="block text-primary">
-                    Business Operations
-                  </span>
-                </h2>
-                <p className="text-lg text-muted-foreground leading-relaxed">
-                  Create professional invoices, manage customers, and track expenses with our modern, intuitive platform.
+                <p className="text-4xl font-bold leading-[1.1] tracking-tight text-foreground xl:text-[2.75rem]">
+                  <span className="block">Invoice the job.</span>
+                  <span className="block">Get paid.</span>
+                  <span className="block">Keep GST straight.</span>
+                </p>
+                <p className="max-w-md text-lg leading-relaxed text-muted-foreground">
+                  Quotes, invoices, online payments and GST returns for small New Zealand businesses.
                 </p>
               </div>
-            </div>
-
-            {/* Features */}
-            {showFeatures && (
-              <div className="mb-12 space-y-6">
-                  <h3 className="text-xl font-semibold text-foreground mb-4">Why choose EasyBizInvoice?</h3>
-                <div className="grid grid-cols-1 gap-4">
-                  {features.map((feature, index) => (
-                      <div key={index} className="flex items-start space-x-3 group">
-                        <div className="flex-shrink-0 w-8 h-8 bg-primary/10 rounded-lg flex items-center justify-center transition-colors duration-200 group-hover:bg-primary/20">
-                          <feature.icon className="h-4 w-4 text-primary" />
-                        </div>
-                        <div>
-                          <h4 className="font-medium text-foreground">{feature.title}</h4>
-                          <p className="text-sm text-muted-foreground">{feature.description}</p>
-                        </div>
-                      </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-          </div>
-        </div>
-
-        {/* Right Panel - Auth Form */}
-          <div className="flex min-h-dvh flex-1 flex-col items-center overflow-y-auto p-6 lg:h-dvh lg:w-96 lg:flex-none lg:p-8 xl:w-[480px]">
-            <div className="my-auto w-full max-w-sm py-4">
-              {/* Mobile Logo */}
-                <div className="lg:hidden text-center mb-8">
-                  <div className="inline-flex items-center mb-4">
-                    <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center mr-3 shadow-lg">
-                      <img src="/logo.png" alt="EasyBizInvoice" className="w-8 h-8" />
-                    </div>
-                    <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                      EasyBizInvoice
-                    </h1>
-                  </div>
-                </div>
-
-              {/* Form Card */}
-                <div className="rounded-2xl bg-card p-8 shadow-surface-lg space-y-6">
-                    <div className="text-center space-y-2">
-                      <h2 className="text-2xl font-bold text-card-foreground">{title}</h2>
-                      <p className="text-muted-foreground">{subtitle}</p>
-                    </div>
-                  
-                    {children}
-                </div>
-
-              {/* Mobile Features */}
-                <div className="lg:hidden mt-8 text-center">
-                  <div className="grid grid-cols-2 gap-4 text-sm text-muted-foreground">
-                    <div className="flex items-center justify-center space-x-2 hover:text-foreground transition-colors duration-300">
-                      <Shield className="h-4 w-4" />
-                      <span>Secure</span>
-                    </div>
-                    <div className="flex items-center justify-center space-x-2 hover:text-foreground transition-colors duration-300">
-                      <Zap className="h-4 w-4" />
-                      <span>Fast</span>
-                    </div>
-                  </div>
-                </div>
+              {showFeatures && <ExampleInvoice />}
             </div>
           </div>
+        </aside>
+
+        {/* Form panel */}
+        <main className="flex min-h-dvh flex-1 flex-col items-center overflow-y-auto px-5 py-6 sm:px-6 lg:h-dvh lg:w-[480px] lg:flex-none lg:px-10 xl:w-[520px]">
+          <div className="my-auto w-full max-w-sm py-8">
+            <div className="mb-8 flex justify-center lg:hidden">
+              <BrandLockup />
+            </div>
+
+            <div className="space-y-6 rounded-2xl bg-card p-6 shadow-surface-lg sm:p-8">
+              <header className="space-y-1.5">
+                <h1 className="text-2xl font-bold tracking-tight text-card-foreground">{title}</h1>
+                {subtitle && <p className="text-muted-foreground">{subtitle}</p>}
+              </header>
+              {children}
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   );

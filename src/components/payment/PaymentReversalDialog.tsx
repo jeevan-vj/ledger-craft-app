@@ -64,7 +64,7 @@ export function PaymentReversalDialog({
         <DialogHeader>
           <DialogTitle>Reverse payment</DialogTitle>
           <DialogDescription>
-            The original payment and receipt stay in the audit trail. LedgerCraft will post an equal reversal and reopen the invoice balance.
+            The original payment and receipt stay in the audit trail. EasyBizInvoice will post an equal reversal and reopen the invoice balance.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

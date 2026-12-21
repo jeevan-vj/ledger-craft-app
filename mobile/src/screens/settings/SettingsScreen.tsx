@@ -37,7 +37,7 @@ export default function SettingsScreen() {
   const { signOut, user } = useAuth();
   const canManagePayments = useStore((state) => state.permissions.includes('payments.manage'));
   const navigation = useNavigation<NavigationProp>();
-  const name = user?.user_metadata?.full_name || 'LedgerCraft member';
+  const name = user?.user_metadata?.full_name || 'EasyBizInvoice member';
   const confirmSignOut = () => Alert.alert('Sign out?', 'You can sign back in anytime.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: signOut }]);
 
   return <ScrollView style={{ backgroundColor: theme.colors.background }} contentContainerStyle={[styles.content, { paddingTop: 24 + insets.top, paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>

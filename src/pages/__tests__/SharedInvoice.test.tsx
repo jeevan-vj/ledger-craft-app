@@ -40,7 +40,7 @@ it('shows the recipient invoice with its bank details and actual tax rate', asyn
   expect(screen.getByText('Sender Account')).toBeInTheDocument();
   expect(screen.getByText('12-3456-7890123-00')).toBeInTheDocument();
   expect(screen.getByText(/15\.00%/)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Open in LedgerCraft' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Open in EasyBizInvoice' })).toHaveAttribute(
     'href',
     'easybizinvoice://shared/invoice/token',
   );

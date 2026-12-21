@@ -70,7 +70,7 @@ const EmailConfirmation = () => {
               <div className="space-y-2">
                 <h2 className="text-xl font-semibold text-foreground">Sign in to continue</h2>
                 <p className="text-muted-foreground">
-                  LedgerCraft uses email and password. No confirmation link is required.
+                  EasyBizInvoice uses email and password. No confirmation link is required.
                 </p>
               </div>
               <ModernButton onClick={() => navigate('/login')} variant="primary" icon={Mail}>

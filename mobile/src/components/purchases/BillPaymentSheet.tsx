@@ -108,7 +108,7 @@ export function BillPaymentSheet({ bill, ownerId, attemptRevision, bankAccounts,
         loading={false}
         empty={filtered.length === 0}
         emptyTitle="No bank accounts"
-        emptyDescription="Create a bank account in LedgerCraft before paying a bill."
+        emptyDescription="Create a bank account in EasyBizInvoice before paying a bill."
       >
         {filtered.map((account) => (
           <SelectionRow
