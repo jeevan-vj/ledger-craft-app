@@ -19,6 +19,7 @@ import { InvoiceStackParamList, type RootStackParamList } from '@/navigation/typ
 import { HeaderActionButton, HeaderActions } from '@/components/ui/HeaderActions';
 import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { invoiceService } from '@/services/invoiceService';
+import { invoiceStatusActions } from '@/utils/statusUtils';
 import { customersApi } from '@/features/customers/api/customersApi';
 import { submitInvoicePayment } from '@/features/payments/paymentQueries';
 import type { Invoice } from '@/types/invoice';
@@ -141,29 +142,29 @@ export default function InvoiceListScreen() {
   }, [canImport, filter, invoices, navigation]);
 
   const handleStatusChange = async (invoiceId: string, newStatus: string) => {
-    // If changing to "paid", open payment capture modal
-    if (newStatus === 'paid') {
-      const invoice = invoices.find((i) => i.id === invoiceId);
-      if (invoice && invoice.status !== 'paid') {
-        setSelectedInvoiceForPayment(invoice);
-        setPaymentModalVisible(true);
-      }
+    const invoice = invoices.find((i) => i.id === invoiceId);
+    if (!invoice) return;
+    const action = invoiceStatusActions(invoice).find((option) => option.value === newStatus);
+    if (!action) return;
+    // Paid comes only from a recorded payment, never from a raw status change.
+    if (action.value === 'paid') {
+      setSelectedInvoiceForPayment(invoice);
+      setPaymentModalVisible(true);
       return;
     }
 
-    // For other statuses, update directly
     setUpdatingStatus((prev) => ({ ...prev, [invoiceId]: true }));
 
     try {
-      await invoiceService.updateInvoiceStatus(invoiceId, newStatus as Parameters<typeof invoiceService.updateInvoiceStatus>[1]);
-      
+      await invoiceService.updateInvoiceStatus(invoiceId, action.value);
+
       // Refresh the list
       await loadInvoices();
-      
-      Alert.alert('Success', `Invoice status changed to ${newStatus}`);
+
+      Alert.alert('Success', `Invoice status changed to ${action.label.toLowerCase()}`);
     } catch (error) {
       console.error('Error updating status:', error);
-      Alert.alert('Error', 'Failed to update invoice status. Please try again.');
+      Alert.alert('Error', error instanceof Error && error.message ? error.message : 'Failed to update invoice status. Please try again.');
     } finally {
       setUpdatingStatus((prev) => ({ ...prev, [invoiceId]: false }));
     }

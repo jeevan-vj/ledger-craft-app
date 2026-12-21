@@ -32,6 +32,7 @@ import { CreatePaymentRequest } from '@/types/payment';
 import { paymentService } from '@/services/paymentService';
 import { invoicesApi } from '@/features/invoices/api/invoicesApi';
 import { usePermissions } from '@/hooks/usePermissions';
+import { canChangeInvoiceStatus, invoiceStatusMenuOptions } from '@/utils/invoiceStatusMenu';
 
 const STATUS_OPTIONS = [
   { value: 'draft', label: 'Draft' },
@@ -169,25 +170,26 @@ const Invoices = () => {
   };
 
   const handleStatusChange = async (id: string, newStatus: string) => {
-    // If changing to "paid", open payment capture modal instead
-    if (newStatus === 'paid') {
-      const invoice = invoices.find(i => i.id === id);
-      if (invoice) {
-        setInvoiceForPayment(invoice);
-        setPaymentCaptureOpen(true);
-      }
+    const invoice = invoices.find(i => i.id === id);
+    if (!invoice) return;
+    const option = invoiceStatusMenuOptions(invoice).find((candidate) => candidate.value === newStatus);
+    if (!option || option.kind === 'current') return;
+    // Paid comes only from a recorded payment, never from a raw status change.
+    if (option.kind === 'record-payment') {
+      setInvoiceForPayment(invoice);
+      setPaymentCaptureOpen(true);
       return;
     }
 
     setStatusLoading((prev) => ({ ...prev, [id]: true }));
-    const prevInvoice = invoices.find(i => i.id === id);
     try {
       await updateInvoiceStatus(id, newStatus as InvoiceStatus);
-      toast({ title: 'Status updated', description: `Invoice status changed to ${newStatus}.` });
+      toast({ title: 'Status updated', description: `Invoice status changed to ${option.label}.` });
       // Force refresh from database after status update
       await refreshInvoices();
     } catch (e) {
-      toast({ title: 'Update failed', description: 'Could not update invoice status.', variant: 'destructive' });
+      const message = e instanceof Error && e.message ? e.message : 'Could not update invoice status.';
+      toast({ title: 'Update failed', description: message, variant: 'destructive' });
     } finally {
       setStatusLoading((prev) => ({ ...prev, [id]: false }));
     }
@@ -667,14 +669,14 @@ const Invoices = () => {
                       <Select
                         value={invoice.status}
                         onValueChange={val => handleStatusChange(invoice.id, val)}
-                        disabled={statusLoading[invoice.id]}
+                        disabled={statusLoading[invoice.id] || !canChangeInvoiceStatus(invoice)}
                       >
                         <SelectTrigger className={`px-2 py-1 text-xs rounded-full border min-w-[100px] ${getStatusColor(invoice.status)}`}> 
                           <SelectValue>{invoiceStatusLabel(invoice)}</SelectValue>
                           {statusLoading[invoice.id] && <Loader2 className="animate-spin w-4 h-4 text-muted-foreground ml-2" />}
                         </SelectTrigger>
                         <SelectContent>
-                          {STATUS_OPTIONS.map(opt => (
+                          {invoiceStatusMenuOptions(invoice).map(opt => (
                             <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                           ))}
                         </SelectContent>
@@ -806,14 +808,14 @@ const Invoices = () => {
                           <Select
                             value={invoice.status}
                             onValueChange={val => handleStatusChange(invoice.id, val)}
-                            disabled={statusLoading[invoice.id]}
+                            disabled={statusLoading[invoice.id] || !canChangeInvoiceStatus(invoice)}
                           >
                             <SelectTrigger className={`px-2 py-1 text-xs rounded-full border min-w-[100px] ${getStatusColor(invoice.status)}`}>
                               <SelectValue>{invoiceStatusLabel(invoice)}</SelectValue>
                               {statusLoading[invoice.id] && <Loader2 className="animate-spin w-4 h-4 text-muted-foreground ml-2" />}
                             </SelectTrigger>
                             <SelectContent>
-                              {STATUS_OPTIONS.map(opt => (
+                              {invoiceStatusMenuOptions(invoice).map(opt => (
                                 <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                               ))}
                             </SelectContent>

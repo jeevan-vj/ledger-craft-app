@@ -41,6 +41,35 @@ export const STATUS_OPTIONS: StatusOption[] = [
   },
 ];
 
+/**
+ * Status moves offered for one invoice. Mirrors the API's PATCH rules:
+ * draft -> sent, sent <-> overdue. A posted invoice never returns to draft.
+ * "paid" here is not a status change: it opens payment capture, so it is
+ * labelled "Record payment" and only offered while a balance is due.
+ */
+const PATCHABLE_STATUS_MOVES: Record<string, readonly ('sent' | 'overdue')[]> = {
+  draft: ['sent'],
+  sent: ['overdue'],
+  overdue: ['sent'],
+};
+
+const RECORD_PAYMENT_OPTION: StatusOption = {
+  value: 'paid',
+  label: 'Record payment',
+  icon: 'check',
+  color: '#34C759',
+  description: 'Paid status comes from a recorded payment',
+};
+
+export function invoiceStatusActions(invoice: { status: string; balanceDue?: number | null; total?: number | null }): StatusOption[] {
+  const moves = (PATCHABLE_STATUS_MOVES[invoice.status] ?? [])
+    .map((value) => STATUS_OPTIONS.find((option) => option.value === value))
+    .filter((option): option is StatusOption => option != null);
+  const balance = Number(invoice.balanceDue ?? invoice.total ?? 0);
+  const collectable = (invoice.status === 'sent' || invoice.status === 'overdue') && Number.isFinite(balance) && balance > 0;
+  return collectable ? [...moves, RECORD_PAYMENT_OPTION] : moves;
+}
+
 export const getStatusColor = (status: string): string => {
   const option = STATUS_OPTIONS.find((opt) => opt.value === status);
   return option?.color || '#6b7280';

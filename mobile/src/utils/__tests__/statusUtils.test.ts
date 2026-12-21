@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { darkPalette, lightPalette } from '@/theme/tokens';
-import { statusActionColors, statusInk } from '../statusUtils';
+import { invoiceStatusActions, statusActionColors, statusInk } from '../statusUtils';
 
 describe('status colors', () => {
   it('keeps sent status readable on dark and light canvases', () => {
@@ -22,5 +22,28 @@ describe('status colors', () => {
     expect(statusActionColors('paid', lightPalette).foreground).toBe('#FFFFFF');
     expect(statusActionColors('overdue', lightPalette).background).toBe(lightPalette.danger);
     expect(statusInk('draft', darkPalette)).toBe(darkPalette.textSecondary);
+  });
+});
+describe('invoice status actions', () => {
+  const values = (invoice: Parameters<typeof invoiceStatusActions>[0]) => invoiceStatusActions(invoice).map((option) => option.value);
+
+  it('never offers draft once an invoice is posted', () => {
+    for (const status of ['sent', 'overdue', 'paid', 'cancelled']) {
+      expect(values({ status, balanceDue: 100 })).not.toContain('draft');
+    }
+  });
+
+  it('offers only the status moves the API accepts', () => {
+    expect(values({ status: 'draft', balanceDue: 100 })).toEqual(['sent']);
+    expect(values({ status: 'sent', balanceDue: 100 })).toEqual(['overdue', 'paid']);
+    expect(values({ status: 'overdue', balanceDue: 100 })).toEqual(['sent', 'paid']);
+    expect(values({ status: 'paid', balanceDue: 0 })).toEqual([]);
+    expect(values({ status: 'cancelled', balanceDue: 100 })).toEqual([]);
+  });
+
+  it('routes paid through payment capture and hides it when nothing is owed', () => {
+    const paid = invoiceStatusActions({ status: 'sent', balanceDue: 100 }).find((option) => option.value === 'paid');
+    expect(paid?.label).toBe('Record payment');
+    expect(values({ status: 'sent', balanceDue: 0 })).toEqual(['overdue']);
   });
 });

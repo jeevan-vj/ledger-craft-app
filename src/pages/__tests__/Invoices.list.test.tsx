@@ -183,4 +183,17 @@ describe('Invoice list desktop table', () => {
     expect(actions?.className ?? '').toMatch(/right-0/);
     expect(screen.getByRole('columnheader', { name: 'Actions' }).className).toMatch(/sticky/);
   });
+
+  it('locks the status menu on invoices with no valid status change', () => {
+    state.invoices = [
+      invoice({ id: 'paid', invoiceNumber: 'INV-PAID', status: 'paid', balanceDue: 0, totalPaid: 115, paymentStatus: 'paid' }),
+      invoice({ id: 'cancelled', invoiceNumber: 'INV-CANCELLED', status: 'cancelled', balanceDue: 115 }),
+      invoice({ id: 'sent-unpaid', invoiceNumber: 'INV-2026-0001', status: 'sent' }),
+    ];
+    renderList();
+    expect(within(rowFor('INV-PAID')).getByRole('combobox')).toBeDisabled();
+    expect(within(rowFor('INV-CANCELLED')).getByRole('combobox')).toBeDisabled();
+    expect(within(rowFor('INV-2026-0001')).getByRole('combobox')).not.toBeDisabled();
+  });
 });
+

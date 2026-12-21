@@ -31,6 +31,7 @@ import { computeInvoiceTotals } from './totals';
 import { convertToBase, currencyRepository, resolveDocumentCurrency } from '../currency/currency.service';
 import * as shareService from './share';
 import { assertGstBuyerInformation, assertGstSellerReady } from './gst-compliance';
+import { patchableInvoiceStatus } from './status-transitions';
 
 const PUBLIC_APP_URL = 'https://easybiz.iamjeevan.com';
 
@@ -178,6 +179,9 @@ export async function updateInvoiceInTx(
 ): Promise<InvoiceDto> {
     const existing = await invoicesRepo.getInvoice(tx, ctx.organisationId, id);
     if (!existing) throw new HTTPException(404, { message: 'Invoice not found' });
+    const nextStatus = input.status && input.status !== existing.status
+      ? patchableInvoiceStatus(existing.status, input.status)
+      : undefined;
     await assertGstSourceOpen(tx, ctx.organisationId, [
       { kind: 'sales_document', dates: [existing.date, input.date] },
       { kind: 'customer_settlement', dates: await invoiceSettlementDates(tx, ctx.organisationId, id) },
@@ -251,7 +255,7 @@ export async function updateInvoiceInTx(
       baseCurrency: existing.baseCurrency,
       baseTotal: totals ? convertToBase(totals.total, existing.exchangeRate, resolvedCurrency.base.precision) : existing.baseTotal,
     });
-    if (input.status && input.status !== 'draft' && input.status !== existing.status) assertGstSellerReady(complianceProfile, date, totals?.taxAmount ?? existing.taxAmount);
+    if (nextStatus) assertGstSellerReady(complianceProfile, date, totals?.taxAmount ?? existing.taxAmount);
 
     const currencySnapshot = totals ? {
       exchangeRate: existing.exchangeRate, exchangeRateId: existing.exchangeRateId,
@@ -271,14 +275,14 @@ export async function updateInvoiceInTx(
     });
     if (!updated) throw new HTTPException(404, { message: 'Invoice not found' });
 
-    if (input.status && input.status !== updated.status) {
-      const withStatus = await invoicesRepo.updateInvoiceStatus(tx, ctx.organisationId, id, input.status);
+    if (nextStatus) {
+      const withStatus = await invoicesRepo.updateInvoiceStatus(tx, ctx.organisationId, id, nextStatus);
       if (!withStatus) throw new HTTPException(404, { message: 'Invoice not found' });
       if (updated.status === 'draft' && withStatus.status !== 'draft') {
         await postInvoiceJournal(tx, ctx, { invoiceId: withStatus.id, invoiceNumber: withStatus.invoiceNumber, date: withStatus.date, subtotal: withStatus.subtotal, taxAmount: withStatus.taxAmount, total: withStatus.total });
       }
       await invoicesRepo.recordHistory(tx, ctx, id, {
-        action: input.status === 'sent' ? 'sent' : 'updated',
+        action: nextStatus === 'sent' ? 'sent' : 'updated',
         fromStatus: existing.status,
         toStatus: withStatus.status,
       });

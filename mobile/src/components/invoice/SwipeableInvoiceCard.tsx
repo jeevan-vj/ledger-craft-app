@@ -11,7 +11,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import type { Invoice } from '@/types/invoice';
-import { STATUS_OPTIONS, getStatusIcon, statusActionColors, statusInk } from '@/utils/statusUtils';
+import { getStatusIcon, invoiceStatusActions, statusActionColors, statusInk } from '@/utils/statusUtils';
 import { hairline, radius } from '@/theme/tokens';
 import { IconWell } from '@/components/ui/IconWell';
 import { useTheme } from '@/theme';
@@ -58,7 +58,7 @@ export default function SwipeableInvoiceCard({
   const styles = createStyles(theme);
   const translateX = useSharedValue(0);
   const isSwipedRef = useRef(false);
-  const availableStatuses = STATUS_OPTIONS.filter((opt) => opt.value !== invoice.status);
+  const availableStatuses = invoiceStatusActions(invoice);
 
   const triggerHaptic = useCallback((style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) => {
     if (Platform.OS !== 'web') {

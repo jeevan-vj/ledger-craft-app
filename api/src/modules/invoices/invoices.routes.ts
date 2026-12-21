@@ -52,6 +52,8 @@ export function invoiceRoutes() {
     routes.get(`${prefix}/public/invoices/:token`, async (c) => {
       const db = c.get('db');
       if (!db) throw new HTTPException(503, { message: 'Database unavailable' });
+      c.header('Cache-Control', 'private, no-store');
+      c.header('Referrer-Policy', 'no-referrer');
       return c.json(await shareService.getPublicSharedInvoice(db, c.req.param('token')));
     });
 
