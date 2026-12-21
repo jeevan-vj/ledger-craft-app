@@ -317,20 +317,14 @@ export async function updateInvoiceStatus(
   tx: Database,
   organisationId: string,
   id: string,
-  status: 'draft' | 'sent' | 'paid' | 'overdue',
+  status: 'sent' | 'overdue',
 ): Promise<InvoiceDto | undefined> {
   const existing = await getInvoice(tx, organisationId, id);
   if (!existing) return undefined;
-  const paid = status === 'paid';
+  // Payment totals belong to payments and credit notes. A status change never rewrites them.
   await tx
     .update(invoices)
-    .set({
-      status,
-      paymentStatus: paid ? 'paid' : existing.paymentStatus === 'paid' ? 'unpaid' : existing.paymentStatus,
-      totalPaid: paid ? existing.total : '0.00',
-      balanceDue: paid ? '0.00' : existing.total,
-      updatedAt: new Date(),
-    })
+    .set({ status, updatedAt: new Date() })
     .where(and(eq(invoices.id, id), eq(invoices.organisationId, organisationId)));
   return getInvoice(tx, organisationId, id);
 }

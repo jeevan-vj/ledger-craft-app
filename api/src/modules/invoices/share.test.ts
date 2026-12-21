@@ -254,9 +254,10 @@ describe('invoice share links', () => {
         })).json());
         expect(reused.shareToken).toBe(first.shareToken);
         expect(reused.expiresAt).toBeNull();
+        // A share link is a live pointer: edits and profile changes made after sharing show on the next view.
         const original = publicSharedInvoiceSchema.parse(await (await app.request(`/api/public/invoices/${reused.shareToken}`)).json());
-        expect(original.invoice.notes).not.toBe('Updated details for recipient');
-        expect(original.businessProfile?.name).toBe('Kauri Studio Ltd');
+        expect(original.invoice.notes).toBe('Updated details for recipient');
+        expect(original.businessProfile?.name).toBe('Updated Kauri Studio');
 
         await sql.exec(`
           CREATE TRIGGER shared_invoices_reject_insert

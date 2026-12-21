@@ -41,4 +41,17 @@ describe('SwipeableInvoiceCard', () => {
     const { getByText } = renderCard({ ...base, totalPaidText: '0.00', balanceDueText: '2300.00', balanceDue: 2300 } as Invoice);
     expect(getByText('Overdue')).toBeTruthy();
   });
+
+  it('offers only valid status moves and routes paid through payment capture', () => {
+    const sent = renderCard({ ...base, status: 'sent', balanceDue: 2300 } as Invoice);
+    expect(sent.queryByLabelText('Mark invoice Draft')).toBeNull();
+    expect(sent.getByLabelText('Mark invoice Overdue')).toBeTruthy();
+    expect(sent.getByLabelText('Mark invoice Record payment')).toBeTruthy();
+    sent.unmount();
+
+    const paid = renderCard({ ...base, status: 'paid', balanceDue: 0 } as Invoice);
+    expect(paid.queryByLabelText('Mark invoice Draft')).toBeNull();
+    expect(paid.queryByLabelText('Mark invoice Sent')).toBeNull();
+    expect(paid.queryByLabelText('Mark invoice Overdue')).toBeNull();
+  });
 });

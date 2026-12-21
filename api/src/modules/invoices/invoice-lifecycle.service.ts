@@ -25,6 +25,7 @@ import { hasInvoiceCancellationJournal, postInvoiceRestoreJournal, postInvoiceRe
 import * as repo from './invoices.repository';
 import { assertReplayMatches, getIdempotencyRecord, insertIdempotencyRecord, type IdempotencyScope } from './idempotency';
 import { decimal } from './money';
+import { deactivateInvoiceSharesInTx } from './share';
 
 function requireInvoice(invoice: InvoiceDto | undefined): InvoiceDto {
   if (!invoice) throw new HTTPException(404, { message: 'Invoice not found' });
@@ -47,6 +48,7 @@ export async function cancelInvoiceForUser(db: Database, userId: string, id: str
       date: await organisationToday(tx, ctx.organisationId), taxAmount: invoice.taxAmount, total: invoice.total,
     });
     const cancelled = requireInvoice(await repo.cancelInvoice(tx, ctx.organisationId, id));
+    await deactivateInvoiceSharesInTx(tx, ctx.organisationId, id);
     await repo.recordHistory(tx, ctx, id, { action: 'cancelled', fromStatus: invoice.status, toStatus: 'cancelled', reason: input.reason });
     return cancelled;
   });

@@ -36,7 +36,7 @@ import {
   invoicePaymentsQueryKey,
   submitInvoicePayment,
 } from '@/features/payments/paymentQueries';
-import { statusInk } from '@/utils/statusUtils';
+import { invoiceStatusActions, statusInk } from '@/utils/statusUtils';
 import { AppPressable } from '@/components/ui/AppPressable';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -211,23 +211,25 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
   };
 
   const handleStatusChange = async (newStatus: string) => {
-    // If changing to "paid", open payment capture modal
-    if (newStatus === 'paid') {
-      if (invoice?.status !== 'paid') setPaymentModalVisible(true);
+    if (!invoice) return;
+    const action = invoiceStatusActions(invoice).find((option) => option.value === newStatus);
+    if (!action) return;
+    // Paid comes only from a recorded payment, never from a raw status change.
+    if (action.value === 'paid') {
+      setPaymentModalVisible(true);
       return;
     }
 
-    // For other statuses, update directly
     setUpdatingStatus(true);
 
     try {
-      await invoiceService.updateInvoiceStatus(invoiceId, newStatus as Parameters<typeof invoiceService.updateInvoiceStatus>[1]);
+      await invoiceService.updateInvoiceStatus(invoiceId, action.value);
       await refreshInvoice();
-      
-      Alert.alert('Success', `Invoice status changed to ${newStatus}`);
+
+      Alert.alert('Success', `Invoice status changed to ${action.label.toLowerCase()}`);
     } catch (error) {
       console.error('Error updating status:', error);
-      Alert.alert('Error', 'Failed to update invoice status. Please try again.');
+      Alert.alert('Error', error instanceof Error && error.message ? error.message : 'Failed to update invoice status. Please try again.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -652,6 +654,7 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
       <StatusPicker
         visible={statusPickerVisible}
         currentStatus={invoice.status}
+        balanceDue={invoice.balanceDue ?? invoice.total}
         onSelect={handleStatusChange}
         onClose={() => setStatusPickerVisible(false)}
       />

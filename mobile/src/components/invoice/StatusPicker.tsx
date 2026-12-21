@@ -12,13 +12,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { STATUS_OPTIONS, statusInk } from '@/utils/statusUtils';
+import { STATUS_OPTIONS, getStatusLabel, invoiceStatusActions, statusInk, type StatusOption } from '@/utils/statusUtils';
 import { hairline, radius } from '@/theme/tokens';
 import { useTheme } from '@/theme';
 
 interface StatusPickerProps {
   visible: boolean;
   currentStatus: string;
+  /** Outstanding balance; payment capture is offered only while something is owed. */
+  balanceDue?: number | null;
   onSelect: (status: string) => void;
   onClose: () => void;
 }
@@ -28,9 +30,18 @@ const SCREEN_HEIGHT = Dimensions.get('window').height;
 export default function StatusPicker({
   visible,
   currentStatus,
+  balanceDue,
   onSelect,
   onClose,
 }: StatusPickerProps) {
+  const current: StatusOption = STATUS_OPTIONS.find((option) => option.value === currentStatus) ?? {
+    value: currentStatus as StatusOption['value'],
+    label: getStatusLabel(currentStatus),
+    icon: 'circle',
+    color: '#6b7280',
+    description: currentStatus === 'cancelled' ? 'Restore the invoice to change it' : '',
+  };
+  const options = [current, ...invoiceStatusActions({ status: currentStatus, balanceDue })];
   const theme = useTheme();
   const { colors: palette, type } = theme;
   const styles = createStyles(theme);
@@ -128,24 +139,24 @@ export default function StatusPicker({
 
           {/* Status Options */}
           <View style={styles.optionsContainer}>
-            {STATUS_OPTIONS.map((status) => {
-              const isSelected = status.value === currentStatus;
+            {options.map((status, index) => {
+              const isSelected = index === 0;
 
               return (
                 <TouchableOpacity
-                  key={status.value}
+                  key={`${index}-${status.value}`}
                   style={[
                     styles.option,
                     isSelected && styles.optionSelected,
                   ]}
-                  onPress={() => handleSelect(status.value)}
+                  onPress={() => (isSelected ? onClose() : handleSelect(status.value))}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityLabel={`${status.label}. ${status.description}`}
                   accessibilityState={{ selected: isSelected }}
                 >
                   <View style={[styles.optionLeft, { gap: 12 }]}>
-                    <Feather name={status.icon} size={20} color={statusInk(status.value, palette)} />
+                    <Feather name={status.icon} size={20} color={statusInk(isSelected ? currentStatus : status.value, palette)} />
                     <View style={styles.optionTextContainer}>
                       <Text style={[styles.optionLabel, isSelected && styles.optionLabelSelected]}>
                         {status.label}
@@ -154,7 +165,7 @@ export default function StatusPicker({
                     </View>
                   </View>
                   <View style={styles.optionRight}>
-                    <View style={[styles.colorDot, { backgroundColor: statusInk(status.value, palette) }]} />
+                    <View style={[styles.colorDot, { backgroundColor: statusInk(isSelected ? currentStatus : status.value, palette) }]} />
                     {isSelected && <Feather name="check" size={18} color={palette.accent} />}
                   </View>
                 </TouchableOpacity>
