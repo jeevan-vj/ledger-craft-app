@@ -12,6 +12,7 @@ import {
   savePendingGoogleSignIn,
   sha256Base64Url,
 } from '../googleSignIn';
+import { AppleSignInError, isAppleSignInAvailableOnDevice, requestAppleCredential, type AppleCredential } from '../appleSignIn';
 import { captureGoogleSignInFailure } from '@/observability/sentry';
 import { apiBase, apiFetch, apiRequest, AuthApiError, clearSessionCookies, parseError, rejectFailedResponse } from './http';
 
@@ -22,6 +23,8 @@ const meResponseSchema = z.object({
     id: z.string().min(1),
     email: z.string().email(),
     name: z.string().min(1),
+    /** False for Google- or Apple-only users. Older servers omit it. */
+    hasPassword: z.boolean().optional(),
   }),
   organisation: z.object({
     id: z.string().uuid(),
@@ -294,6 +297,46 @@ export async function signInWithGoogle(open: (url: string) => Promise<string | n
   }
 }
 
+export { AppleSignInError };
+
+const appleAvailabilitySchema = z.object({ apple: z.boolean() }).strict();
+
+/** True when this device supports Sign in with Apple and the server accepts it. */
+export async function getAppleSignInAvailable(): Promise<boolean> {
+  if (!(await isAppleSignInAvailableOnDevice())) return false;
+  try {
+    const response = await apiFetch('/api/auth/apple/available');
+    if (!response.ok) return false;
+    const parsed = appleAvailabilitySchema.safeParse(await response.json());
+    return parsed.success && parsed.data.apple;
+  } catch {
+    return false;
+  }
+}
+
+export async function signInWithApple(request: () => Promise<AppleCredential> = requestAppleCredential): Promise<void> {
+  const credential = await request();
+  const response = await apiFetch('/api/auth/sign-in/social', {
+    method: 'POST',
+    body: JSON.stringify({
+      provider: 'apple',
+      idToken: {
+        token: credential.identityToken,
+        nonce: credential.nonce,
+        // Apple shares the name only on the first sign-in.
+        ...(credential.fullName ? { user: { name: credential.fullName } } : {}),
+      },
+    }),
+  });
+  if (!response.ok) {
+    const parsed = await parseError(response);
+    if (parsed.code === 'APPLE_SIGN_IN_DISABLED') {
+      throw new AppleSignInError('Sign in with Apple is not available.', 'disabled');
+    }
+    throw new AuthApiError(parsed.message, response.status, parsed.code, parsed.requestId);
+  }
+}
+
 export async function signInEmail(input: { email: string; password: string }): Promise<void> {
   await apiRequest('/api/auth/sign-in/email', {
     method: 'POST',
@@ -312,7 +355,8 @@ export async function signOutSession(): Promise<void> {
   }
 }
 
-export async function deleteAccount(input: { password: string; confirmation: 'DELETE' }): Promise<{ deleted: true; deletedAt: string }> {
+/** Users without a password (Google or Apple only) send just the typed confirmation. */
+export async function deleteAccount(input: { password?: string; confirmation: 'DELETE' }): Promise<{ deleted: true; deletedAt: string }> {
   const response = await apiRequest<{ deleted: true; deletedAt: string }>('/api/me', {
     method: 'DELETE',
     body: JSON.stringify(input),

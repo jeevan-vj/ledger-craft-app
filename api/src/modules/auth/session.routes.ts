@@ -6,6 +6,7 @@ import { apiError } from '../../http-error';
 import { AccountDeletionService } from './account-deletion.service';
 import { purgeLocalOrganisationRows } from './local-organisation-purge';
 import { getMe } from './get-me';
+import { userHasPassword } from './password-status';
 import { requireSession } from './require-session';
 import { z } from 'zod';
 
@@ -67,13 +68,20 @@ export function sessionRoutes() {
     const auth = c.get('auth');
     const { db, user } = await requireSession(c);
     const input = await parseDeleteAccountRequest(c);
-    try {
-      await auth!.api.verifyPassword({ headers: c.req.raw.headers, body: { password: input.password } });
-    } catch (error) {
-      if (!isAPIError(error) || error.body?.code !== 'INVALID_PASSWORD') {
-        throw error;
+    // Users who only sign in with Google or Apple have no password to check.
+    // Their live session plus the typed DELETE is the confirmation.
+    if (await userHasPassword(db, user.id)) {
+      if (!input.password) {
+        throw apiError(401, 'INVALID_CREDENTIALS', 'Enter your current password.');
       }
-      throw apiError(401, 'INVALID_CREDENTIALS', 'Your current password is incorrect.');
+      try {
+        await auth!.api.verifyPassword({ headers: c.req.raw.headers, body: { password: input.password } });
+      } catch (error) {
+        if (!isAPIError(error) || error.body?.code !== 'INVALID_PASSWORD') {
+          throw error;
+        }
+        throw apiError(401, 'INVALID_CREDENTIALS', 'Your current password is incorrect.');
+      }
     }
     const service = new AccountDeletionService({
       hooks: c.get('accountPreDeleteHooks'),

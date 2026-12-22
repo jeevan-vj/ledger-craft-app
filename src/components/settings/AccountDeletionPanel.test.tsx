@@ -7,10 +7,27 @@ const deleteAccount = vi.fn();
 const signOut = vi.fn();
 
 vi.mock('@/features/auth/api/authApi', () => ({ deleteAccount: (...args: unknown[]) => deleteAccount(...args) }));
-vi.mock('@/context/StableAuthContext', () => ({ useAuth: () => ({ signOut }) }));
+let me: { user: { hasPassword?: boolean } } | null = null;
+vi.mock('@/context/StableAuthContext', () => ({ useAuth: () => ({ signOut, me }) }));
 
 describe('AccountDeletionPanel', () => {
-  beforeEach(() => { deleteAccount.mockReset(); signOut.mockReset(); });
+  beforeEach(() => { deleteAccount.mockReset(); signOut.mockReset(); me = null; });
+
+  it('lets a Google- or Apple-only user delete by typing DELETE without a password', async () => {
+    me = { user: { hasPassword: false } };
+    deleteAccount.mockResolvedValue({ deleted: true, deletedAt: '2026-12-22T00:00:00.000Z' });
+    signOut.mockResolvedValue(undefined);
+    render(<MemoryRouter><AccountDeletionPanel /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+    expect(screen.getByText(/no password is needed/i)).toBeInTheDocument();
+    const submit = screen.getByRole('button', { name: 'Permanently delete account' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Type DELETE'), { target: { value: 'DELETE' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledWith({ confirmation: 'DELETE' }));
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
 
   it('requires password plus typed confirmation, deletes, then signs out', async () => {
     deleteAccount.mockResolvedValue({ deleted: true, deletedAt: '2026-11-06T00:00:00.000Z' });

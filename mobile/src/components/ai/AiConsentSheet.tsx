@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppPressable, PillButton } from '@/components/ui';
-import { DOCUMENT_AI_PROVIDERS, PRIVACY_POLICY_URL } from '@/features/ai/model/aiConsent';
+import { AI_PROVIDER_COMPANY, ASSISTANT_AI_PROVIDER, DOCUMENT_AI_PROVIDERS, PRIVACY_POLICY_URL } from '@/features/ai/model/aiConsent';
 import { useTheme } from '@/theme';
 
 export type AiConsentCopy = {
@@ -15,7 +15,7 @@ export type AiConsentCopy = {
 
 export const ASSISTANT_CONSENT: AiConsentCopy = {
   title: 'Before you use the assistant',
-  intro: 'The assistant is run by Cloudflare Workers AI, an outside service from Cloudflare, Inc. To answer you, we send it:',
+  intro: `The assistant is run by ${ASSISTANT_AI_PROVIDER}, part of ${AI_PROVIDER_COMPANY}, an outside service from Microsoft Corporation. To answer you, we send it:`,
   sent: [
     'What you type in the chat.',
     'Customer, item and invoice details the assistant looks up to answer you.',
@@ -25,7 +25,7 @@ export const ASSISTANT_CONSENT: AiConsentCopy = {
   declineLabel: 'Use the invoice form instead',
 };
 
-const DOCUMENT_INTRO = `Reading documents uses an outside AI service: ${DOCUMENT_AI_PROVIDERS}, depending on how our servers are set up. We send it:`;
+const DOCUMENT_INTRO = `Reading documents uses ${DOCUMENT_AI_PROVIDERS}, part of ${AI_PROVIDER_COMPANY}, an outside service from Microsoft Corporation. We send it:`;
 
 export const IMPORT_CONSENT: AiConsentCopy = {
   title: 'Before you import a document',

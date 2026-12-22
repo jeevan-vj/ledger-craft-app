@@ -12,6 +12,7 @@ const mockReplace = jest.fn();
 jest.mock('@/features/auth/api/authApi', () => ({
   authErrorMessage: (error: { message?: string }) => error.message ?? 'Something went wrong.',
   getAuthProviders: jest.fn(),
+  getAppleSignInAvailable: jest.fn(async () => false),
 }));
 
 jest.mock('@/store', () => ({

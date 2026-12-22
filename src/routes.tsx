@@ -52,6 +52,7 @@ const Onboarding = lazy(() => import("@/pages/Onboarding"));
 const EmailConfirmation = lazy(() => import("@/pages/EmailConfirmation"));
 const TermsPage = lazy(() => import("@/pages/LegalPage").then((module) => ({ default: module.TermsPage })));
 const PrivacyPage = lazy(() => import("@/pages/LegalPage").then((module) => ({ default: module.PrivacyPage })));
+const SupportPage = lazy(() => import("@/pages/LegalPage").then((module) => ({ default: module.SupportPage })));
 
 // Payment & Accounting Pages
 const PaymentsPage = lazy(() => import("@/pages/PaymentsPage"));
@@ -138,6 +139,10 @@ const appRoutes: RouteObject[] = [
       {
         path: "/privacy",
         element: <SuspenseWrapper><PrivacyPage /></SuspenseWrapper>,
+      },
+      {
+        path: "/support",
+        element: <SuspenseWrapper><SupportPage /></SuspenseWrapper>,
       },
       {
         path: "/auth/callback",

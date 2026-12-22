@@ -5,12 +5,13 @@ import { deleteAccount } from '@/features/auth/api/authApi';
 
 const mockSignOut = jest.fn();
 const mockNavigate = jest.fn();
-jest.mock('@/store', () => ({ useAuth: () => ({ signOut: mockSignOut }) }));
+let mockUser: { hasPassword?: boolean } | null = null;
+jest.mock('@/store', () => ({ useAuth: () => ({ signOut: mockSignOut, user: mockUser }) }));
 jest.mock('@/features/auth/api/authApi', () => ({ deleteAccount: jest.fn() }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 describe('AccountDeletionScreen', () => {
-  beforeEach(() => { jest.clearAllMocks(); mockSignOut.mockResolvedValue(undefined); });
+  beforeEach(() => { jest.clearAllMocks(); mockUser = null; mockSignOut.mockResolvedValue(undefined); });
 
   it('requires password plus DELETE, sends the request, and signs out', async () => {
     (deleteAccount as jest.Mock).mockResolvedValue({ deleted: true, deletedAt: '2026-11-06T00:00:00.000Z' });
@@ -33,5 +34,26 @@ describe('AccountDeletionScreen', () => {
     fireEvent.press(view.getByRole('button', { name: 'Permanently delete account' }));
     expect(await view.findByRole('alert')).toHaveTextContent(/transfer ownership/i);
     expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it('lets a Google- or Apple-only user delete with DELETE alone, without a password field', async () => {
+    mockUser = { hasPassword: false };
+    (deleteAccount as jest.Mock).mockResolvedValue({ deleted: true, deletedAt: '2026-12-22T00:00:00.000Z' });
+    const view = render(<AccountDeletionScreen />);
+    expect(view.queryByLabelText('Current password')).toBeNull();
+    expect(view.getByText(/no password is needed/i)).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Permanently delete account' })).toHaveProp('accessibilityState', { disabled: true, busy: false });
+    fireEvent.changeText(view.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    fireEvent.press(view.getByRole('button', { name: 'Permanently delete account' }));
+    await waitFor(() => expect(deleteAccount).toHaveBeenCalledWith({ confirmation: 'DELETE' }));
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('still asks a password user for the current password', () => {
+    mockUser = { hasPassword: true };
+    const view = render(<AccountDeletionScreen />);
+    fireEvent.changeText(view.getByLabelText('Type DELETE to confirm'), 'DELETE');
+    expect(view.getByRole('button', { name: 'Permanently delete account' })).toHaveProp('accessibilityState', { disabled: true, busy: false });
+    expect(view.getByLabelText('Current password')).toBeTruthy();
   });
 });

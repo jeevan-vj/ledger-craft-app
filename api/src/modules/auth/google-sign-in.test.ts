@@ -594,6 +594,58 @@ describe('Google sign-in', () => {
     });
   });
 
+  it('lets a Google-only user with no password delete the account by typing DELETE', async () => {
+    useGoogleCredentials(true);
+    await withAuthApp(async (app, db) => {
+      const email = `oauth-only-${crypto.randomUUID()}@example.com`;
+      const callback = await finishGoogle(app, await startGoogle(app, `${origin}/auth/callback`), {
+        sub: 'google-subject-oauth-only', email, email_verified: true, name: 'OAuth Only',
+      });
+      const googleCookie = cookieHeader(callback);
+      const [user] = await db.select().from(users).where(eq(users.email, email));
+      const accounts = await db.select().from(authAccounts).where(eq(authAccounts.userId, user!.id));
+      expect(accounts.map((account) => account.providerId)).toEqual(['google']);
+
+      const missingConfirmation = await app.request('/api/me', {
+        method: 'DELETE', headers: jsonHeaders({ Cookie: googleCookie }), body: JSON.stringify({ confirmation: 'delete' }),
+      });
+      expect(missingConfirmation.status).toBe(400);
+
+      const deleted = await app.request('/api/me', {
+        method: 'DELETE', headers: jsonHeaders({ Cookie: googleCookie }), body: JSON.stringify({ confirmation: 'DELETE' }),
+      });
+      expect(deleted.status).toBe(200);
+      expect(await db.select().from(users).where(eq(users.email, email))).toHaveLength(0);
+      expect(await db.select().from(authAccounts).where(eq(authAccounts.userId, user!.id))).toHaveLength(0);
+      expect((await app.request('/api/me', { headers: { Cookie: googleCookie, Origin: origin } })).status).toBe(401);
+    });
+  });
+
+  it('reports hasPassword false on /api/me for a Google-only user', async () => {
+    useGoogleCredentials(true);
+    await withAuthApp(async (app) => {
+      const callback = await finishGoogle(app, await startGoogle(app, `${origin}/auth/callback`), {
+        sub: 'google-subject-has-password', email: `oauth-me-${crypto.randomUUID()}@example.com`, email_verified: true, name: 'OAuth Me',
+      });
+      const me = await app.request('/api/me', { headers: { Cookie: cookieHeader(callback), Origin: origin } });
+      expect(me.status).toBe(200);
+      expect(meResponseSchema.parse(await me.json()).user.hasPassword).toBe(false);
+    });
+  });
+
+  it('still requires the current password before a password user can delete the account', async () => {
+    useGoogleCredentials(true);
+    await withAuthApp(async (app) => {
+      const signUp = await signUpPassword(app, `password-delete-${crypto.randomUUID()}@example.com`);
+      const headers = jsonHeaders({ Cookie: cookieHeader(signUp) });
+      const me = await app.request('/api/me', { headers });
+      expect(meResponseSchema.parse(await me.json()).user.hasPassword).toBe(true);
+      expect((await app.request('/api/me', { method: 'DELETE', headers, body: JSON.stringify({ confirmation: 'DELETE' }) })).status).toBe(401);
+      expect((await app.request('/api/me', { method: 'DELETE', headers, body: JSON.stringify({ password: 'wrong-password', confirmation: 'DELETE' }) })).status).toBe(401);
+      expect((await app.request('/api/me', { method: 'DELETE', headers, body: JSON.stringify({ password: 'password123', confirmation: 'DELETE' }) })).status).toBe(200);
+    });
+  });
+
   it('lets a Google-only user set a password, delete the account, and leave another public invoice', async () => {
     useGoogleCredentials(true);
     await assertLocalDatabaseReachable();

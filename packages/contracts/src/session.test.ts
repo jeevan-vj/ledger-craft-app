@@ -5,6 +5,8 @@ describe('meResponseSchema', () => {
   it('requires password re-authentication and the exact typed confirmation', () => {
     expect(deleteAccountRequestSchema.safeParse({ password: 'password123', confirmation: 'DELETE' }).success).toBe(true);
     expect(deleteAccountRequestSchema.safeParse({ password: '', confirmation: 'DELETE' }).success).toBe(false);
+    expect(deleteAccountRequestSchema.safeParse({ confirmation: 'DELETE' }).success).toBe(true);
+    expect(deleteAccountRequestSchema.safeParse({ confirmation: 'delete' }).success).toBe(false);
     expect(deleteAccountRequestSchema.safeParse({ password: 'password123', confirmation: 'delete' }).success).toBe(false);
     expect(deleteAccountRequestSchema.safeParse({ password: 'password123', confirmation: 'DELETE', userId: 'forged' }).success).toBe(false);
   });

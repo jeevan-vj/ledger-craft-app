@@ -7,7 +7,7 @@ import type { CloudflareOptions } from '@sentry/cloudflare';
 import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { createApp } from '../app';
 import { activeOrganisationSelections, organisationMemberships, organisations, users } from '../db/schema/identity';
-import { syncGoogleAuthEnv } from '../env';
+import { syncAppleAuthEnv, syncGoogleAuthEnv } from '../env';
 import { createAuth, type Auth } from '../modules/auth/auth';
 import { createAuthEmailSender } from '../modules/auth/auth-email';
 import { createInvoiceMailerFromEnv } from '../modules/invoices/resend';
@@ -43,6 +43,11 @@ export interface Env {
   BETTER_AUTH_URL?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Sign in with Apple (native identity token). Defaults to the iOS bundle id; set "false" to disable. */
+  APPLE_SIGN_IN_ENABLED?: string;
+  APPLE_BUNDLE_ID?: string;
+  /** Optional web Services ID, accepted as an extra token audience. */
+  APPLE_CLIENT_ID?: string;
   NODE_ENV?: string;
   APP_ENV?: string;
   INVOICE_IMPORT_AI_PROVIDER?: string;
@@ -81,8 +86,9 @@ export interface Env {
   /** Optional Phase 1 binding. Wrangler keeps it disabled until the bucket exists. */
   DOCUMENTS?: R2Bucket;
 }
-function publishGoogleAuthEnv(env: Pick<Env, 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET'>): void {
+function publishGoogleAuthEnv(env: Pick<Env, 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'APPLE_SIGN_IN_ENABLED' | 'APPLE_BUNDLE_ID' | 'APPLE_CLIENT_ID'>): void {
   syncGoogleAuthEnv(env);
+  syncAppleAuthEnv(env);
 }
 
 type IdentityContext = {
