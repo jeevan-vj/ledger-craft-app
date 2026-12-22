@@ -96,9 +96,12 @@ type AiProviderOptions = {
   openAiApiKey?: string;
   env?: AiProviderEnv;
   fetchImpl?: typeof fetch;
+  /** Explicit AI_DOCUMENT_PROVIDER=cloudflare: never fall back to OpenAI or xAI keys. */
+  workersAiOnly?: boolean;
 };
 
 function provider(options?: AiProviderOptions) {
+  if (options?.workersAiOnly) return undefined;
   const openAiApiKey = options?.openAiApiKey ?? options?.apiKey ?? options?.env?.OPENAI_API_KEY ?? process.env.OPENAI_API_KEY;
   if (openAiApiKey) return { name: 'openai' as const, apiKey: openAiApiKey, url: 'https://api.openai.com/v1/chat/completions', receiptModel: 'gpt-4o-mini', chatModel: 'gpt-3.5-turbo' };
   const xaiApiKey = options?.xaiApiKey ?? options?.env?.XAI_API_KEY ?? process.env.XAI_API_KEY;

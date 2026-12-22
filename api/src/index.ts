@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app';
 import { createAppDb } from './db/local';
 import { apiHost, apiPort } from './env';
-import { createOpenAiChatCompleter, createOpenAiReceiptScanner } from './modules/ai/openai';
+import { createAiRuntime } from './modules/ai/provider-registry';
 import { createAuth } from './modules/auth/auth';
 import { createAuthEmailSender } from './modules/auth/auth-email';
 import { purgeLocalOrganisationData } from './modules/auth/local-organisation-purge';
@@ -24,6 +24,11 @@ function createRuntimeApp() {
   // Local harness only (ASSISTANT_LOCAL_MODEL=scripted, INVOICE_MAILER=dev-outbox); refused in production.
   const local = localDevRuntime(process.env);
   const invoiceMailer = local.invoiceMailer ?? createRuntimeInvoiceMailer();
+  const ai = createAiRuntime(process.env);
+  for (const message of ai.configErrors) console.warn(JSON.stringify({ msg: 'ai_provider_config', message }));
+  // An explicit AI_CHAT_PROVIDER supplies the assistant model; the local scripted harness still wins.
+  const assistant = local.assistant ?? (ai.assistantModel ? { model: ai.assistantModel } : undefined);
+  const chatSelected = Boolean(process.env.AI_CHAT_PROVIDER?.trim());
   const objectStore = createFilesystemObjectStore();
   const fileStorage = createFilesystemFileStorage();
   return createApp({
@@ -33,19 +38,21 @@ function createRuntimeApp() {
     bankFeedConfig: bankFeedConfigFromEnv(process.env),
     accountPreDeleteHooks: [bankFeedPreDeleteHook(db, bankFeedConfigFromEnv(process.env))],
     invoiceMailer,
-    ...(local.assistant ? { assistant: local.assistant } : {}),
+    ...(assistant ? { assistant } : {}),
     objectStore,
     fileStorage,
     purgeOrganisation: (organisationId) => purgeLocalOrganisationData(db, { objectStore, fileStorage }, organisationId),
-    receiptScanner: process.env.OPENAI_API_KEY || process.env.XAI_API_KEY ? createOpenAiReceiptScanner() : undefined,
-    chatCompleter: process.env.OPENAI_API_KEY || process.env.XAI_API_KEY ? createOpenAiChatCompleter() : undefined,
+    receiptScanner: ai.receiptScanner,
+    chatCompleter: ai.chatCompleter,
+    invoiceImportExtractor: ai.invoiceImportExtractor,
     stripeGateway: stripe?.gateway,
     stripeConfig: stripe?.config,
     capabilities: {
       email: invoiceMailer.availability ?? 'unavailable',
-      ai: process.env.OPENAI_API_KEY || process.env.XAI_API_KEY ? 'available' : 'unavailable',
+      ai: ai.capabilities.ai,
       stripe: stripePaymentsCapability(process.env),
-      assistant: process.env.ASSISTANT_ENABLED === '1' ? 'available' : 'unavailable',
+      // Without an explicit chat provider, keep the existing flag-only behaviour for the local harness.
+      assistant: process.env.ASSISTANT_ENABLED === '1' && (!chatSelected || local.assistant || ai.assistantModel) ? 'available' : 'unavailable',
     },
     checkDatabase: async () => {
       try {

@@ -17,7 +17,7 @@ export const receiptScanResultSchema = z.object({
   suggestedCategory: z.string().nullable(),
   confidence: z.number(),
   notes: z.string().nullable(),
-  provider: z.enum(['openai', 'xai', 'workers-ai']).optional(),
+  provider: z.enum(['openai', 'xai', 'workers-ai', 'azure-document-intelligence']).optional(),
 });
 
 export const scanReceiptRequestSchema = z

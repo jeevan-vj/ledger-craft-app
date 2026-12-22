@@ -10,7 +10,7 @@ export interface ReceiptScanResult {
   suggestedCategory: string | null;
   confidence: number;
   notes: string | null;
-  provider?: 'openai' | 'xai' | 'workers-ai';
+  provider?: 'openai' | 'xai' | 'workers-ai' | 'azure-document-intelligence';
 }
 
 export interface ReceiptItem {
