@@ -11,6 +11,7 @@ import {
   isAbortError,
   parseServiceEndpoint,
   raceAbort,
+  readBoundedErrorJson,
   readJson,
   requiredSecret,
   retryAfterMs,
@@ -24,6 +25,13 @@ export const OPENAI_ASSISTANT_MODEL = 'gpt-4o-mini';
 const ASSISTANT_INVALID = 'The assistant returned an unusable response. Nothing was saved.';
 const ASSISTANT_TIMEOUT = 'The assistant took too long. Nothing was saved. Use Invoices to continue.';
 const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_ERROR_BODY_BYTES = 16_384;
+
+/** Server-written replies for a prompt the provider's content filter blocked. Never include upstream text. */
+export const ASSISTANT_CONTENT_FILTER_REFUSAL = "I can't help with that request. I can help you create invoices, find customers, or check what's owed.";
+export const CHAT_CONTENT_FILTER_REFUSAL = "I can't help with that request. Ask me about invoices, GST, or your business.";
+
+const CONTENT_FILTER_CODES = new Set(['content_filter', 'prompt_filter', 'content_filter_error', 'content_policy_violation', 'responsibleaipolicyviolation']);
 
 export type AzureFoundryEnv = {
   AZURE_FOUNDRY_ENDPOINT?: string;
@@ -109,6 +117,30 @@ const normalizedTurnSchema = z.object({
   inputTokens: tokenCount,
   outputTokens: tokenCount,
 }).strict();
+
+/**
+ * True when an HTTP 400 body is Azure's (or OpenAI's) content-filter rejection, for example
+ * {"error":{"code":"content_filter","innererror":{"code":"ResponsibleAIPolicyViolation"}}}.
+ * Only error codes are inspected; messages are never read out.
+ */
+export function isContentFilterError(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false;
+  const error = (body as { error?: unknown }).error;
+  if (typeof error !== 'object' || error === null) return false;
+  const codeOf = (value: unknown) => {
+    if (typeof value !== 'object' || value === null) return '';
+    const code = (value as { code?: unknown }).code;
+    return typeof code === 'string' ? code.trim().toLowerCase() : '';
+  };
+  return CONTENT_FILTER_CODES.has(codeOf(error)) || CONTENT_FILTER_CODES.has(codeOf((error as { innererror?: unknown }).innererror));
+}
+
+class ContentFiltered extends Error {
+  constructor() {
+    super('prompt blocked by provider content filter');
+    this.name = 'ContentFiltered';
+  }
+}
 
 class OutputInvalid extends Error {
   constructor() {
@@ -269,6 +301,13 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleClientOpti
           if (json === undefined) throw apiError(502, codes.invalid, codes.invalidMessage);
           return json;
         }
+        if (response.status === 400) {
+          // Read a bounded body only to classify it; it is never logged or echoed.
+          const errorBody = await readBoundedErrorJson(response, MAX_ERROR_BODY_BYTES, call.signal);
+          if (call.signal.aborted) throw timeout();
+          if (isContentFilterError(errorBody)) throw new ContentFiltered();
+          throw statusError(options.label, response.status, codes);
+        }
         discardBody(response);
         if (TRANSIENT_STATUSES.has(response.status) && attempt < maxRetries) {
           const wait = retryAfterMs(response.headers, 250, 0, maxRetryDelayMs);
@@ -287,12 +326,19 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleClientOpti
       return {
         async complete({ messages, tools, signal }) {
           if (signal.aborted) throw apiError(504, ASSISTANT_CODES.timeout, ASSISTANT_TIMEOUT);
-          const json = await post({
-            messages: openAiCompatibleMessages(messages),
-            ...(tools.length ? { tools: openAiCompatibleTools(tools), tool_choice: 'auto' } : {}),
-            temperature: 0,
-            max_tokens: 1_024,
-          }, ASSISTANT_CODES, signal);
+          let json: unknown;
+          try {
+            json = await post({
+              messages: openAiCompatibleMessages(messages),
+              ...(tools.length ? { tools: openAiCompatibleTools(tools), tool_choice: 'auto' } : {}),
+              temperature: 0,
+              max_tokens: 1_024,
+            }, ASSISTANT_CODES, signal);
+          } catch (error) {
+            // A blocked prompt is a refusal, not an outage: answer with fixed text and no tool calls.
+            if (error instanceof ContentFiltered) return { text: ASSISTANT_CONTENT_FILTER_REFUSAL, toolCalls: [], inputTokens: 0, outputTokens: 0 };
+            throw error;
+          }
           try {
             return parseOpenAiCompatibleTurn(json);
           } catch {
@@ -304,7 +350,14 @@ export function createOpenAiCompatibleClient(options: OpenAiCompatibleClientOpti
     chatCompleter(): ChatCompleter {
       return {
         async complete(messages: ChatCompletionRequest['messages']) {
-          const json = await post({ messages, max_tokens: 500, temperature: 0.3 }, CHAT_CODES);
+          let json: unknown;
+          try {
+            json = await post({ messages, max_tokens: 500, temperature: 0.3 }, CHAT_CODES);
+          } catch (error) {
+            // Same shape as a model's own refusal: a short fixed reply, never upstream text.
+            if (error instanceof ContentFiltered) return CHAT_CONTENT_FILTER_REFUSAL;
+            throw error;
+          }
           let turn: AssistantModelTurn;
           try {
             turn = parseOpenAiCompatibleTurn(json);
