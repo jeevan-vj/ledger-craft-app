@@ -114,8 +114,15 @@ export async function googleProfileFromIdToken(token: { idToken?: string | null 
   };
 }
 
+const socialProviderIds = new Set(['google', 'apple']);
+
+/**
+ * When Google or Apple vouches for an email that the local password user never
+ * verified, the password and its sessions are removed before the social
+ * session is issued, so whoever registered the address first cannot keep access.
+ */
 export async function stripUnverifiedPasswordAccess(account: GoogleAccount, adapter: AccountAdapter | undefined): Promise<void> {
-  if (account.providerId !== 'google' || !account.userId || !adapter) return;
+  if (!account.providerId || !socialProviderIds.has(account.providerId) || !account.userId || !adapter) return;
   const user = await adapter.findUserById(account.userId);
   if (!user || user.emailVerified === true) return;
   const accounts = await adapter.findAccounts(account.userId);
@@ -141,13 +148,17 @@ function stripSessionFromRedirect(headers: Headers, location: string): void {
   headers.set('location', location);
 }
 
-async function googleProviderConfigured(socialProviders: unknown): Promise<boolean> {
+async function socialProviderConfigured(socialProviders: unknown, id: 'google' | 'apple'): Promise<boolean> {
   if (!Array.isArray(socialProviders)) return false;
   for (const entry of socialProviders) {
     const provider = typeof entry === 'function' ? await entry() : entry;
-    if (provider && typeof provider === 'object' && 'id' in provider && provider.id === 'google') return true;
+    if (provider && typeof provider === 'object' && 'id' in provider && provider.id === id) return true;
   }
   return false;
+}
+
+async function googleProviderConfigured(socialProviders: unknown): Promise<boolean> {
+  return socialProviderConfigured(socialProviders, 'google');
 }
 
 const googleProviderPlugin = () => ({
@@ -157,6 +168,11 @@ const googleProviderPlugin = () => ({
       method: 'GET',
       metadata: HIDE_METADATA,
     }, async (ctx) => ctx.json({ google: await googleProviderConfigured(ctx.context.socialProviders) })),
+    // Separate from /providers: shipped clients parse that response strictly.
+    appleAvailable: createAuthEndpoint('/apple/available', {
+      method: 'GET',
+      metadata: HIDE_METADATA,
+    }, async (ctx) => ctx.json({ apple: await socialProviderConfigured(ctx.context.socialProviders, 'apple') })),
     browser: createAuthEndpoint('/google/browser', {
       method: 'GET',
       metadata: HIDE_METADATA,
@@ -232,9 +248,26 @@ const googleProviderPlugin = () => ({
           return context.path === '/sign-in/social';
         },
         handler: createAuthMiddleware(async (ctx) => {
-          const provider = ctx.body && typeof ctx.body === 'object' && 'provider' in ctx.body
-            ? (ctx.body as { provider?: unknown }).provider
+          const body = ctx.body && typeof ctx.body === 'object'
+            ? ctx.body as { provider?: unknown; idToken?: { token?: unknown } }
             : undefined;
+          const provider = body?.provider;
+          if (provider === 'apple') {
+            if (!await socialProviderConfigured(ctx.context.socialProviders, 'apple')) {
+              throw APIError.from('NOT_FOUND', {
+                message: 'Sign in with Apple is not configured.',
+                code: 'APPLE_SIGN_IN_DISABLED',
+              });
+            }
+            // Only the native identity-token flow is supported.
+            if (typeof body?.idToken?.token !== 'string' || body.idToken.token.length === 0) {
+              throw APIError.from('BAD_REQUEST', {
+                message: 'Sign in with Apple needs an identity token from the device.',
+                code: 'APPLE_ID_TOKEN_REQUIRED',
+              });
+            }
+            return;
+          }
           if (provider !== 'google') return;
           if (await googleProviderConfigured(ctx.context.socialProviders)) return;
           throw APIError.from('NOT_FOUND', {

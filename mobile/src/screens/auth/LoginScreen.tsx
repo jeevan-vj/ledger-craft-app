@@ -20,6 +20,7 @@ import { ModernInput } from '@/components/ui/ModernInput';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { BrandMark, BRAND_NAME } from '@/components/ui/BrandMark';
 import { authErrorMessage } from '@/features/auth/api/authApi';
+import { AppleContinue } from '@/features/auth/AppleContinue';
 import { GoogleContinue } from '@/features/auth/GoogleContinue';
 import { radius, space } from '@/theme/tokens';
 import { useTheme } from '@/theme';
@@ -49,12 +50,13 @@ export default function LoginScreen() {
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<LoginScreenNavigationProp>();
-  const { signIn, signInWithGoogle } = useAuth();
+  const { signIn, signInWithGoogle, signInWithApple } = useAuth();
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [appleLoading, setAppleLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({ email: '', password: '' });
   const [formError, setFormError] = useState('');
 
@@ -65,6 +67,18 @@ export default function LoginScreen() {
     if (result.cancelled) return;
     if (result.error) {
       Alert.alert('Google sign-in', authErrorMessage(result.error));
+      return;
+    }
+    if (!useStore.getState().hasCompletedOnboarding) navigation.replace('Onboarding');
+  };
+
+  const handleApple = async () => {
+    setAppleLoading(true);
+    const result = await signInWithApple();
+    setAppleLoading(false);
+    if (result.cancelled) return;
+    if (result.error) {
+      Alert.alert('Sign in with Apple', authErrorMessage(result.error));
       return;
     }
     if (!useStore.getState().hasCompletedOnboarding) navigation.replace('Onboarding');
@@ -105,6 +119,7 @@ export default function LoginScreen() {
         </Text>
         <Text style={styles.subtitle}>Welcome back.</Text>
 
+        <AppleContinue mode="sign-in" loading={appleLoading} onPress={() => void handleApple()} />
         <GoogleContinue divider loading={googleLoading} onPress={() => void handleGoogle()} />
 
         <ModernInput

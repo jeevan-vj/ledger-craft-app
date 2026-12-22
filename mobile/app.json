@@ -1,18 +1,23 @@
 {
   "expo": {
-    "name": "easybizinvoice",
+    "name": "EasyBizInvoice",
     "slug": "easybizinvoice",
     "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.easybizinvoice.app",
       "config": {
         "usesNonExemptEncryption": false
       },
-      "buildNumber": "22"
+      "buildNumber": "22",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "EasyBizInvoice uses your camera to scan receipts, invoices and bills so their details can be filled in for you, and to take a photo for your business logo.",
+        "NSPhotoLibraryUsageDescription": "EasyBizInvoice uses your photo library so you can choose receipt, invoice and bill images to scan, and pick an image for your business logo."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -29,7 +34,21 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
-      "expo-secure-store"
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "EasyBizInvoice uses your camera to scan receipts, invoices and bills so their details can be filled in for you, and to take a photo for your business logo.",
+          "photosPermission": "EasyBizInvoice uses your photo library so you can choose receipt, invoice and bill images to scan, and pick an image for your business logo.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-apple-authentication"
     ],
     "scheme": "easybizinvoice"
   }

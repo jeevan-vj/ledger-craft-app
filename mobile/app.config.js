@@ -1,9 +1,11 @@
 const appJson = require('./app.json');
 const EAS_PROJECT_ID = '6bb662da-bb2f-405d-876f-cea471908f74';
+const CAMERA_USAGE = 'EasyBizInvoice uses your camera to scan receipts, invoices and bills so their details can be filled in for you, and to take a photo for your business logo.';
+const PHOTOS_USAGE = 'EasyBizInvoice uses your photo library so you can choose receipt, invoice and bill images to scan, and pick an image for your business logo.';
 
 module.exports = {
   expo: {
-    name: 'easybizinvoice',
+    name: 'EasyBizInvoice',
     owner: 'jnok',
     slug: 'easybizinvoice',
     version: appJson.expo.version,
@@ -15,12 +17,17 @@ module.exports = {
     icon: './assets/icon.png',
     userInterfaceStyle: 'automatic',
     ios: {
-      supportsTablet: true,
+      supportsTablet: false,
       bundleIdentifier: 'com.easybizinvoice.app',
+      usesAppleSignIn: true,
       buildNumber: appJson.expo.ios.buildNumber,
       associatedDomains: ['applinks:easybiz.iamjeevan.com'],
       config: {
         usesNonExemptEncryption: false,
+      },
+      infoPlist: {
+        NSCameraUsageDescription: CAMERA_USAGE,
+        NSPhotoLibraryUsageDescription: PHOTOS_USAGE,
       },
     },
     android: {
@@ -60,7 +67,18 @@ module.exports = {
       // Keep first: Expo runs native mods from later plugins first, so listing the gate
       // first makes it run after Sentry adds sentry.gradle and its Xcode build phases.
       './plugins/withSentryUploadGate',
-      'expo-secure-store',
+      // No biometric unlock, so no Face ID usage string.
+      ['expo-secure-store', { faceIDPermission: false }],
+      // Receipt scanning and logo upload only; the app never records audio.
+      [
+        'expo-image-picker',
+        {
+          cameraPermission: CAMERA_USAGE,
+          photosPermission: PHOTOS_USAGE,
+          microphonePermission: false,
+        },
+      ],
+      'expo-apple-authentication',
       [
         'expo-splash-screen',
         {

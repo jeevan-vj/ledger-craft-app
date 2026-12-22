@@ -192,7 +192,7 @@ describe('ImportCaptureScreen', () => {
     await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);
     const screen = renderConsent();
     expect(await screen.findByText('Before you import a document')).toBeTruthy();
-    expect(screen.getByText(/OpenAI, xAI or Cloudflare Workers AI/)).toBeTruthy();
+    expect(screen.getByText(/Azure Document Intelligence/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull();
     fireEvent.press(screen.getByRole('button', { name: 'Agree and continue' }));
     expect(await screen.findByRole('button', { name: 'Take a photo' })).toBeTruthy();

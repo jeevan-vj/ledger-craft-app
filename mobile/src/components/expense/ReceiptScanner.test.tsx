@@ -30,7 +30,7 @@ describe('mobile receipt capture',()=>{
  it('asks before sending the receipt to an AI service, and keeps the photo for manual entry if declined',async()=>{
   await AsyncStorage.removeItem(DOCUMENT_AI_CONSENT_KEY);jest.mocked(getServerCapabilities).mockResolvedValue({ai:'available'} as never);
   const complete=jest.fn();const screen=render(<ReceiptScanner visible onClose={jest.fn()} onScanComplete={complete}/>);fireEvent.press(screen.getByText('Take photo'));
-  expect(await screen.findByText('Read this receipt with AI?')).toBeTruthy();expect(screen.getByText(/OpenAI, xAI or Cloudflare Workers AI/)).toBeTruthy();
+  expect(await screen.findByText('Read this receipt with AI?')).toBeTruthy();expect(screen.getByText(/Azure Document Intelligence/)).toBeTruthy();
   expect(objectsApi.upload).toHaveBeenCalledTimes(1);expect(scanReceiptImage).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Enter manually with receipt'));
   expect(complete).toHaveBeenCalledWith(expect.objectContaining({total:null}),'/api/objects?key=receipt');expect(await AsyncStorage.getItem(DOCUMENT_AI_CONSENT_KEY)).toBeNull();

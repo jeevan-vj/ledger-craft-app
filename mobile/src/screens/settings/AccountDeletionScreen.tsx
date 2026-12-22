@@ -11,20 +11,23 @@ import type { MoreStackParamList } from '@/navigation/types';
 
 export default function AccountDeletionScreen() {
   const theme = useTheme();
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
+  // Google- and Apple-only accounts have no password to enter. When the server
+  // has not said, ask for one; the server decides either way.
+  const needsPassword = user?.hasPassword !== false;
   const navigation = useNavigation<NativeStackNavigationProp<MoreStackParamList, 'AccountDeletion'>>();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const enabled = password.length > 0 && confirmation === 'DELETE' && !submitting;
+  const enabled = (!needsPassword || password.length > 0) && confirmation === 'DELETE' && !submitting;
 
   const submit = async () => {
     if (!enabled) return;
     setSubmitting(true);
     setError('');
     try {
-      await deleteAccount({ password, confirmation: 'DELETE' });
+      await deleteAccount(needsPassword ? { password, confirmation: 'DELETE' } : { confirmation: 'DELETE' });
       await signOut();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not delete your account. Try again.');
@@ -41,7 +44,9 @@ export default function AccountDeletionScreen() {
       <Text style={[theme.type.subhead, styles.noticeCopy]}>A non-identifying deletion tombstone containing only a one-way account hash and deletion time is retained indefinitely so deletion retries stay safe.</Text>
       <AppPressable accessibilityRole="button" accessibilityLabel="Open financial reports to export" onPress={() => navigation.navigate('Reports')} style={styles.exportLink}><Text style={{ color: theme.colors.accentText, fontWeight: '700' }}>Open financial reports to export</Text></AppPressable>
     </View>
-    <ModernInput label="Current password" value={password} onChangeText={setPassword} secureTextEntry showPasswordToggle autoComplete="current-password" />
+    {needsPassword
+      ? <ModernInput label="Current password" value={password} onChangeText={setPassword} secureTextEntry showPasswordToggle autoComplete="current-password" />
+      : <Text style={[theme.type.subhead, styles.copy]}>You sign in with Google or Apple, so no password is needed. Type DELETE to confirm.</Text>}
     <ModernInput label="Type DELETE to confirm" value={confirmation} onChangeText={setConfirmation} autoCapitalize="characters" />
     {error ? <Text accessibilityRole="alert" style={[theme.type.footnote, { color: theme.colors.danger, marginBottom: space.md }]}>{error}</Text> : null}
     <AppPressable accessibilityRole="button" accessibilityLabel="Permanently delete account" accessibilityState={{ disabled: !enabled, busy: submitting }} disabled={!enabled} onPress={submit} style={({ pressed }) => [styles.deleteButton, { backgroundColor: theme.colors.danger }, !enabled && styles.disabled, pressed && enabled && styles.pressed]}>

@@ -26,7 +26,7 @@ export const useReceiptScanning = (): UseReceiptScanningResult => {
 
   const scanReceipt = useCallback(async (uri: string) => {
     if (!isAvailable) {
-      setError('Receipt scanning is not available. Please check your OpenAI API key configuration.');
+      setError('Receipt scanning is not available right now. You can enter the details yourself.');
       return;
     }
 

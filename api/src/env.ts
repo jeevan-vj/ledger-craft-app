@@ -69,6 +69,34 @@ export function getGoogleOAuthCredentials(): { clientId: string; clientSecret: s
   return { clientId, clientSecret };
 }
 
+export const DEFAULT_APPLE_BUNDLE_ID = 'com.easybizinvoice.app';
+
+type AppleAuthEnv = {
+  APPLE_SIGN_IN_ENABLED?: string;
+  APPLE_BUNDLE_ID?: string;
+  APPLE_CLIENT_ID?: string;
+};
+
+export function syncAppleAuthEnv(env: AppleAuthEnv): void {
+  for (const key of ['APPLE_SIGN_IN_ENABLED', 'APPLE_BUNDLE_ID', 'APPLE_CLIENT_ID'] as const) {
+    if (env[key]) process.env[key] = env[key];
+    else delete process.env[key];
+  }
+}
+
+/**
+ * Sign in with Apple uses the native identity token, so no client secret is
+ * needed. Tokens are accepted for the iOS bundle id and, if set, a web Services
+ * ID. Set APPLE_SIGN_IN_ENABLED=false to turn it off.
+ */
+export function getAppleSignInConfig(): { clientId: string; audiences: string[] } | null {
+  if (process.env.APPLE_SIGN_IN_ENABLED?.trim().toLowerCase() === 'false') return null;
+  const bundleId = process.env.APPLE_BUNDLE_ID?.trim() || DEFAULT_APPLE_BUNDLE_ID;
+  const clientId = process.env.APPLE_CLIENT_ID?.trim() || bundleId;
+  const audiences = Array.from(new Set([bundleId, clientId]));
+  return { clientId, audiences };
+}
+
 export function getBetterAuthTrustedOrigins(): string[] {
   const fromEnv = process.env.BETTER_AUTH_TRUSTED_ORIGINS;
   if (fromEnv) {

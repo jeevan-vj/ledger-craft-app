@@ -5,11 +5,13 @@
 import { Linking } from 'react-native';
 import { StateCreator } from 'zustand';
 import {
+  AppleSignInError,
   AuthApiError,
   getMe,
   GoogleSignInError,
   settleGoogleReturn,
   signInEmail,
+  signInWithApple as startAppleSignIn,
   signInWithGoogle as startGoogleSignIn,
   signOutSession,
   signUpEmail,
@@ -23,6 +25,8 @@ export type AuthUser = {
   id: string;
   email: string;
   user_metadata: { full_name?: string };
+  /** False when the account signs in only with Google or Apple. */
+  hasPassword?: boolean;
 };
 
 export type AuthSession = {
@@ -50,6 +54,7 @@ export interface AuthSlice {
     needsEmailConfirmation?: boolean;
   }>;
   signInWithGoogle: () => Promise<{ error: { message: string } | null; cancelled?: boolean }>;
+  signInWithApple: () => Promise<{ error: { message: string } | null; cancelled?: boolean }>;
   signOut: () => Promise<void>;
   checkOnboardingStatus: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -67,6 +72,7 @@ function toAuthUser(me: MeResponse): AuthUser {
     id: me.user.id,
     email: me.user.email,
     user_metadata: { full_name: me.user.name },
+    hasPassword: me.user.hasPassword,
   };
 }
 
@@ -173,6 +179,32 @@ export const createAuthSlice: StateCreator<AuthSlice> = (set, get) => ({
         return { error: null, cancelled: true };
       }
       captureGoogleSignInFailure(error);
+      const authError = toAuthError(error);
+      set({ loading: false, error: authError.message });
+      return { error: authError };
+    }
+  },
+
+  signInWithApple: async () => {
+    set({ error: null });
+    try {
+      await startAppleSignIn();
+      const me = await getMe();
+      if (!me) throw new AuthApiError('Signed in, but no session was returned.', 401);
+      const profile = await businessProfileApi.get();
+      set({
+        ...sessionFields(me),
+        hasCompletedOnboarding: Boolean(profile),
+        onboardingChecked: true,
+        loading: false,
+        error: null,
+      });
+      return { error: null };
+    } catch (error) {
+      if (error instanceof AppleSignInError && error.code === 'cancelled') {
+        set({ loading: false, error: null });
+        return { error: null, cancelled: true };
+      }
       const authError = toAuthError(error);
       set({ loading: false, error: authError.message });
       return { error: authError };

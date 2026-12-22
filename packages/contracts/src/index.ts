@@ -61,6 +61,7 @@ export {
 export {
   accountSessionListSchema,
   accountSessionSchema,
+  appleAvailabilityResponseSchema,
   authProvidersResponseSchema,
   deleteAccountRequestSchema,
   deleteAccountResponseSchema,
@@ -71,6 +72,7 @@ export {
   type DeleteAccountRequest,
   type DeleteAccountResponse,
   type AccountSession,
+  type AppleAvailabilityResponse,
   type AuthProvidersResponse,
   type MeResponse,
   type SessionMembership,

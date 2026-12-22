@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -11,8 +11,15 @@ import { QuickSaleSwitch } from '@/features/sales/QuickSaleSwitch';
 import { useTheme } from '@/theme';
 import { useTabScreenInsets } from '@/hooks/useTabScreenInsets';
 import { StripeSettingsSection } from '@/components/settings/StripeSettingsSection';
+import { PRIVACY_POLICY_URL, SUPPORT_URL, TERMS_URL } from '@/constants/legalLinks';
 
 type NavigationProp = NativeStackNavigationProp<MoreStackParamList, 'SettingsList'>;
+
+const helpRows: readonly { label: string; subtitle: string; url: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
+  { label: 'Support', subtitle: 'Help, FAQ and contact', url: SUPPORT_URL, icon: 'help-circle' },
+  { label: 'Privacy Policy', subtitle: 'How we handle your data', url: PRIVACY_POLICY_URL, icon: 'lock' },
+  { label: 'Terms of Service', subtitle: 'The rules for using EasyBizInvoice', url: TERMS_URL, icon: 'file' },
+];
 
 const rowIcons: Record<MoreMenuScreen, React.ComponentProps<typeof Feather>['name']> = {
   CustomerStatements: 'file-text',
@@ -72,6 +79,22 @@ export default function SettingsScreen() {
       </View>
     ))}
 
+    <Text style={[theme.type.headline, styles.sectionTitle]}>Help & legal</Text>
+    <Card style={styles.sectionCard}>
+      {helpRows.map((row, index) => (
+        <View key={row.url}>
+          {index > 0 ? <View style={[styles.divider, { backgroundColor: theme.colors.separator }]} /> : null}
+          <ListRow
+            label={row.label}
+            subtitle={row.subtitle}
+            icon={<Feather name={row.icon} size={18} color={theme.colors.accentText} />}
+            accessibilityHint={`Opens ${row.label} in your browser`}
+            onPress={() => { void Linking.openURL(row.url); }}
+          />
+        </View>
+      ))}
+    </Card>
+
     <DashedSetupCard
       title="Connect a bank account"
       description="Automatic transaction matching is not set up yet."
@@ -80,7 +103,7 @@ export default function SettingsScreen() {
     />
 
     <AppPressable accessibilityRole="button" accessibilityLabel="Sign out" onPress={confirmSignOut} style={({ pressed }) => [styles.signOut, { borderColor: theme.colors.border }, pressed && { opacity: 0.65 }]}><Text style={{ color: theme.colors.danger, fontWeight: '700', fontSize: 16 }}>Sign out</Text></AppPressable>
-    <Text style={[theme.type.caption, styles.version]}>easybizinvoice · Version 1.0.0</Text>
+    <Text style={[theme.type.caption, styles.version]}>EasyBizInvoice · Version 1.0.0</Text>
   </ScrollView>;
 }
 

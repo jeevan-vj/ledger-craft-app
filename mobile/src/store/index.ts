@@ -35,6 +35,7 @@ export const useAuth = () => {
   const signUp = useStore((state) => state.signUp);
   const signOut = useStore((state) => state.signOut);
   const signInWithGoogle = useStore((state) => state.signInWithGoogle);
+  const signInWithApple = useStore((state) => state.signInWithApple);
   const checkOnboardingStatus = useStore((state) => state.checkOnboardingStatus);
   const setOnboardingStatus = useStore((state) => state.setOnboardingStatus);
   const initialize = useStore((state) => state.initialize);
@@ -50,6 +51,7 @@ export const useAuth = () => {
     signUp,
     signOut,
     signInWithGoogle,
+    signInWithApple,
     checkOnboardingStatus,
     setOnboardingStatus,
     initialize,
@@ -64,6 +66,7 @@ export const useAuth = () => {
     signUp,
     signOut,
     signInWithGoogle,
+    signInWithApple,
     checkOnboardingStatus,
     setOnboardingStatus,
     initialize,

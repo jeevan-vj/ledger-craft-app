@@ -26,6 +26,7 @@ import {
 } from '@/features/onboarding/onboardingModel';
 import { onboardingStorage } from '@/features/onboarding/onboardingStorage';
 import { authErrorMessage } from '@/features/auth/api/authApi';
+import { AppleContinue } from '@/features/auth/AppleContinue';
 import { GoogleContinue } from '@/features/auth/GoogleContinue';
 import type { AuthStackParamList } from '@/navigation/types';
 import { useAuth } from '@/store';
@@ -49,12 +50,13 @@ export default function SignupScreen() {
   const theme = useTheme();
   const styles = createStyles(theme);
   const navigation = useNavigation<Navigation>();
-  const { signUp, signInWithGoogle } = useAuth();
+  const { signUp, signInWithGoogle, signInWithApple } = useAuth();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<AccountDraft>(emptyDraft);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [appleLoading, setAppleLoading] = useState(false);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
@@ -86,6 +88,14 @@ export default function SignupScreen() {
     setGoogleLoading(false);
     if (result.cancelled || !result.error) return;
     Alert.alert('Google sign-in', authErrorMessage(result.error));
+  };
+
+  const handleApple = async () => {
+    setAppleLoading(true);
+    const result = await signInWithApple();
+    setAppleLoading(false);
+    if (result.cancelled || !result.error) return;
+    Alert.alert('Sign in with Apple', authErrorMessage(result.error));
   };
 
   const continueFlow = async () => {
@@ -128,6 +138,7 @@ export default function SignupScreen() {
 
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic" showsVerticalScrollIndicator={false}>
+          {step === 0 ? <AppleContinue mode="sign-up" loading={appleLoading} onPress={() => void handleApple()} /> : null}
           {step === 0 ? <GoogleContinue loading={googleLoading} onPress={() => void handleGoogle()} /> : null}
           <Animated.View key={step} entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)}>
             <Text style={styles.title}>{steps[step].title}</Text>

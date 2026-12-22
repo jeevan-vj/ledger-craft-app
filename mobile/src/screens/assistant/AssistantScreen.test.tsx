@@ -139,7 +139,7 @@ describe('assistant chat', () => {
     await AsyncStorage.removeItem(AI_CONSENT_KEY);
     const screen = renderScreen();
     expect(await screen.findByText('Before you use the assistant')).toBeTruthy();
-    expect(screen.getByText(/Cloudflare Workers AI/)).toBeTruthy();
+    expect(screen.getByText(/Azure AI Foundry/)).toBeTruthy();
     expect(screen.queryByLabelText('Message')).toBeNull();
     fireEvent.press(screen.getByRole('button', { name: 'Agree and continue' }));
     expect(await screen.findByLabelText('Message')).toBeTruthy();
