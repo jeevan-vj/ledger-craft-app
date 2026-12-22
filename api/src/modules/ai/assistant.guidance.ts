@@ -20,6 +20,7 @@ export const HELP_GUIDANCE_TEXT = [
   '- **Draft invoices** — "Invoice Sarah Chen for 2 hours plumbing at $95 plus GST, due Friday"',
   '- **Check who owes you money** and overdue balances — "Who owes me money?"',
   '- **Give a business summary** — "Give me a business summary"',
+  '- **Show financial reports** — Profit & Loss, GST, Balance Sheet, Cash Flow, Aged Receivables/Payables, Trial Balance — "Show my profit and loss this month"',
   'Nothing is saved or sent until you confirm.',
 ].join('\n');
 
@@ -28,7 +29,13 @@ const BUSINESS_SUMMARY = { label: 'Business summary', message: 'Give me a busine
 
 export const HELP_REPLIES: AssistantPart = {
   type: 'suggested_replies',
-  replies: [DRAFT_INVOICE, { label: 'Who owes me money?', message: 'Who owes me money?', mode: 'send' }, BUSINESS_SUMMARY],
+  replies: [
+    DRAFT_INVOICE,
+    { label: 'Who owes me money?', message: 'Who owes me money?', mode: 'send' },
+    BUSINESS_SUMMARY,
+    { label: 'Profit & Loss', message: 'Show my profit and loss this month', mode: 'send' },
+    { label: 'GST summary', message: 'Show my GST summary', mode: 'send' },
+  ],
 };
 
 export const QUOTE_REPLIES: AssistantPart = { type: 'suggested_replies', replies: [DRAFT_INVOICE, BUSINESS_SUMMARY] };

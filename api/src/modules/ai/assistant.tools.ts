@@ -13,6 +13,7 @@ import { resolveDocumentCurrency } from '../currency/currency.service';
 import type { AssistantToolCall, AssistantToolDefinition } from './assistant.config';
 import { resolveRelativeDate } from './assistant.dates';
 import { pricedTotals } from './assistant.proposal';
+import { FINANCIAL_REPORT_TOOL_PARAMETERS, financialReportTool } from './assistant.reports';
 
 const decimalText = z.preprocess((value) => (
   typeof value === 'number' && Number.isFinite(value) ? String(value) : value
@@ -82,6 +83,11 @@ export const ASSISTANT_TOOL_DEFINITIONS: readonly AssistantToolDefinition[] = [
   },
   { name: 'list_outstanding', description: 'Read outstanding invoice balances for this business, overdue first. This does not change records.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'get_business_summary', description: 'Read a summary of money owed, overdue balances, drafts, and sent and paid invoices for this business. This does not change records.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
+  {
+    name: 'get_financial_report',
+    description: 'Read a server-computed financial report: profit_loss (income, expenses, net profit), gst_summary (GST return figures), balance_sheet, cash_flow, aged_receivables, aged_payables, trial_balance, or overview. Figures are final; never calculate or change them. This does not change records.',
+    parameters: FINANCIAL_REPORT_TOOL_PARAMETERS,
+  },
 ];
 
 const ALLOWED = new Set(ASSISTANT_TOOL_DEFINITIONS.map((tool) => tool.name));
@@ -345,6 +351,8 @@ export async function executeAssistantTool(
   }
 
   if (call.name === 'get_business_summary') return businessSummary(tx, organisationId, now);
+
+  if (call.name === 'get_financial_report') return financialReportTool(tx, organisationId, call.arguments, now);
 
   if (call.name === 'prepare_invoice_proposal') return prepareProposal(tx, organisationId, call.arguments, now);
   return { modelContent: { error: 'unknown_tool' }, parts: [] };
