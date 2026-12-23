@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { bankReconciliationApi } from '../api/bankReconciliationApi';
+import { bankReconciliationApi, isRecordedSuggestion } from '../api/bankReconciliationApi';
 import { MatchPanel } from './MatchPanel';
 
 interface TransactionFeedProps {
@@ -107,7 +107,7 @@ export function TransactionFeed({ bankAccounts }: TransactionFeedProps) {
                   <TableCell className="text-muted-foreground">{account?.accountName ?? 'Bank account'}</TableCell>
                   <TableCell>{transaction.isReconciled ? <Badge variant="secondary" className="gap-1"><CheckCircle2 className="h-3 w-3" />Reconciled</Badge> : top ? <Badge className="gap-1 bg-info/10 text-info hover:bg-info/15"><Sparkles className="h-3 w-3" />{top.score}% · {top.type === 'matching_rule' ? 'Rule' : 'Suggested'}</Badge> : <Badge variant="outline">Needs review</Badge>}</TableCell>
                   <TableCell className={`text-right font-semibold tabular-nums ${transaction.type === 'credit' ? 'text-success' : ''}`}>{formatMoney(transaction.amount, transaction.type)}</TableCell>
-                  <TableCell><Button size="sm" variant={top && !transaction.isReconciled ? 'default' : 'outline'} onClick={(event) => { event.stopPropagation(); setSelected(transaction); }}>{transaction.isReconciled ? 'Review' : top ? 'Accept' : 'Match'}</Button></TableCell>
+                  <TableCell><Button size="sm" variant={top && !transaction.isReconciled ? 'default' : 'outline'} onClick={(event) => { event.stopPropagation(); setSelected(transaction); }}>{transaction.isReconciled ? 'Review' : top && !isRecordedSuggestion(top) ? 'Accept' : 'Match'}</Button></TableCell>
                 </TableRow>;
               })}</TableBody>
             </Table>

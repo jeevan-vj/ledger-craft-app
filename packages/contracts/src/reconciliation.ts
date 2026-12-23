@@ -30,7 +30,7 @@ const adjustmentType = z.enum([
   'other',
 ]);
 export const bookItemType = z.enum(['invoice', 'bill', 'payment', 'bill_payment', 'expense', 'credit_refund']);
-export const bankSuggestionTypeSchema = z.enum(['invoice', 'bill', 'expense', 'matching_rule']);
+export const bankSuggestionTypeSchema = z.enum(['invoice', 'bill', 'expense', 'payment', 'bill_payment', 'matching_rule']);
 export const matchingRuleDirectionSchema = z.enum(['debit', 'credit', 'any']);
 
 export const reconciliationSessionSchema = z.object({

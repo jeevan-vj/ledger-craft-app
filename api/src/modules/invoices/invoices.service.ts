@@ -346,8 +346,8 @@ export type ManualDeliveryOptions = {
  * swallow a deliberate resend. Scheduled and recurring jobs keep passing their
  * own deterministic keys straight to the mailer.
  */
-export function manualDeliveryKey(kind: 'invoice' | 'reminder', invoiceId: string, attempt: string = crypto.randomUUID()): string {
-  return `manual-${kind}/${invoiceId}/${attempt}`;
+export function manualDeliveryKey(kind: 'invoice' | 'reminder' | 'quote', documentId: string, attempt: string = crypto.randomUUID()): string {
+  return `manual-${kind}/${documentId}/${attempt}`;
 }
 
 export async function sendInvoiceForUser(

@@ -6,6 +6,7 @@ import type {
   BankTransactionDto,
   BankTransactionListQuery,
   BankTransactionListResponse,
+  BankTransactionSuggestion,
   BankTransactionSuggestionResponse,
   BillDto,
   CreateBankMatchingRuleRequest,
@@ -125,6 +126,13 @@ export const bankReconciliationApi = {
     return request<void>(`/api/bank-matching-rules/${id}`, { method: 'DELETE' });
   },
 };
+
+/** Already in the books: match it in a statement session. Accepting it would record a second settlement. */
+export function isRecordedSuggestion<T extends Pick<BankTransactionSuggestion, 'type'>>(
+  suggestion: T,
+): suggestion is T & { type: 'payment' | 'bill_payment' | 'expense' } {
+  return suggestion.type === 'payment' || suggestion.type === 'bill_payment' || suggestion.type === 'expense';
+}
 
 export function cents(value: string): bigint {
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());

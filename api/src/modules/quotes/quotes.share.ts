@@ -72,6 +72,7 @@ export async function createShareForUser(
   userId: string,
   quoteId: string,
   input: CreateShareQuoteRequest,
+  options: { reuseExisting?: boolean } = {},
 ): Promise<ShareQuoteResponse> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     let quote = await quotesRepo.getQuote(tx, ctx.organisationId, quoteId, aucklandToday());
@@ -85,8 +86,14 @@ export async function createShareForUser(
       if (!quote) throw new HTTPException(404, { message: 'Quote not found' });
     }
     const expiresAt = parseExpiry(input.expiresAt);
-    const shareToken = `${ctx.organisationId}_${crypto.randomUUID()}`;
     const templateName = input.templateName ?? quote.templateName ?? 'classic';
+    if (options.reuseExisting) {
+      const existing = await quotesRepo.findReusableQuoteShare(tx, ctx.organisationId, { quoteId: quote.id, revision: quote.revision, templateName });
+      if (existing) {
+        return shareQuoteResponseSchema.parse({ shareToken: existing.shareToken, expiresAt: null, isActive: true, revision: existing.revision });
+      }
+    }
+    const shareToken = `${ctx.organisationId}_${crypto.randomUUID()}`;
     await quotesRepo.insertQuoteShare(tx, ctx, {
       quoteId: quote.id,
       quote,

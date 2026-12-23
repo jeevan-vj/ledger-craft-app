@@ -373,6 +373,26 @@ export async function findQuoteShare(tx: Database, organisationId: string, share
   return row;
 }
 
+/** Oldest first, so a retry keeps finding the same link even after later sends add more. */
+export async function findReusableQuoteShare(
+  tx: Database,
+  organisationId: string,
+  input: { quoteId: string; revision: number; templateName: string },
+) {
+  const rows = await tx
+    .select()
+    .from(sharedQuotes)
+    .where(and(
+      eq(sharedQuotes.organisationId, organisationId),
+      eq(sharedQuotes.quoteId, input.quoteId),
+      eq(sharedQuotes.revision, input.revision),
+      eq(sharedQuotes.isActive, true),
+      isNull(sharedQuotes.expiresAt),
+    ))
+    .orderBy(asc(sharedQuotes.createdAt), asc(sharedQuotes.id));
+  return rows.find((row) => (row.templateData as { templateName?: string } | null)?.templateName === input.templateName);
+}
+
 export async function incrementQuoteShareAccess(tx: Database, organisationId: string, id: string): Promise<void> {
   await tx
     .update(sharedQuotes)

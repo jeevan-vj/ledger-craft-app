@@ -16,7 +16,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { bankApi } from '@/features/bank/api/bankApi';
-import { bankReconciliationApi, cents, moneyFromCents } from '../api/bankReconciliationApi';
+import { bankReconciliationApi, cents, isRecordedSuggestion, moneyFromCents } from '../api/bankReconciliationApi';
 import { calculateAmountLeft } from './reconciliationMath';
 
 type DocumentType = 'invoice' | 'bill';
@@ -113,6 +113,13 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
 
   const applySuggestion = (suggestion: BankTransactionSuggestion) => {
     setSelectedSuggestionId(suggestion.id);
+    if (isRecordedSuggestion(suggestion)) {
+      // Drop any earlier draft so saving cannot record a second settlement.
+      setAllocations([]);
+      setSplits([]);
+      setBankFee('');
+      return;
+    }
     if (suggestion.type === 'matching_rule' && suggestion.targetAccountId) {
       setAllocations([]);
       setBankFee('');
@@ -157,7 +164,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
   };
 
   const acceptSuggestion = async () => {
-    if (!selectedSuggestion) return;
+    if (!selectedSuggestion || isRecordedSuggestion(selectedSuggestion)) return;
     applySuggestion(selectedSuggestion);
     const suggestionAmount = selectedSuggestion.type === 'matching_rule' ? transaction.amount : selectedSuggestion.amount;
     if (suggestionAmount == null || cents(suggestionAmount) !== cents(transaction.amount)) return;
@@ -262,10 +269,11 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
             <ScrollArea className="flex-1">
               <div className="space-y-7 p-6">
                 {suggestions.length > 0 && <section aria-labelledby="ranked-suggestions-heading" className="space-y-3">
-                  <div className="flex items-center justify-between"><div><h3 id="ranked-suggestions-heading" className="flex items-center gap-2 font-semibold"><Sparkles className="h-4 w-4 text-brand" />Suggested matches</h3><p className="mt-1 text-sm text-muted-foreground">Ranked by the server. Rules suggest only; they never post automatically.</p></div>{selectedSuggestion && (selectedSuggestion.type === 'matching_rule' || cents(selectedSuggestion.amount ?? '0') === cents(transaction.amount)) && <Button size="sm" className="gap-2" onClick={acceptSuggestion} disabled={saving}><Check className="h-4 w-4" />Accept suggestion</Button>}</div>
+                  <div className="flex items-center justify-between"><div><h3 id="ranked-suggestions-heading" className="flex items-center gap-2 font-semibold"><Sparkles className="h-4 w-4 text-brand" />Suggested matches</h3><p className="mt-1 text-sm text-muted-foreground">Ranked by the server. Rules suggest only; they never post automatically.</p></div>{selectedSuggestion && !isRecordedSuggestion(selectedSuggestion) && (selectedSuggestion.type === 'matching_rule' || cents(selectedSuggestion.amount ?? '0') === cents(transaction.amount)) && <Button size="sm" className="gap-2" onClick={acceptSuggestion} disabled={saving}><Check className="h-4 w-4" />Accept suggestion</Button>}</div>
+                  {selectedSuggestion && isRecordedSuggestion(selectedSuggestion) && <p className="rounded-2xl bg-info/10 p-4 text-sm">This is already recorded in your books. To avoid recording it twice, open the Statement sessions tab, start or open the statement for this date, and match it there.</p>}
                   <div className="space-y-2">
                     {suggestions.slice(0, 5).map((suggestion, index) => <button key={`${suggestion.type}:${suggestion.id}`} type="button" onClick={() => applySuggestion(suggestion)} className={`w-full rounded-2xl p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedSuggestionId === suggestion.id ? 'bg-accent ring-1 ring-brand/40' : 'bg-muted/50 hover:bg-muted'}`}>
-                      <div className="flex items-start justify-between gap-4"><div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate font-medium">{suggestion.description}</span>{index === 0 && <Badge variant="secondary">Top match</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{suggestion.reasons.join(' · ')}</p></div><div className="shrink-0 text-right"><p className="font-semibold tabular-nums">{suggestion.score}%</p>{suggestion.amount && <p className="text-xs text-muted-foreground tabular-nums">{money(suggestion.amount, currency)}</p>}</div></div>
+                      <div className="flex items-start justify-between gap-4"><div className="min-w-0"><div className="flex items-center gap-2"><span className="truncate font-medium">{suggestion.description}</span>{index === 0 && <Badge variant="secondary">Top match</Badge>}{isRecordedSuggestion(suggestion) && <Badge variant="outline">Already recorded</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{suggestion.reasons.join(' · ')}</p></div><div className="shrink-0 text-right"><p className="font-semibold tabular-nums">{suggestion.score}%</p>{suggestion.amount && <p className="text-xs text-muted-foreground tabular-nums">{money(suggestion.amount, currency)}</p>}</div></div>
                     </button>)}
                   </div>
                 </section>}
