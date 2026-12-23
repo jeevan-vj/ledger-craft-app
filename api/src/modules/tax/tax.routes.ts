@@ -27,6 +27,7 @@ import { gstSettingsRoutes } from './gst-settings';
 import { applySalesTaxReclassificationForUser, listSalesTaxReclassificationsForUser, previewSalesTaxReclassificationForUser, undoSalesTaxReclassificationForUser } from './gst-sales-reclassify';
 import { createCustomsGstForUser, listCustomsGstForUser, payCustomsGstForUser, voidCustomsGstForUser } from './customs-gst.service';
 import { listGstCorrectionsForUser, recordGstCorrectionForUser, resolveGstCorrectionForUser } from './gst-correction.service';
+import { gstMyIrSheetForUser } from './gst-myir-sheet';
 import { apiError } from '../../http-error';
 
 export function taxRoutes() {
@@ -126,6 +127,11 @@ export function taxRoutes() {
     routes.get(`${prefix}/tax-returns`, async (c) => {
       const { db, user } = await requireSession(c);
       return c.json(await taxService.listTaxReturnsForUser(db, user.id));
+    });
+
+    routes.get(`${prefix}/tax-returns/:id/myir-sheet`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await gstMyIrSheetForUser(db, user.id, c.req.param('id')));
     });
 
     routes.get(`${prefix}/tax-returns/:id/recalculation`, async (c) => {

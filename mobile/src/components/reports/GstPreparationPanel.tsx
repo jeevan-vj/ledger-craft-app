@@ -1,17 +1,26 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { gstSalesClassificationReviewSchema, type GstPreparationResponse, type GstAdjustment, type TaxReturnDto } from '@ledgercraft/contracts';
+import { GST_MYIR_BOXES, gstSalesClassificationReviewSchema, type GstPreparationResponse, type GstAdjustment, type TaxReturnDto } from '@ledgercraft/contracts';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { gstPreparationApi } from '@/features/reports/api/gstPreparationApi';
 import { customsGstApi } from '@/features/reports/api/customsGstApi';
 import { formatMoney } from '@/utils/money';
 import { useTheme } from '@/theme';
+import { gstBoxAmountText } from '@/features/reports/model/gstReturnHtml';
 import { GstAdjustmentForm } from './GstAdjustmentForm';
+import { GstMyIrSheet } from './GstMyIrSheet';
 import { space } from '@/theme/tokens';
 
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const requiresAdjustmentReview = (figures: GstPreparationResponse) => [figures.totalSales, figures.totalPurchases, figures.gstOnSales, figures.gstOnPurchases].some((value) => value.startsWith('-') && /[1-9]/.test(value));
+/** The copy sheet belongs to the saved snapshot, so it hides while the figures on screen are different or have unsaved review changes. */
+function matchesSavedSnapshot(saved: TaxReturnDto, figures: GstPreparationResponse): boolean {
+  const snapshot = saved.returnData?.gstCalculation; const review = saved.returnData?.gstReview;
+  const reviewed = (value: GstPreparationResponse['review']) => JSON.stringify([value?.adjustments ?? [], value?.salesClassificationReview ?? null]);
+  return Boolean(snapshot && snapshot.fingerprint === figures.calculation?.fingerprint && reviewed(review) === reviewed(figures.review)
+    && saved.gstOnSales === figures.gstOnSales && saved.gstOnPurchases === figures.gstOnPurchases && saved.netGst === figures.netGstPosition);
+}
 
 export function GstPreparationPanel({ initialFrom, initialTo, registeredBasis, onSaved }: { initialFrom?: string; initialTo?: string; registeredBasis?: GstPreparationResponse['basis']; onSaved?: () => void } = {}) {
   const theme = useTheme();
@@ -75,6 +84,7 @@ export function GstPreparationPanel({ initialFrom, initialTo, registeredBasis, o
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Customs GST could not be recorded.'); }
     finally { setBusy(false); }
   }
+  const savedSheet = saved && figures && matchesSavedSnapshot(saved, figures) ? saved : undefined;
   return <View style={{ gap: space.md }}>
     <Text style={theme.type.headline}>Prepare GST return</Text>
     <Text style={theme.type.subhead}>Choose your registered GST basis · NZD. Review these figures with your accountant before filing with IRD.</Text>
@@ -104,8 +114,9 @@ export function GstPreparationPanel({ initialFrom, initialTo, registeredBasis, o
       {saved ? <Text accessibilityLiveRegion="polite" style={theme.type.body}>Saved GST return: {saved.status}</Text> : null}
       {figures.requiresReview && !figures.review?.confirmed ? <Text accessibilityRole="alert" style={{ color: theme.colors.warning }}>GST source figures require accountant review before saving</Text> : null}
       {figures.review ? <Text style={theme.type.caption}>Reviewed adjustments recorded: {figures.review.adjustments.length}</Text> : null}
-      {figures.calculation?.version === 'gst-ledger-v3' ? <Text style={theme.type.body}>Rounding difference (ledger minus myIR form): output {figures.calculation.rounding.output}, input {figures.calculation.rounding.input}. This line is not included in Box 9 or Box 13.</Text> : null}
-      {figures.calculation ? <><Text selectable style={theme.type.caption}>Calculation: {figures.calculation.fingerprint}</Text>{Object.entries(figures.calculation.myIrBoxes).map(([box, amount]) => amount != null ? <Text key={box} style={theme.type.body}>myIR Box {box}: {formatMoney(amount)}</Text> : null)}</> : null}
+      {savedSheet ? <GstMyIrSheet key={savedSheet.id} record={savedSheet} /> : null}
+      {!savedSheet && figures.calculation?.version === 'gst-ledger-v3' ? <Text style={theme.type.body}>Rounding difference (ledger minus myIR form): output {figures.calculation.rounding.output}, input {figures.calculation.rounding.input}. This line is not included in Box 9 or Box 13.</Text> : null}
+      {figures.calculation ? <><Text selectable style={theme.type.caption}>Calculation: {figures.calculation.fingerprint}</Text>{savedSheet ? null : GST_MYIR_BOXES.map(([box]) => <Text key={box} style={theme.type.body}>myIR Box {box}: {gstBoxAmountText(box, figures.calculation?.myIrBoxes[box] ?? null)}</Text>)}</> : null}
       <GstAdjustmentForm initialRows={adjustments} disabled={busy} onReview={async (rows) => { setBusy(true); setError(undefined); try { const salesClassificationReview = classify ? gstSalesClassificationReviewSchema.parse({ zeroRatedSales: zeroSales, exemptSales, reason: classificationReason, sourceReference: classificationSource }) : undefined; const reviewed = await gstPreparationApi.review({ from, to, basis, reviewConfirmed: true, adjustments: rows, ...(salesClassificationReview ? { salesClassificationReview } : {}) }); setAdjustments(rows); setFigures(reviewed); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Adjustment review unavailable.'); } finally { setBusy(false); } }}>
         <ModernButton disabled={busy} variant="secondary" onPress={() => setClassify(!classify)}>{classify ? 'Hide sales classification review' : 'Review zero-rated and exempt sales'}</ModernButton>
         {classify ? <View style={{ gap: space.sm }}><Text style={theme.type.subhead}>Zero GST alone does not prove exemption or zero-rating. Enter the supported gross sales classification and retain its source evidence.</Text><ModernInput label="Reviewed zero-rated sales" value={zeroSales} onChangeText={setZeroSales} editable={!busy} /><ModernInput label="Reviewed exempt sales" value={exemptSales} onChangeText={setExemptSales} editable={!busy} /><ModernInput label="Sales classification reason" value={classificationReason} onChangeText={setClassificationReason} editable={!busy} /><ModernInput label="Sales classification source reference" value={classificationSource} onChangeText={setClassificationSource} editable={!busy} /></View> : null}

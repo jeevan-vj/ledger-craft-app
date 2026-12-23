@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
-import type { TaxReturnDto } from '@ledgercraft/contracts';
+import { GST_MYIR_NEEDS_CONFIRMATION, gstMyIrDisclosureRows, gstMyIrSheetSummary, type GstMyIrSavedReturn, type TaxReturnDto } from '@ledgercraft/contracts';
 import type { TaxReturn } from '@/types/payment';
-import { gstBox15Text, gstReturnBoxRows, type GstReturnBoxRow } from '../gstReturnBoxRows';
+import { gstBox15Text } from '../gstReturnBoxRows';
 
 function money(value: number | string): string {
   const text = String(value);
@@ -23,12 +23,17 @@ export async function downloadGstReturnPdf(taxReturn: TaxReturn | TaxReturnDto):
   const heading = (title: string) => {
     next(); y += 2; pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12); pdf.text(title, left, y); y += 8;
   };
-  const boxRow = (box: GstReturnBoxRow) => {
+  const wrappedRow = (label: string, amount: string) => {
     pdf.setFontSize(10); pdf.setFont('helvetica', 'normal');
-    const lines = pdf.splitTextToSize(`Box ${box.box}  ${box.label}`, 138) as string[];
-    next(); pdf.text(lines, left, y);
-    const amount = box.value === null ? 'Needs review' : box.box === '15' ? gstBox15Text(box.value).replace(/^([\d.,-]+)/, (n) => money(n)) : money(box.value);
+    const lines = pdf.splitTextToSize(label, 138) as string[];
+    // A long reason must not run off the page.
+    if (y > 22 && y + 5 * lines.length > 268) { pdf.addPage(); y = 22; }
+    pdf.text(lines, left, y);
     pdf.setFont('helvetica', 'bold'); pdf.text(amount, 192, y, { align: 'right' }); y += 5 * lines.length + 3;
+  };
+  const boxAmount = (box: string, value: string | null) => {
+    if (value === null) return GST_MYIR_NEEDS_CONFIRMATION;
+    return box === '15' ? gstBox15Text(value).replace(/^([\d.,-]+)/, (n) => money(n)) : money(value);
   };
   pdf.setTextColor(30, 41, 59); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(20);
   pdf.text('GST return filing copy', left, y); y += 10;
@@ -45,9 +50,13 @@ export async function downloadGstReturnPdf(taxReturn: TaxReturn | TaxReturnDto):
   if (taxReturn.submittedAt) row('Filed date', date(taxReturn.submittedAt));
   if (taxReturn.irdReference) row('IRD confirmation reference', taxReturn.irdReference);
   const calculation = taxReturn.returnData?.gstCalculation;
-  if (calculation) {
+  const sheet = gstMyIrSheetSummary(taxReturn as GstMyIrSavedReturn);
+  if (sheet) {
     heading('GST return boxes (copy into myIR)');
-    for (const box of gstReturnBoxRows(calculation.myIrBoxes)) boxRow(box);
+    for (const { box, label, amount } of sheet.boxes) wrappedRow(`Box ${box}  ${label}`, boxAmount(box, amount));
+    const disclosures = gstMyIrDisclosureRows(sheet);
+    if (disclosures.length) heading('Rounding, adjustments and corrections');
+    for (const { box, label, amount } of disclosures) wrappedRow(box ? `Included in Box ${box}: ${label}` : label, money(amount));
     heading('Ledger totals');
   }
   row('Total sales (including GST)', money(taxReturn.totalSales)); row('GST on sales', money(taxReturn.gstOnSales));

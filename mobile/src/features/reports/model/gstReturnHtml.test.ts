@@ -20,11 +20,26 @@ const number = (value?: string) => Number.parseFloat(value ?? 'NaN');
 describe('GST preparation PDF print layout', () => {
   it('prints every myIR box 5-15, the summary and the complete disclaimer', () => {
     const html = buildGstReturnHtml(standard);
-    for (const key of Object.keys(boxes)) expect(html).toContain(`<td>myIR Box ${key}</td>`);
+    for (const key of Object.keys(boxes)) expect(html).toContain(`<td>myIR Box ${key}: `);
+    expect(html).toContain('<td>myIR Box 6: Zero-rated supplies included in Box 5</td><td>$0.00</td>');
+    expect(html).toContain('<td>$1,410.00 to pay</td>');
     expect(html).toContain('$1,410.00');
     expect(html).toContain('Saved net GST');
     expect(html).toContain(disclaimer);
     expect(gstReturnRows(standard)).toHaveLength(24);
+  });
+
+  it('prints omitted boxes, rounding and escaped typed adjustments from the saved snapshot', () => {
+    const { returnData } = standard;
+    const html = buildGstReturnHtml({ ...standard, returnData: {
+      ...returnData,
+      gstCalculation: { ...returnData!.gstCalculation, version: 'gst-ledger-v3', rounding: { output: '-0.01', input: '0.00' }, myIrBoxes: { '10': '15.00', '14': '30.00', '15': '-15.00' } },
+      gstReview: { adjustments: [{ kind: 'output', type: 'private_use_output', amount: '10.00', reason: '<script>x</script>', sourceReference: 'PU-1' }] },
+    } } as unknown as TaxReturnDto);
+    expect(html).toMatch(/<td>myIR Box 5: [^<]+<\/td><td>Needs confirmation<\/td>/);
+    expect(html).toContain('<td>$15.00 refund</td>');
+    expect(html).toMatch(/<td>Rounding difference on output GST [^<]+<\/td><td>-\$0\.01<\/td>/);
+    expect(html).toContain('<td>Included in Box 9: Private use adjustment (GST): &lt;script&gt;x&lt;/script&gt; [PU-1]</td><td>$10.00</td>');
   });
 
   it('uses deterministic compact A4 page margins instead of default print margins', () => {

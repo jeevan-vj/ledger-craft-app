@@ -1,5 +1,12 @@
-import { formatNzGstNumber, type TaxReturnDto } from '@ledgercraft/contracts';
+import { GST_MYIR_NEEDS_CONFIRMATION, formatNzGstNumber, gstMyIrDisclosureRows, gstMyIrSheetSummary, type TaxReturnDto } from '@ledgercraft/contracts';
 import { formatMoney } from '@/utils/money';
+/** Box 15 as myIR asks for it: a positive amount, then whether it is GST to pay or a refund. */
+export function gstBoxAmountText(box: string, amount: string | null): string {
+ if (amount === null) return GST_MYIR_NEEDS_CONFIRMATION;
+ if (box !== '15') return formatMoney(amount);
+ if (/^-?0+\.00$/.test(amount)) return `${formatMoney('0.00')} (nil return)`;
+ return amount.startsWith('-') ? `${formatMoney(amount.slice(1))} refund` : `${formatMoney(amount)} to pay`;
+}
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, value => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[value]!));
 export function gstReturnRows(saved: TaxReturnDto): [string, string][] {
  const calculation = saved.returnData?.gstCalculation;
@@ -13,7 +20,11 @@ export function gstReturnRows(saved: TaxReturnDto): [string, string][] {
  if (calculation?.settings.gstRegisteredFrom) rows.push(['GST registered from', calculation.settings.gstRegisteredFrom]);
  if (saved.returnData?.preparation?.dueDate) rows.push(['Due date', saved.returnData.preparation.dueDate]);
  if (saved.irdReference) rows.push(['External myIR confirmation', saved.irdReference]);
- if (calculation?.myIrBoxes) for (const [key, value] of Object.entries(calculation.myIrBoxes)) if (typeof value === 'string') rows.push([`myIR Box ${key}`, formatMoney(value)]);
+ const sheet = gstMyIrSheetSummary(saved);
+ if (sheet) {
+  for (const { box, label, amount } of sheet.boxes) rows.push([`myIR Box ${box}: ${label}`, gstBoxAmountText(box, amount)]);
+  for (const { box, label, amount } of gstMyIrDisclosureRows(sheet)) rows.push([box ? `Included in Box ${box}: ${label}` : label, formatMoney(amount)]);
+ }
  if (calculation?.warnings.length) for (const warning of calculation.warnings) rows.push(['Review warning', warning]);
  if (calculation?.fingerprint) rows.push(['Calculation fingerprint', calculation.fingerprint]);
  else rows.push(['Calculation audit', 'Legacy snapshot — review required']);

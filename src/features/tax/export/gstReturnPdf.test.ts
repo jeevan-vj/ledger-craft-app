@@ -85,6 +85,15 @@ it('prints the myIR boxes with IRD wording, including zero-rated sales and claim
   expect(text).toMatch(/All purchases including GST, including exempt/);
 });
 
+it('prints omitted boxes as needing confirmation and lists rounding and typed adjustments after Box 15', async () => {
+  pdf.text.mockClear();
+  await downloadGstReturnPdf({ id: 'sheet', periodStart: '2026-10-01', periodEnd: '2026-11-30', returnType: 'GST', totalSales: '115.00', totalPurchases: '0.00', gstOnSales: '15.00', gstOnPurchases: '0.00', netGst: '15.00', status: 'submitted', returnData: { gstReview: { adjustments: [{ kind: 'output', type: 'private_use_output', amount: '10.00', reason: 'Van', sourceReference: 'PU-1' }] }, gstCalculation: { version: 'gst-ledger-v3', sourceCounts: {}, myIrBoxes: { '10': '15.00', '14': '0.00', '15': '15.00' }, rounding: { output: '-0.01', input: '0.00' }, mappingStatus: 'requires_confirmation', warnings: [] } } } as never);
+  const text = pdf.text.mock.calls.flatMap(call => call[0]).join(' | ');
+  expect(text).toMatch(/Box 5 [^|]*\| Needs confirmation/);
+  expect(text).toMatch(/Box 15 .*Rounding difference on output GST[^|]*\| -\$0\.01/);
+  expect(text).toContain('Included in Box 9: Private use adjustment (GST): Van [PU-1] | $10.00');
+});
+
 it('prints a negative adjustment box with the sign before the dollar sign, and a nil Box 15', async () => {
   pdf.text.mockClear();
   await downloadGstReturnPdf({ id: 'negative', periodStart: '2026-10-01', periodEnd: '2026-11-30', returnType: 'GST', totalSales: '0.00', totalPurchases: '0.00', gstOnSales: '0.00', gstOnPurchases: '0.00', netGst: '0.00', status: 'draft', returnData: { gstCalculation: { version: 'gst-ledger-v2', sourceCounts: {}, myIrBoxes: { '9': '-1250.00', '10': '0.00', '14': '0.00', '15': '0.00' }, mappingStatus: 'supported', warnings: [] } } } as never);
