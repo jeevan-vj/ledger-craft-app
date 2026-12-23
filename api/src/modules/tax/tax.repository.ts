@@ -46,6 +46,7 @@ function toReturnDto(row: typeof taxReturns.$inferSelect): TaxReturnDto {
     returnData: row.returnData ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    ...(row.returnType === 'GST' ? { reviewStatus: row.reviewStatus } : {}),
     ...(row.supersededAt ? { supersededAt: row.supersededAt.toISOString(), ...(row.reopenReason ? { reopenReason: row.reopenReason } : {}) } : {}),
   });
 }

@@ -45,11 +45,14 @@ export const taxReturns = sqliteTable('tax_returns', {
   returnData: text('return_data', { mode: 'json' }),
   supersededAt: timestamptz('superseded_at'),
   reopenReason: text('reopen_reason'),
+  /** Accountant review. Separate from `status`, where 'approved' already counts as filed. */
+  reviewStatus: text('review_status', { enum: ['prepared', 'sent_for_review', 'approved'] }).notNull().default('prepared'),
   createdAt: timestamptz('created_at').default(sql`(unixepoch() * 1000)`).notNull(),
   updatedAt: timestamptz('updated_at').default(sql`(unixepoch() * 1000)`).notNull(),
 }, (table) => [
   check('tax_returns_return_type_check', sql`return_type IN ('GST', 'Income_Tax', 'PAYE')`),
   check('tax_returns_status_check', sql`status IN ('draft', 'submitted', 'approved', 'rejected')`),
+  check('tax_returns_review_status_check', sql`review_status IN ('prepared', 'sent_for_review', 'approved')`),
   uniqueIndex('tax_returns_org_id_uidx').on(table.organisationId, table.id),
   index('tax_returns_org_idx').on(table.organisationId),
 ]);
@@ -125,7 +128,7 @@ export const gstReturnAuditEvents = sqliteTable('gst_return_audit_events', {
   uniqueIndex('gst_return_audit_events_org_id_uidx').on(table.organisationId, table.id),
   index('gst_return_audit_events_org_idx').on(table.organisationId),
   foreignKey({ columns: [table.organisationId, table.taxReturnId], foreignColumns: [taxReturns.organisationId, taxReturns.id] }).onDelete('restrict'),
-  check('gst_return_audit_events_action_check', sql`${table.action} IN ('reopen')`),
+  check('gst_return_audit_events_action_check', sql`${table.action} IN ('reopen', 'send_for_review', 'approve', 'return_to_prepared', 'approval_invalidated')`),
 ]);
 
 export const gstPeriodCorrections = sqliteTable('gst_period_corrections', {
@@ -174,4 +177,43 @@ export const gstCorrectionEvents = sqliteTable('gst_correction_events', {
   index('gst_correction_events_org_idx').on(table.organisationId),
   foreignKey({ columns: [table.organisationId, table.correctionId], foreignColumns: [gstPeriodCorrections.organisationId, gstPeriodCorrections.id] }).onDelete('restrict'),
   check('gst_correction_events_action_check', sql`${table.action} IN ('recorded', 'included', 'resolved', 'withdrawn')`),
+]);
+
+export const gstWorkflowSettings = sqliteTable('gst_workflow_settings', {
+  organisationId: text('organisation_id').primaryKey().references(() => organisations.id),
+  requireAccountantReview: integer('require_accountant_review', { mode: 'boolean' }).notNull().default(false),
+  remindersEnabled: integer('reminders_enabled', { mode: 'boolean' }).notNull().default(true),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: timestamptz('updated_at').default(sql`(unixepoch() * 1000)`).notNull(),
+});
+
+/** `userId` is an Identity user who may not have a row in this ledger's `users` table yet. */
+export const gstReminderOptOuts = sqliteTable('gst_reminder_opt_outs', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  organisationId: text('organisation_id').notNull().references(() => organisations.id),
+  userId: text('user_id').notNull(),
+  optOut: integer('opt_out', { mode: 'boolean' }).notNull().default(true),
+  updatedAt: timestamptz('updated_at').default(sql`(unixepoch() * 1000)`).notNull(),
+}, (table) => [
+  uniqueIndex('gst_reminder_opt_outs_org_user_uidx').on(table.organisationId, table.userId),
+]);
+
+export const gstReminderLogs = sqliteTable('gst_reminder_logs', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  organisationId: text('organisation_id').notNull().references(() => organisations.id),
+  periodStart: text('period_start').notNull(),
+  periodEnd: text('period_end').notNull(),
+  dueDate: text('due_date').notNull(),
+  offsetDays: integer('offset_days').notNull(),
+  recipientUserId: text('recipient_user_id').notNull(),
+  status: text('status', { enum: ['sending', 'sent', 'skipped', 'failed'] }).notNull(),
+  reason: text('reason'),
+  attempts: integer('attempts').notNull().default(1),
+  lastAttemptAt: timestamptz('last_attempt_at').notNull(),
+  sentAt: timestamptz('sent_at'),
+  createdAt: timestamptz('created_at').default(sql`(unixepoch() * 1000)`).notNull(),
+}, (table) => [
+  uniqueIndex('gst_reminder_logs_delivery_uidx').on(table.organisationId, table.periodStart, table.periodEnd, table.offsetDays, table.recipientUserId),
+  check('gst_reminder_logs_offset_check', sql`${table.offsetDays} IN (7, 1)`),
+  check('gst_reminder_logs_status_check', sql`${table.status} IN ('sending', 'sent', 'skipped', 'failed')`),
 ]);

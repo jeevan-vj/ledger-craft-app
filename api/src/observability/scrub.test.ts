@@ -169,3 +169,12 @@ describe('scrubSentryEvent', () => {
     expect(scrubSentryEvent(event).user).toBeUndefined();
   });
 });
+
+describe('GST reminder unsubscribe links', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const token = `${id}.${id}.gst-reminder.${'a'.repeat(64)}`;
+  it.each([`/api/public/gst-reminders/unsubscribe/${token}`, `/gst-reminders/unsubscribe/${token}`])('never reports the signed token in %s', (path) => {
+    expect(toRouteTemplate(path)).not.toContain('gst-reminder.');
+    expect(scrubText(`Failed https://books.example.test${path} and ${path}`)).not.toContain('aaaa');
+  });
+});

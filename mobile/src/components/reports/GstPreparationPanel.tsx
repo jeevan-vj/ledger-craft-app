@@ -10,6 +10,7 @@ import { useTheme } from '@/theme';
 import { gstBoxAmountText } from '@/features/reports/model/gstReturnHtml';
 import { GstAdjustmentForm } from './GstAdjustmentForm';
 import { GstMyIrSheet } from './GstMyIrSheet';
+import { GstReviewSection } from './GstReviewSection';
 import { space } from '@/theme/tokens';
 
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -112,6 +113,7 @@ export function GstPreparationPanel({ initialFrom, initialTo, registeredBasis, o
       {figures.warnings.map((warning) => <Text key={warning} style={{ color: theme.colors.warning }}>{warning}</Text>)}
       {requiresAdjustmentReview(figures) && !figures.review?.confirmed ? <Text accessibilityRole="alert" style={{ color: theme.colors.warning }}>Net reversals require manual GST adjustment review</Text> : null}
       {saved ? <Text accessibilityLiveRegion="polite" style={theme.type.body}>Saved GST return: {saved.status}</Text> : null}
+      {savedSheet ? <GstReviewSection taxReturnId={savedSheet.id} version={savedSheet.updatedAt} /> : null}
       {figures.requiresReview && !figures.review?.confirmed ? <Text accessibilityRole="alert" style={{ color: theme.colors.warning }}>GST source figures require accountant review before saving</Text> : null}
       {figures.review ? <Text style={theme.type.caption}>Reviewed adjustments recorded: {figures.review.adjustments.length}</Text> : null}
       {savedSheet ? <GstMyIrSheet key={savedSheet.id} record={savedSheet} /> : null}

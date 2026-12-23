@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { gstPreparationResponseSchema, companyIncomeTaxPreparationResponseSchema } from './gst-preparation';
 import { gstCalculationSnapshotSchema } from './gst-calculation';
+import { gstReviewStatusSchema } from './gst-review';
 
 const money = z.string().regex(/^-?\d+(\.\d+)?$/);
 
@@ -106,6 +107,8 @@ export const taxReturnSchema = z.object({
   returnData: irdReturnDataSchema.nullable(),
   supersededAt: z.string().datetime().optional(),
   reopenReason: z.string().min(1).optional(),
+  /** GST returns only. `status` 'approved' means filed; this is the accountant review. */
+  reviewStatus: gstReviewStatusSchema.optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });

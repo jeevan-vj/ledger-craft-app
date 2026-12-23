@@ -21,6 +21,8 @@ import { bankWorkspaceRoutes } from './modules/bank/bank-workspace.routes';
 import { bankRoutes } from './modules/bank/bank.routes';
 import { reconciliationRoutes } from './modules/reconciliation/reconciliation.routes';
 import { taxRoutes } from './modules/tax/tax.routes';
+import { gstReminderSecretFromEnv } from './modules/tax/gst-reminder-token';
+import { gstWorkflowRoutes, publicGstReminderRoutes } from './modules/tax/gst-workflow.routes';
 import { objectRoutes } from './modules/storage/objects.routes';
 import { receiptRoutes } from './modules/receipts/receipts.routes';
 import { aiRoutes } from './modules/ai/ai.routes';
@@ -67,6 +69,7 @@ function setExtendedDependencies(c: Context<AppEnv>, deps: AppDependencies) {
 
 export function createApp(deps: AppDependencies = {}) {
   const app = new Hono<AppEnv>();
+  const gstReminderSecret = gstReminderSecretFromEnv(deps.gstReminderSecret === undefined ? process.env : { BETTER_AUTH_SECRET: deps.gstReminderSecret });
 
   app.use('*', requestContext);
   app.use('*', async (c, next) => {
@@ -101,6 +104,7 @@ export function createApp(deps: AppDependencies = {}) {
 
   app.route('/', stripePublicRoutes());
   if (deps.db) app.route('/', publicStatementRoutes(async () => deps.db!));
+  if (deps.db) app.route('/', publicGstReminderRoutes(deps.db, gstReminderSecret));
 
   app.use('*', authorizeProtectedRequest);
 
@@ -126,6 +130,7 @@ export function createApp(deps: AppDependencies = {}) {
   // Static financial endpoints must precede tax's generic /reports/:type.
   app.route('/', reportRoutes());
   app.route('/', taxRoutes());
+  app.route('/', gstWorkflowRoutes({ mailer: deps.invoiceMailer, reminderSecret: gstReminderSecret }));
   app.route('/', objectRoutes());
   app.route('/', receiptRoutes());
   app.route('/', aiRoutes());

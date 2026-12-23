@@ -24,6 +24,7 @@ const CreateInvoice = lazy(() => import("@/pages/CreateInvoice"));
 const EditInvoice = lazy(() => import("@/pages/EditInvoice"));
 const CustomerStatementPage = lazy(() => import("@/features/customer-statements/CustomerStatementPage"));
 const ReminderSettingsPage = lazy(() => import("@/features/customer-statements/ReminderSettingsPage"));
+const GstReminderUnsubscribePage = lazy(() => import("@/features/tax/GstReminderUnsubscribePage"));
 const SharedStatementPage = lazy(() => import("@/features/customer-statements/SharedStatementPage"));
 const Customers = lazy(() => import("@/pages/Customers"));
 const Items = lazy(() => import("@/pages/Items"));
@@ -106,6 +107,7 @@ const Root = () => {
 
 const appRoutes: RouteObject[] = [
   { path: "/shared/statement/:token", element: <QueryClientProvider client={queryClient}><SuspenseWrapper><SharedStatementPage /></SuspenseWrapper></QueryClientProvider> },
+  { path: "/gst-reminders/unsubscribe/:token", element: <QueryClientProvider client={queryClient}><SuspenseWrapper><GstReminderUnsubscribePage /></SuspenseWrapper></QueryClientProvider> },
   {
     element: <Root />,
     errorElement: <RouteErrorFallback />,

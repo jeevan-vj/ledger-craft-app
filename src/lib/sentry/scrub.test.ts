@@ -214,3 +214,11 @@ describe('scrubSentryBreadcrumb', () => {
     expect(JSON.stringify(breadcrumb)).not.toContain('hunter2');
   });
 });
+
+describe('GST reminder unsubscribe links', () => {
+  it.each(['/gst-reminders/unsubscribe/', '/api/public/gst-reminders/unsubscribe/'])('redacts the signed token in %s', (path) => {
+    const text = redactShareTokens(`Failed https://books.example.test${path}${TOKEN}`);
+    expect(text).not.toContain(TOKEN);
+    expect(text).toContain('/gst-reminders/unsubscribe/[redacted]');
+  });
+});

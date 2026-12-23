@@ -1,5 +1,5 @@
 import { apiError } from '../../http-error';
-import { createUnavailableInvoiceMailer, type InvoiceMail, type InvoiceMailer } from './mailer';
+import { createUnavailableInvoiceMailer, type GstReminderMail, type InvoiceMail, type InvoiceMailer } from './mailer';
 
 type ResendOptions = {
   apiKey?: string;
@@ -51,17 +51,40 @@ function content(mail: InvoiceMail) {
   return { text: lines.join('\n'), html: `<p>${lines.map(escapeHtml).join('<br>')}</p>` };
 }
 
+function gstReminderContent(mail: GstReminderMail) {
+  const due = presentDate(mail.dueDate) ?? mail.dueDate;
+  const when = mail.daysBefore === 1 ? 'tomorrow' : `in ${mail.daysBefore} days`;
+  const lines = [
+    `The GST return for ${mail.businessName} is due ${when}, on ${due}.`,
+    `GST period: ${presentDate(mail.periodStart)} to ${presentDate(mail.periodEnd)}.`,
+    'This period is not recorded as filed in EasyBizInvoice. EasyBizInvoice does not file with IRD. File and pay in myIR, then record the confirmation reference.',
+    mail.dueDateRequiresConfirmation
+      ? 'This due date is outside the published holiday calendar we use, so please confirm the due date in myIR.'
+      : null,
+  ].filter((line): line is string => line !== null);
+  const links = [
+    ['Open GST returns', mail.returnsUrl],
+    ['GST reminder settings', mail.settingsUrl],
+    ['Unsubscribe from GST reminders for this company', mail.unsubscribeUrl],
+  ] as const;
+  return {
+    subject: `GST return due ${when} for ${mail.businessName.replace(/[\r\n]+/g, ' ')}`,
+    text: [...lines, ...links.map(([label, url]) => `${label}: ${url}`)].join('\n\n'),
+    html: [...lines.map((line) => `<p>${escapeHtml(line)}</p>`), ...links.map(([label, url]) => `<p><a href="${escapeHtml(url)}">${escapeHtml(label)}</a></p>`)].join(''),
+  };
+}
+
+type Delivery = { to: string[]; subject: string; text: string; html: string; deliveryKey: string; replyTo?: string };
+
 export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMailer {
   const apiKey = opts.apiKey ?? process.env.RESEND_API_KEY;
   const from = opts.from ?? process.env.RESEND_FROM;
   const fetchImpl = opts.fetchImpl ?? fetch;
 
-  async function post(mail: InvoiceMail, fallbackSubject: string) {
+  async function deliver(mail: Delivery) {
     if (!apiKey?.trim() || !from?.trim() || apiKey === 'your_resend_api_key') {
       throw apiError(503, 'EMAIL_UNAVAILABLE', 'Email is not configured');
     }
-    const bodyContent = content(mail);
-    const replyTo = replyToAddress(mail.replyTo);
     let response: Response;
     try {
       response = await fetchImpl('https://api.resend.com/emails', {
@@ -70,15 +93,15 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
-          'Idempotency-Key': mail.deliveryKey ?? `${mail.kind ?? 'invoice'}/${mail.invoiceId}`,
+          'Idempotency-Key': mail.deliveryKey,
         },
         body: JSON.stringify({
           from,
           to: mail.to,
-          subject: mail.subject ?? fallbackSubject,
-          text: bodyContent.text,
-          html: bodyContent.html,
-          ...(replyTo ? { reply_to: replyTo } : {}),
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+          ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
         }),
       });
     } catch {
@@ -94,6 +117,16 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
     }
   }
 
+  async function post(mail: InvoiceMail, fallbackSubject: string) {
+    await deliver({
+      to: mail.to,
+      subject: mail.subject ?? fallbackSubject,
+      ...content(mail),
+      deliveryKey: mail.deliveryKey ?? `${mail.kind ?? 'invoice'}/${mail.invoiceId}`,
+      replyTo: replyToAddress(mail.replyTo),
+    });
+  }
+
   return {
     availability: 'available',
     async sendInvoice(mail: InvoiceMail) {
@@ -107,6 +140,9 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
     },
     async sendQuote(mail: InvoiceMail) {
       await post({ ...mail, kind: 'quote' }, `Quote ${mail.invoiceNumber}`);
+    },
+    async sendGstReminder(mail: GstReminderMail) {
+      await deliver({ to: [mail.to], ...gstReminderContent(mail), deliveryKey: mail.deliveryKey });
     },
   };
 }

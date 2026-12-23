@@ -21,6 +21,9 @@ import { durableDatabase, durableFileStorage, durableObjectStore, migrateStorage
 import { createR2FileStorage } from '../modules/storage/r2-file-storage';
 import { runOperationalJobs } from './operational-alarm';
 import { runPaymentReminders } from '../modules/payment-reminders/payment-reminders.service';
+import { nextGstReminderRunAt, runGstReminders } from '../modules/tax/gst-reminders';
+import { gstReminderRecipients, type GstReminderRecipient } from '../modules/tax/gst-reminders.repository';
+import { gstReminderSecretFromEnv } from '../modules/tax/gst-reminder-token';
 import { bankFeedConfigFromEnv, bankFeedPreDeleteHook, runDueBankFeeds } from '../modules/bank-feeds/bank-feeds.service';
 import { runDue } from '../modules/recurring/recurring.service';
 import { aiCapabilities, createAiRuntime } from '../modules/ai/provider-registry';
@@ -153,6 +156,10 @@ class IdentityBase extends DurableObject<Env> {
       .where(and(eq(organisations.id, organisationId), isNull(organisations.archivedAt), isNull(organisationMemberships.removedAt), inArray(organisationMemberships.role, ['owner', 'admin', 'accountant']))).limit(1);
     return actor?.userId ?? null;
   }
+  /** Current owner and accountants. A ledger only knows members who have opened it. */
+  async gstReminderRecipients(organisationId: string): Promise<GstReminderRecipient[]> {
+    return gstReminderRecipients(this.db, organisationId);
+  }
   async canRunRecurring(organisationId: string, userId: string, kind: RecurringKind): Promise<boolean> {
     return isRecurringActorAuthorised(this.db, organisationId, userId, kind);
   }
@@ -209,10 +216,35 @@ class LedgerBase extends DurableObject<Env> {
   private db;
   private readonly accountPurgeGate = new AccountPurgeGate();
   private alarmScheduling: Promise<void> = Promise.resolve();
+  private gstReminderAlarmChecked = false;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => migrateStorage(ctx.storage));
     this.db = durableDatabase(ctx.storage);
+  }
+  /** Keeps the earliest requested alarm. */
+  private scheduleAlarm(timestamp: number): Promise<void> {
+    return this.accountPurgeGate.scheduleAlarm(() => {
+      const write = this.alarmScheduling.then(async () => {
+        const current = await this.ctx.storage.getAlarm();
+        if (current === null || timestamp < current) await this.ctx.storage.setAlarm(timestamp);
+      });
+      this.alarmScheduling = write.catch(() => undefined);
+      return write;
+    });
+  }
+  /** GST reminders are on by default, so a company that never saved a schedule still needs its
+   * first alarm. Checked once per instance; saving GST settings schedules one directly. */
+  private async ensureGstReminderAlarm(organisationId: string): Promise<void> {
+    if (this.gstReminderAlarmChecked || this.accountPurgeGate.isPurged) return;
+    this.gstReminderAlarmChecked = true;
+    try {
+      const next = await nextGstReminderRunAt(this.db, organisationId);
+      if (next !== null) await this.scheduleAlarm(next);
+    } catch (error) {
+      this.gstReminderAlarmChecked = false;
+      reportUnhandledError(error, { source: 'ledger', requestId: 'gst-reminder-alarm', route: 'gst-reminder-alarm' });
+    }
   }
   async dispatch(request: Request, identity?: IdentityContext): Promise<Response> {
     const requestId = resolveRequestId(request.headers.get('x-request-id'));
@@ -263,22 +295,18 @@ class LedgerBase extends DurableObject<Env> {
         invoiceImportExtractor: ai.invoiceImportExtractor,
         actorUserId: userId,
         recurringExecutionAuthorizer: (organisationId, actorId, kind) => this.env.IDENTITY.getByName('identity-v1').canRunRecurring(organisationId, actorId, kind),
-        scheduleRecurringAlarm: async (timestamp) => this.accountPurgeGate.scheduleAlarm(() => {
-          const write = this.alarmScheduling.then(async () => {
-            const current = await this.ctx.storage.getAlarm();
-            if (current === null || timestamp < current) await this.ctx.storage.setAlarm(timestamp);
-          });
-          this.alarmScheduling = write.catch(() => undefined);
-          return write;
-        }),
+        scheduleRecurringAlarm: (timestamp) => this.scheduleAlarm(timestamp),
+        gstReminderSecret: this.env.BETTER_AUTH_SECRET ?? '',
         stripeGateway: stripe?.gateway,
         stripeConfig: stripe?.config,
       });
-      return app.fetch(request, this.env, {
+      const response = await app.fetch(request, this.env, {
         waitUntil: (promise) => { this.ctx.waitUntil(promise); },
         passThroughOnException() { /* Durable Object fetches do not use this hook. */ },
         props: {},
       });
+      if (identity) this.ctx.waitUntil(this.ensureGstReminderAlarm(identity.organisation.id));
+      return response;
     } catch (error) {
       return reportFailure(error, report);
     }
@@ -317,6 +345,13 @@ class LedgerBase extends DurableObject<Env> {
             const actor = await this.env.IDENTITY.getByName('identity-v1').reminderActor(company.id);
             return (await runPaymentReminders(this.db, company.id, mailer, now, this.env.APP_URL, actor ? { userId: actor } : null)).nextRunAt;
           }),
+          ...companies.map(company => async () => (await runGstReminders(this.db, company.id, {
+            mailer, now,
+            // BETTER_AUTH_URL is the public web origin and is always set in wrangler.jsonc; APP_URL is optional.
+            appUrl: this.env.APP_URL ?? this.env.BETTER_AUTH_URL ?? 'http://localhost:8080',
+            secret: gstReminderSecretFromEnv(this.env),
+            recipients: () => this.env.IDENTITY.getByName('identity-v1').gstReminderRecipients(company.id),
+          })).nextRunAt),
           async () => {
             if (!feeds || !companies.some(company => company.id === feeds.organisationId)) return null;
             const authorizer = (actor: { organisationId: string; userId: string }) => this.env.IDENTITY.getByName('identity-v1').canManageBankFeeds(actor.organisationId, actor.userId);

@@ -8,6 +8,7 @@ import { gstWorkspaceApi } from '@/features/reports/api/gstWorkspaceApi';
 import { formatMoney } from '@/utils/money';
 import { space, useTheme } from '@/theme';
 import { GstSettingsForm } from './GstSettingsForm';
+import { GstWorkflowSettings } from './GstWorkflowSettings';
 import { GstReturnDetail } from './GstReturnDetail';
 import { GstPreparationPanel } from './GstPreparationPanel';
 const basisLabel = (basis: string | null) => basis === 'payments' ? 'Payments' : basis === 'hybrid' ? 'Hybrid' : basis === 'invoice' ? 'Invoice' : 'Not configured';
@@ -30,6 +31,7 @@ export function GstWorkspacePanel() {
    {[...new Set([...data.warnings, ...data.settings.warnings])].map(warning => <Text key={warning} accessibilityRole="alert" style={{ color: theme.colors.warning }}>{warning}</Text>)}
    {canSettings ? <ModernButton variant="secondary" disabled={busy} onPress={() => setEditing(!editing)}>{editing ? 'Close GST settings' : 'Edit GST settings'}</ModernButton> : null}
    {canSettings && (editing || !data.settings.configured) ? <GstSettingsForm settings={data.settings} onSaved={async () => { await load(); setEditing(false); setSaved(undefined); setSelected(undefined); }} /> : null}
+   <GstWorkflowSettings canWrite={canSettings} />
    {data.settings.configured && !data.periods.length ? <Text style={theme.type.body}>No GST periods due</Text> : null}
    {data.periods.map(period => <View key={`${period.periodStart}-${period.periodEnd}`} style={{ gap: space.sm, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: theme.colors.separator }}>
     <Text style={theme.type.headline}>{period.periodStart} to {period.periodEnd}</Text><Text style={theme.type.body}>Due {period.dueDate}</Text>

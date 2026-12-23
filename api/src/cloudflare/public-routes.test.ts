@@ -13,6 +13,14 @@ describe('public ledger routes', () => {
     expect(publicLedgerOrganisationId(`/api/public/pay/${token}`)).toBe(orgId);
   });
 
+  it('routes a signed GST reminder unsubscribe link to its company ledger', () => {
+    const signed = `${orgId}.${tokenId}.gst-reminder.${'a'.repeat(64)}`;
+    expect(publicLedgerOrganisationId(`/api/public/gst-reminders/unsubscribe/${signed}`)).toBe(orgId);
+    expect(publicLedgerOrganisationId(`/api/public/gst-reminders/unsubscribe/${signed}/extra`)).toBeNull();
+    expect(publicLedgerOrganisationId(`/api/public/gst-reminders/unsubscribe/${orgId}.${tokenId}.other.${'a'.repeat(64)}`)).toBeNull();
+    expect(publicLedgerOrganisationId('/api/public/gst-reminders/unsubscribe/nonsense')).toBeNull();
+  });
+
   it('leaves every other public path on the session gate', () => {
     expect(publicLedgerOrganisationId('/api/public/quotes')).toBeNull();
     expect(publicLedgerOrganisationId(`/api/public/invoices/${token}/respond`)).toBeNull();

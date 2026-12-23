@@ -48,6 +48,8 @@ export type AppEnv = {
 
 export type AppDependencies = {
   appUrl?: string;
+  /** Signs GST reminder unsubscribe links. Defaults to BETTER_AUTH_SECRET from the process. */
+  gstReminderSecret?: string;
   bankFeedConfig?: BankFeedConfig;
   actorUserId?: string;
   checkDatabase?: () => Promise<boolean>;

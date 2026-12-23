@@ -19,6 +19,21 @@ export type InvoiceMail = {
   replyTo?: string;
 };
 
+export type GstReminderMail = {
+  to: string;
+  businessName: string;
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string;
+  daysBefore: number;
+  dueDateRequiresConfirmation: boolean;
+  returnsUrl: string;
+  settingsUrl: string;
+  unsubscribeUrl: string;
+  /** Resend Idempotency-Key. Stable per period, offset and recipient. */
+  deliveryKey: string;
+};
+
 export type InvoiceMailer = {
   readonly availability?: 'available' | 'unavailable';
   sendInvoice(mail: InvoiceMail): Promise<void>;
@@ -26,6 +41,7 @@ export type InvoiceMailer = {
   /** Optional provider methods fail closed when the transport lacks support. */
   sendQuote?(mail: InvoiceMail): Promise<void>;
   sendStatement?(mail: InvoiceMail): Promise<void>;
+  sendGstReminder?(mail: GstReminderMail): Promise<void>;
 };
 
 export function createLoggingInvoiceMailer(): InvoiceMailer {
@@ -49,6 +65,9 @@ export function createUnavailableInvoiceMailer(): InvoiceMailer {
     sendInvoice: unavailable,
     sendReminder: unavailable,
     sendStatement: unavailable,
+    sendGstReminder: async () => {
+      throw apiError(503, 'EMAIL_UNAVAILABLE', 'Email delivery is unavailable. GST reminders are not being sent.');
+    },
     sendQuote: async () => {
       throw apiError(503, 'EMAIL_UNAVAILABLE', 'Email delivery is unavailable. Share the quote link instead.');
     },

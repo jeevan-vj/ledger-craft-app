@@ -26,6 +26,7 @@ import { apiError } from '../../http-error';
 import { organisationToday } from '../accounting/organisation-date';
 import { includeCorrections, withdrawPendingForReturn } from './gst-correction.repository';
 import { GST_CORRECTION_UNRESOLVED_MESSAGE } from './gst-correction-limit';
+import { assertReviewApproved, refreshReviewForUser, withCurrentReview } from './gst-review';
 
 function bindPreparationAudit(data: CreateTaxReturnRequest['returnData'], userId: string): CreateTaxReturnRequest['returnData'] {
   if (!data) return data;
@@ -57,16 +58,18 @@ export async function upsertTaxConfigurationForUser(
 }
 
 export async function listTaxReturnsForUser(db: Database, userId: string): Promise<TaxReturnListResponse> {
-  return withOrganisationTx(db, userId, async (tx, ctx) =>
-    taxReturnListResponseSchema.parse({ taxReturns: await repo.listReturns(tx, ctx.organisationId) }),
-  );
+  return withOrganisationTx(db, userId, async (tx, ctx) => {
+    const taxReturns: TaxReturnDto[] = [];
+    for (const row of await repo.listReturns(tx, ctx.organisationId)) taxReturns.push(await withCurrentReview(tx, ctx, row));
+    return taxReturnListResponseSchema.parse({ taxReturns });
+  });
 }
 
 export async function getTaxReturnForUser(db: Database, userId: string, id: string): Promise<TaxReturnDto> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const row = await repo.getReturn(tx, ctx.organisationId, id);
     if (!row) throw new HTTPException(404, { message: 'Tax return not found' });
-    return row;
+    return withCurrentReview(tx, ctx, row);
   });
 }
 
@@ -123,6 +126,7 @@ export async function fileTaxReturnForUser(
   id: string,
   input: FileTaxReturnRequest,
 ): Promise<TaxReturnDto> {
+  await refreshReviewForUser(db, userId, id);
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const existing = await repo.getReturn(tx, ctx.organisationId, id);
     if (!existing) throw new HTTPException(404, { message: 'Tax return not found' });
@@ -130,6 +134,7 @@ export async function fileTaxReturnForUser(
       throw new HTTPException(409, { message: 'Only a draft tax return can be recorded as filed' });
     }
     if (existing.returnType === 'GST') {
+      await assertReviewApproved(tx, ctx.organisationId, existing);
       if (existing.periodEnd >= await organisationToday(tx, ctx.organisationId)) throw apiError(422, 'GST_PERIOD_NOT_ENDED', 'Only a completed taxable period can be recorded as filed. Save this calculation as a draft until the period has ended.');
       await assertNoFiledGstOverlap(tx, ctx.organisationId, existing.periodStart, existing.periodEnd, existing.id);
       const current = await preparationForStoredGst(tx, ctx, existing);
