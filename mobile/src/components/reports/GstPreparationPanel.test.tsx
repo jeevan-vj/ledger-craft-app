@@ -4,6 +4,8 @@ import { GstPreparationPanel } from './GstPreparationPanel';
 import { gstPreparationApi } from '@/features/reports/api/gstPreparationApi';
 
 jest.mock('@/features/reports/api/gstPreparationApi', () => ({ gstPreparationApi: { prepare: jest.fn(), review: jest.fn(), listDrafts: jest.fn(), save: jest.fn(), get: jest.fn() } }));
+jest.mock('@/features/reports/model/gstMyIrCsvShare', () => ({ shareGstMyIrCsv: jest.fn() }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 const figures = { basis: 'invoice', from: '2026-11-01', to: '2026-11-06', baseCurrency: 'NZD', totalSales: '1150.00', totalPurchases: '230.00', gstOnSales: '150.00', gstOnPurchases: '30.00', netGstPosition: '120.00', warnings: [] };
 const draft = { id: 'draft-1', status: 'draft', periodStart: figures.from, periodEnd: figures.to };
 beforeEach(() => {
@@ -136,6 +138,25 @@ it('records explicit zero-rated/exempt classification with reason/reference rath
  fireEvent.changeText(screen.getByLabelText('Reviewed zero-rated sales'), '500.00'); fireEvent.changeText(screen.getByLabelText('Reviewed exempt sales'), '0.00'); fireEvent.changeText(screen.getByLabelText('Sales classification reason'), 'Verified export services'); fireEvent.changeText(screen.getByLabelText('Sales classification source reference'), 'EXPORT-001');
  fireEvent(screen.getByLabelText('Confirm GST adjustment review'), 'valueChange', true); fireEvent.press(screen.getByText('Apply reviewed GST adjustments'));
  await waitFor(() => expect(gstPreparationApi.review).toHaveBeenCalledWith(expect.objectContaining({ salesClassificationReview: { zeroRatedSales: '500.00', exemptSales: '0.00', reason: 'Verified export services', sourceReference: 'EXPORT-001' } })));
+});
+it('offers the myIR copy sheet only while the figures match the saved snapshot', async () => {
+  const calculation = { version: 'gst-ledger-v3', fingerprint: 'a'.repeat(64), rounding: { output: '0.00', input: '0.00' }, myIrBoxes: { '10': '150.00', '14': '30.00', '15': '120.00' } };
+  const canonical = { ...draft, totalSales: '1150.00', totalPurchases: '230.00', gstOnSales: '150.00', gstOnPurchases: '30.00', netGst: '120.00', returnData: { gstCalculation: calculation } };
+  jest.mocked(gstPreparationApi.prepare).mockResolvedValue({ ...figures, calculation } as never);
+  jest.mocked(gstPreparationApi.save).mockResolvedValue(canonical as never);
+  jest.mocked(gstPreparationApi.get).mockResolvedValue(canonical as never);
+  const s = render(<GstPreparationPanel initialFrom={figures.from} initialTo={figures.to} />);
+  fireEvent.press(s.getByText('Prepare GST figures'));
+  expect(await s.findByText('myIR Box 5: Needs confirmation')).toBeTruthy();
+  expect(s.queryByText('Copy all boxes')).toBeNull();
+  fireEvent.press(s.getByText('Save GST draft'));
+  expect(await s.findByText('Copy all boxes')).toBeTruthy();
+  expect(s.queryByText('myIR Box 5: Needs confirmation')).toBeNull();
+  jest.mocked(gstPreparationApi.listDrafts).mockResolvedValue([canonical] as never);
+  jest.mocked(gstPreparationApi.prepare).mockResolvedValue({ ...figures, calculation: { ...calculation, fingerprint: 'b'.repeat(64) } } as never);
+  fireEvent.press(s.getByText('Prepare GST figures'));
+  await s.findByText(/Books changed since this saved snapshot/);
+  expect(s.queryByText('Copy all boxes')).toBeNull();
 });
 it('requires renewed review when source fingerprint changes even if the displayed amounts stay equal', async () => { jest.mocked(gstPreparationApi.prepare).mockResolvedValueOnce({ ...figures, calculation: { fingerprint: 'a'.repeat(64), myIrBoxes: {} } } as never).mockResolvedValueOnce({ ...figures, calculation: { fingerprint: 'b'.repeat(64), myIrBoxes: {} } } as never); const screen = render(<GstPreparationPanel />); fireEvent.press(screen.getByText('Prepare GST figures')); await screen.findByText('Net GST payable: $120.00'); fireEvent.press(screen.getByText('Save GST draft')); expect(await screen.findByText('Figures or source books changed. Review the refreshed figures, then save the draft again.')).toBeTruthy(); expect(gstPreparationApi.save).not.toHaveBeenCalled(); });
 it('creates a new revision instead of patching an immutable canonical draft', async () => { jest.mocked(gstPreparationApi.listDrafts).mockResolvedValue([{ ...draft, returnData: { gstCalculation: { fingerprint: 'a'.repeat(64) } } }] as never); const s = render(<GstPreparationPanel initialFrom={figures.from} initialTo={figures.to} />); fireEvent.press(s.getByText('Prepare GST figures')); await s.findByText('Saved GST return: draft'); fireEvent.press(s.getByText('Save revised GST draft')); await waitFor(() => expect(gstPreparationApi.save).toHaveBeenCalledWith(figures)); expect(gstPreparationApi.save).not.toHaveBeenCalledWith(figures, 'draft-1'); });

@@ -7,8 +7,7 @@ import { GstCorrectionReview } from './GstCorrectionReview';
 import { gstCorrectionApi } from './gstCorrectionApi';
 import { gstSettingsApi } from './gstSettingsApi';
 import { downloadGstReturnPdf } from './export/gstReturnPdf';
-import { GstRoundingLine } from './GstRoundingLine';
-import { GstReturnBoxes } from './GstReturnBoxes';
+import { GstMyIrSheet } from './GstMyIrSheet';
 
 function organisationDay(timeZone: string, now = new Date()) {
   try {
@@ -60,10 +59,9 @@ export function GstSavedReturn({ value, onFiled, onPrepareNew, canWrite = true, 
   const correctionBlocked = correctionsUnavailable || corrections.some((row) => row.status === 'over_limit');
   return <ContentPanel><section aria-label="Saved GST return" className="space-y-4">
     <div><h2 className="text-xl font-semibold">Saved GST return</h2><p className="text-sm text-muted-foreground">{record.periodStart} to {record.periodEnd} · {record.supersededAt ? 'Filed snapshot superseded' : record.status === 'submitted' ? 'Recorded as filed' : record.status}</p><p className="text-sm">{basis === 'hybrid' ? 'Hybrid basis' : basis === 'payments' ? 'Payments basis' : basis === 'invoice' ? 'Invoice basis' : 'Original GST basis not recorded'}</p></div>
-    {calculation && <GstReturnBoxes boxes={calculation.myIrBoxes} />}<h3 className="font-semibold">Saved ledger totals</h3><dl><PreparationValue label="Saved total sales" value={record.totalSales} /><PreparationValue label="All purchases including GST, including exempt" value={record.totalPurchases} /><PreparationValue label="Saved output GST" value={record.gstOnSales} /><PreparationValue label="Saved input GST" value={record.gstOnPurchases} /><PreparationValue label="Saved net GST" value={record.netGst} /></dl>
+    {calculation && <GstMyIrSheet key={`${record.id}-${record.updatedAt}`} record={record} />}<h3 className="font-semibold">Saved ledger totals</h3><dl><PreparationValue label="Saved total sales" value={record.totalSales} /><PreparationValue label="All purchases including GST, including exempt" value={record.totalPurchases} /><PreparationValue label="Saved output GST" value={record.gstOnSales} /><PreparationValue label="Saved input GST" value={record.gstOnPurchases} /><PreparationValue label="Saved net GST" value={record.netGst} /></dl>
     {record.returnData?.preparation?.dueDate && <p>Confirmed due date: {record.returnData.preparation.dueDate}</p>}
     {record.irdReference && <p>myIR confirmation reference: <strong>{record.irdReference}</strong></p>}
-    <GstRoundingLine calculation={calculation} />
     {calculation?.warnings.map(warning => <p key={warning} role="alert" className="text-sm text-muted-foreground">{warning}</p>)}
     {calculation && <details className="rounded-xl border border-border p-4"><summary className="cursor-pointer font-medium">Calculation and source audit</summary><div className="mt-4 space-y-3"><p>Calculation version: {calculation.version}</p><p className="break-all text-xs">Source fingerprint: {calculation.fingerprint}</p><ul className="text-sm text-muted-foreground">{Object.entries(calculation.sourceCounts).map(([kind, count]) => <li key={kind}>{kind}: {String(count)}</li>)}</ul><p className="text-xs">The saved snapshot retains its original registration settings and included source records.</p></div></details>}
     <div className="flex flex-wrap gap-3"><Button variant="outline" disabled={busy} onClick={() => void download()}>Download GST record PDF</Button><Button className="h-auto min-h-11 max-w-full whitespace-normal py-3 text-left" variant="outline" disabled={busy || !calculation} onClick={() => void recalculate()}>Preview current books using original settings</Button></div>

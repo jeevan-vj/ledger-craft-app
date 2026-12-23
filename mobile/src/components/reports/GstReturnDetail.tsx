@@ -7,6 +7,7 @@ import { ModernButton } from '@/components/ui/ModernButton';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { formatMoney } from '@/utils/money';
 import { space, useTheme } from '@/theme';
+import { GstMyIrSheet } from './GstMyIrSheet';
 export function GstReturnDetail({ initial, canFile, canReopen = false, onFiled }: { initial: TaxReturnDto; canFile: boolean; canReopen?: boolean; onFiled: () => Promise<void> }) {
  const theme = useTheme(); const [saved, setSaved] = useState(initial); const [reference, setReference] = useState(''); const [reviewed, setReviewed] = useState(false); const [roundingAck, setRoundingAck] = useState(false); const [reopenReason, setReopenReason] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
  const needsRounding = saved.returnData?.gstCalculation?.version === 'gst-ledger-v3' && saved.returnData.gstCalculation.roundingReviewRequired;
@@ -34,6 +35,7 @@ export function GstReturnDetail({ initial, canFile, canReopen = false, onFiled }
   <Text style={theme.type.headline}>Saved net GST: {formatMoney(saved.netGst)}</Text>
   <Text style={theme.type.subhead}>{saved.supersededAt ? 'Filed snapshot superseded' : saved.status === 'submitted' || saved.status === 'approved' ? `Filed externally · ${saved.irdReference ?? 'Reference unavailable'}` : 'Draft preparation — not filed'}</Text>
   {saved.supersededAt ? <Text style={theme.type.body}>This filed snapshot is kept{saved.reopenReason ? `: ${saved.reopenReason}` : ''}. Prepare a new draft to record a replacement filing.</Text> : null}
+  <GstMyIrSheet record={saved} />
   <Text style={theme.type.caption}>EasyBizInvoice does not submit GST returns to IRD. File in myIR first, then record its confirmation reference here.</Text>
   {(saved.status === 'submitted' || saved.status === 'approved') && !saved.supersededAt && canReopen ? <>
    <ModernInput label="Reason for reopening" value={reopenReason} onChangeText={setReopenReason} editable={!busy} />
@@ -41,7 +43,6 @@ export function GstReturnDetail({ initial, canFile, canReopen = false, onFiled }
   </> : null}
   {saved.status === 'draft' && canFile ? <>
    <ModernInput label="myIR confirmation reference" value={reference} onChangeText={setReference} editable={!busy} />
-   {saved.returnData?.gstCalculation?.version === 'gst-ledger-v3' ? <Text style={theme.type.body}>Rounding difference (ledger minus myIR form): output {saved.returnData.gstCalculation.rounding.output}, input {saved.returnData.gstCalculation.rounding.input}.</Text> : null}
    <Text style={theme.type.body}>This is a record of filing you already completed in myIR.</Text>
    {needsRounding ? <><Text style={theme.type.body}>I have reviewed the rounding difference</Text><Switch accessibilityLabel="Confirm the rounding difference was reviewed" value={roundingAck} onValueChange={setRoundingAck} disabled={busy} /></> : null}
    <Switch accessibilityLabel="Confirm this return was filed externally in myIR" value={reviewed} onValueChange={setReviewed} disabled={busy} />

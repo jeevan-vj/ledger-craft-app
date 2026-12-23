@@ -6,6 +6,8 @@ import { gstWorkspaceApi } from '@/features/reports/api/gstWorkspaceApi';
 import { shareGstReturn } from '@/features/reports/model/gstReturnDocument';
 jest.mock('@/features/reports/api/gstWorkspaceApi', () => ({ gstWorkspaceApi: { periods: jest.fn(), saveSettings: jest.fn(), getReturn: jest.fn(), fileReturn: jest.fn(), reopen: jest.fn() } }));
 jest.mock('@/features/reports/model/gstReturnDocument', () => ({ shareGstReturn: jest.fn() }));
+jest.mock('@/features/reports/model/gstMyIrCsvShare', () => ({ shareGstMyIrCsv: jest.fn() }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn() }));
 jest.mock('./GstPreparationPanel', () => ({ GstPreparationPanel: () => null }));
 function renderWorkspace() { const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } }); const view = render(<QueryClientProvider client={client}><GstWorkspacePanel /></QueryClientProvider>); return { ...view, client, redraw: () => view.rerender(<QueryClientProvider client={client}><GstWorkspacePanel /></QueryClientProvider>) }; }
 const mockPermissions = ['settings.write', 'banking.write'];
