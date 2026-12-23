@@ -9,6 +9,35 @@ describe('Durable Object migration SQL', () => {
   expect(executableMigrationSql(source)).toBe('CREATE TABLE sample(id TEXT);');
   expect(source).toContain('--> statement-breakpoint');
  });
+ it('0045 keeps existing GST returns and audit events, and only widens the action list', () => {
+  const db=new DatabaseSync(':memory:');
+  try {
+   db.exec('PRAGMA foreign_keys=ON');
+   const directory=new URL('../../sqlite-migrations/',import.meta.url);
+   const files=readdirSync(directory).filter(name=>name.endsWith('.sql')).sort();
+   const target='0045_gst-review-and-reminders.sql';
+   expect(files[files.indexOf(target)-1]).toBe('0044_azure-document-intelligence-provider.sql');
+   const run=(name:string)=>db.exec(executableMigrationSql(readFileSync(new URL(name,directory),'utf8')));
+   files.slice(0,files.indexOf(target)).forEach(run);
+   db.exec("INSERT INTO organisations(id,name) VALUES ('org','Org'); INSERT INTO users(id,name,email) VALUES ('u','U','u@example.test')");
+   db.exec("INSERT INTO tax_returns(id,organisation_id,user_id,period_start,period_end,return_type,status) VALUES ('r','org','u','2026-09-01','2026-10-31','GST','submitted')");
+   db.exec("INSERT INTO gst_return_audit_events(id,organisation_id,tax_return_id,actor_id,action,reason,created_at) VALUES ('e1','org','r','u','reopen','First',1000),('e2','org','r','u','reopen','Second',2000)");
+   const events=()=>db.prepare('SELECT * FROM gst_return_audit_events ORDER BY id').all();
+   const before=events();
+   expect(()=>db.exec("INSERT INTO gst_return_audit_events(id,organisation_id,tax_return_id,actor_id,action,reason) VALUES ('e3','org','r','u','approve','')")).toThrow(/CHECK/);
+   run(target);
+   expect(events()).toEqual(before);
+   expect(db.prepare('SELECT status, review_status FROM tax_returns').get()).toEqual({status:'submitted',review_status:'prepared'});
+   expect(db.prepare('SELECT count(*) AS n FROM gst_workflow_settings').get()).toEqual({n:0});
+   db.exec("INSERT INTO gst_return_audit_events(id,organisation_id,tax_return_id,actor_id,action,reason) VALUES ('e3','org','r','u','approve','')");
+   expect(()=>db.exec("INSERT INTO gst_return_audit_events(id,organisation_id,tax_return_id,actor_id,action,reason) VALUES ('e4','org','r','u','other','')")).toThrow(/CHECK/);
+   expect(()=>db.exec("INSERT INTO gst_return_audit_events(id,organisation_id,tax_return_id,actor_id,action,reason) VALUES ('e5','org','missing','u','approve','')")).toThrow(/FOREIGN KEY/);
+   expect(()=>db.exec("DELETE FROM tax_returns WHERE id='r'")).toThrow(/FOREIGN KEY/);
+   expect(()=>db.exec("UPDATE tax_returns SET review_status='filed'")).toThrow(/CHECK/);
+   expect(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='gst_return_audit_events' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row=>(row as {name:string}).name)).toEqual(['gst_return_audit_events_org_id_uidx','gst_return_audit_events_org_idx']);
+   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {db.close();}
+ });
  it('executes the complete generated migration sequence and preserves foreign-key integrity', () => {
   const db=new DatabaseSync(':memory:');
   try {

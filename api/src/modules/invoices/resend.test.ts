@@ -126,3 +126,38 @@ describe('resend invoice mailer', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 });
+
+describe('GST reminder email', () => {
+  const mail = {
+    to: 'owner@example.test', businessName: 'Kauri & <Sons>', periodStart: '2026-09-01', periodEnd: '2026-10-31', dueDate: '2026-11-30', daysBefore: 7, dueDateRequiresConfirmation: false,
+    returnsUrl: 'https://books.example.test/ird-reports', settingsUrl: 'https://books.example.test/tax-config', unsubscribeUrl: 'https://books.example.test/gst-reminders/unsubscribe/token', deliveryKey: 'gst-reminder/org/period/7/user',
+  };
+  async function sent(overrides: Partial<typeof mail> = {}) {
+    const fetchImpl = vi.fn(async () => new Response('{"id":"message"}', { status: 200 }));
+    await createResendInvoiceMailer({ apiKey: 're_test', from: 'EasyBizInvoice <noreply@example.test>', fetchImpl: fetchImpl as typeof fetch }).sendGstReminder!({ ...mail, ...overrides });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    return { headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as { to: string[]; subject: string; text: string; html: string } };
+  }
+
+  it('states the period, due date, settings link and unsubscribe link, with a stable delivery key', async () => {
+    const { headers, body } = await sent();
+    expect(headers['Idempotency-Key']).toBe(mail.deliveryKey);
+    expect(body.to).toEqual([mail.to]);
+    expect(body.subject).toBe('GST return due in 7 days for Kauri & <Sons>');
+    for (const text of ['1 September 2026 to 31 October 2026', '30 November 2026', mail.settingsUrl, mail.unsubscribeUrl, 'does not file with IRD']) expect(body.text).toContain(text);
+    expect(body.text).not.toContain('confirm the due date in myIR');
+    expect(body.html).toContain('Kauri &amp; &lt;Sons&gt;');
+    expect(body.html).toContain(`href="${mail.unsubscribeUrl}"`);
+  });
+
+  it('says tomorrow at one day, and asks to confirm a due date we cannot verify', async () => {
+    const { body } = await sent({ daysBefore: 1, dueDateRequiresConfirmation: true });
+    expect(body.subject).toContain('due tomorrow');
+    expect(body.text).toContain('confirm the due date in myIR');
+    expect(body.html).toContain('confirm the due date in myIR');
+  });
+
+  it('reports EMAIL_UNAVAILABLE when email is not configured', async () => {
+    await expect(createInvoiceMailerFromEnv({}).sendGstReminder!(mail)).rejects.toMatchObject({ status: 503, cause: { code: 'EMAIL_UNAVAILABLE' } });
+  });
+});

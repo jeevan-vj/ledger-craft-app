@@ -279,6 +279,11 @@ npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put XAI_API_KEY
 ```
 
+GST due-date reminder emails carry an unsubscribe link signed with `BETTER_AUTH_SECRET`.
+Rotating that secret stops links in emails already sent from working; people can still
+turn reminders off in GST settings. Links open at `APP_URL`, or `BETTER_AUTH_URL` when
+`APP_URL` is not set.
+
 After deployment, `curl -sS https://easybiz.iamjeevan.com/api/healthz` must show
 only `available`/`unavailable` capability states, never provider names or
 secret values (`ai` is `available` when the `AI` binding is present). Send one synthetic draft invoice and quote to an authorised test inbox,
