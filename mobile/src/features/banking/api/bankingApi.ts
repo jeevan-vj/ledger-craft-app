@@ -126,7 +126,7 @@ export interface BankTransactionListResponse {
 
 export interface BankTransactionSuggestion {
   id: string;
-  type: 'invoice' | 'bill' | 'expense' | 'matching_rule';
+  type: 'invoice' | 'bill' | 'expense' | 'payment' | 'bill_payment' | 'matching_rule';
   date: string | null;
   description: string;
   reference: string | null;

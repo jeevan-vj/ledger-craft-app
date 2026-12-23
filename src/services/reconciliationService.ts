@@ -34,7 +34,7 @@ import {
   reconciliationApiEnabled,
   toCreateSessionRequest,
 } from '@/features/reconciliation/api/reconciliationApi';
-import { bankReconciliationApi } from '@/features/reconciliation/api/bankReconciliationApi';
+import { bankReconciliationApi, isRecordedSuggestion } from '@/features/reconciliation/api/bankReconciliationApi';
 
 // ===============================
 // MAPPERS
@@ -479,10 +479,16 @@ export const reconciliationService = {
       const typedTransactions = bankTransactions as BankTransaction[];
       const byId = new Map<string, BankTransaction>(typedTransactions.map((transaction) => [transaction.id, transaction]));
       const batches = await bankReconciliationApi.suggestionsBatch(typedTransactions.map((transaction) => transaction.id));
+      // Confirming only links settlements already in the books, in full and once
+      // each. One invalid row would reject the whole batch.
+      const usedBookItems = new Set<string>();
       return [...batches.values()].flatMap((response) => {
         const bankTx = byId.get(response.transactionId);
-        const suggestion = response.suggestions.find((item) => item.type !== 'matching_rule');
-        if (!bankTx || !suggestion || suggestion.amount == null || suggestion.date == null || suggestion.type === 'matching_rule') return [];
+        if (!bankTx) return [];
+        const suggestion = response.suggestions.find((item) => isRecordedSuggestion(item)
+          && item.amount != null && Number(item.amount) === Number(bankTx.amount) && !usedBookItems.has(item.id));
+        if (!suggestion || !isRecordedSuggestion(suggestion) || suggestion.date == null) return [];
+        usedBookItems.add(suggestion.id);
         return [{
           bankTransaction: {
             id: bankTx.id,

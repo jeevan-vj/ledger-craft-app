@@ -21,6 +21,7 @@ import {
   insertIdempotencyRecord,
   type IdempotencyScope,
 } from '../invoices/idempotency';
+import { manualDeliveryKey, type ManualDeliveryOptions } from '../invoices/invoices.service';
 import type { InvoiceMailer } from '../invoices/mailer';
 import { roundMoney } from '../invoices/money';
 import { formatInvoiceNumber } from '../invoices/numbering';
@@ -351,6 +352,7 @@ export async function sendQuoteForUser(
   id: string,
   input: SendQuoteRequest,
   mailer: InvoiceMailer,
+  options: ManualDeliveryOptions = {},
 ): Promise<QuoteDto> {
   const prepared = await withOrganisationTx(db, userId, async (tx, ctx) => {
     const quote = await requireQuote(tx, ctx.organisationId, id);
@@ -376,7 +378,8 @@ export async function sendQuoteForUser(
   if (mailer.availability === 'unavailable') {
     await mailer.sendQuote({ invoiceId: prepared.quote.id, invoiceNumber: prepared.quote.quoteNumber, to: prepared.recipients });
   }
-  const shared = await quoteShare.createShareForUser(db, userId, id, { templateName: prepared.quote.templateName ?? 'classic' });
+  // Resend rejects a reused key with a different body, so a keyed retry must send the same link.
+  const shared = await quoteShare.createShareForUser(db, userId, id, { templateName: prepared.quote.templateName ?? 'classic' }, { reuseExisting: options.deliveryKey !== undefined });
   try {
     await mailer.sendQuote({
       invoiceId: prepared.quote.id,
@@ -386,6 +389,7 @@ export async function sendQuoteForUser(
       dueDate: prepared.quote.expiryDate,
       businessName: prepared.businessName,
       publicUrl: `${PUBLIC_APP_URL}/shared/quote/${encodeURIComponent(shared.shareToken)}`,
+      deliveryKey: options.deliveryKey ?? manualDeliveryKey('quote', prepared.quote.id),
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status === 503) throw error;

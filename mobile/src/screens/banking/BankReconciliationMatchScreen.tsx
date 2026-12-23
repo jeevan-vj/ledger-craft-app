@@ -7,7 +7,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StatementSummaryPanel } from '@/components/banking/StatementSummaryPanel';
 import { ExistingSettlementPanel } from '@/components/banking/ExistingSettlementPanel';
 import { AppPressable, EmptyState, GroupedSection, ListRow, ModernButton, ModernInput } from '@/components/ui';
-import { bankingApi, type AcceptReconciliationRequest, type ReconciliationAllocation, type ReconciliationSplit } from '@/features/banking/api/bankingApi';
+import { bankingApi, type AcceptReconciliationRequest, type BankTransactionSuggestion, type ReconciliationAllocation, type ReconciliationSplit } from '@/features/banking/api/bankingApi';
 import { bankFeeEligible, calculateAmountLeft, cents, suggestedAllocationAmount } from '@/features/banking/model/reconciliationMath';
 import type { MoreStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
@@ -15,6 +15,9 @@ import { radius, space } from '@/theme/tokens';
 
 type Navigation = NativeStackNavigationProp<MoreStackParamList, 'BankReconciliationMatch'>;
 type Route = RouteProp<MoreStackParamList, 'BankReconciliationMatch'>;
+
+/** Already in the books: accepting it would record a second settlement. */
+const isRecorded = (type: BankTransactionSuggestion['type']) => type === 'payment' || type === 'bill_payment' || type === 'expense';
 
 export default function BankReconciliationMatchScreen() {
   const theme = useTheme(); const navigation = useNavigation<Navigation>(); const { transactionId } = useRoute<Route>().params; const queryClient = useQueryClient();
@@ -55,7 +58,7 @@ export default function BankReconciliationMatchScreen() {
     <GroupedSection title="Bank transaction"><ListRow label={item.description} subtitle={`${item.transactionDate} · ${item.type === 'credit' ? 'Money in' : 'Money out'}`} value={`$${item.amount}`} showChevron={false} /></GroupedSection>
     <ExistingSettlementPanel transaction={item} onMatched={() => void refresh()} />
     <GroupedSection title="Ranked suggestions" footer="Server-ranked suggestions only. Matching rules suggest; they never auto-post.">
-      {suggestions.isLoading ? <ActivityIndicator style={styles.loading} color={theme.colors.accentText} /> : suggestions.data?.suggestions.length ? suggestions.data.suggestions.map((suggestion) => { const oneTap = suggestion.type === 'matching_rule' || Boolean(suggestion.amount && cents(suggestion.amount) === cents(bankAmount)); return <View key={`${suggestion.type}-${suggestion.id}`} style={styles.suggestion}><View style={styles.suggestionCopy}><Text style={theme.type.callout}>{suggestion.description}</Text><Text style={theme.type.footnote}>{suggestion.score}% · {suggestion.reasons.join(' · ')}</Text></View><ModernButton size="sm" variant={oneTap ? 'primary' : 'outline'} onPress={() => acceptSuggestion(suggestion)} loading={accept.isPending}>{oneTap ? 'Accept' : 'Use'}</ModernButton></View>; }) : <Text style={[theme.type.subhead, styles.emptyCopy]}>No server suggestions. Choose open documents or a remainder account below.</Text>}
+      {suggestions.isLoading ? <ActivityIndicator style={styles.loading} color={theme.colors.accentText} /> : suggestions.data?.suggestions.length ? suggestions.data.suggestions.map((suggestion) => { const recorded = isRecorded(suggestion.type); const oneTap = suggestion.type === 'matching_rule' || Boolean(suggestion.amount && cents(suggestion.amount) === cents(bankAmount)); return <View key={`${suggestion.type}-${suggestion.id}`} style={styles.suggestion}><View style={styles.suggestionCopy}><Text style={theme.type.callout}>{suggestion.description}</Text><Text style={theme.type.footnote}>{suggestion.score}% · {suggestion.reasons.join(' · ')}</Text>{recorded ? <Text style={theme.type.footnote}>Already recorded. Use “Match an existing settlement” above.</Text> : null}</View>{recorded ? null : <ModernButton size="sm" variant={oneTap ? 'primary' : 'outline'} onPress={() => acceptSuggestion(suggestion)} loading={accept.isPending}>{oneTap ? 'Accept' : 'Use'}</ModernButton>}</View>; }) : <Text style={[theme.type.subhead, styles.emptyCopy]}>No server suggestions. Choose open documents or a remainder account below.</Text>}
     </GroupedSection>
     <GroupedSection title={item.type === 'credit' ? 'Open invoices' : 'Open bills'} footer="Tap more than one document to create a combined match. Partial allocations leave the document part-paid.">
       {(documents.data ?? []).map((document) => {

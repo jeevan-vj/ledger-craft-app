@@ -9,6 +9,10 @@ import * as rulesRepo from './matching-rules.repository';
 import { scoreSuggestion } from './suggestion-scoring';
 import * as suggestionRepo from './suggestions.repository';
 
+function isRecordedSettlement(type: string) {
+  return type === 'payment' || type === 'bill_payment';
+}
+
 export async function suggestionsForTransactionInTx(
   tx: Database,
   organisationId: string,
@@ -19,6 +23,8 @@ export async function suggestionsForTransactionInTx(
   }
   const candidates = await suggestionRepo.listCandidates(tx, organisationId, transaction.type);
   const documentSuggestions = candidates.flatMap((candidate) => {
+    // A recorded settlement can only be matched to a statement row in full.
+    if (isRecordedSettlement(candidate.type) && decimal(candidate.amount).compare(transaction.amount) !== 0) return [];
     const scored = scoreSuggestion({
       transactionAmount: transaction.amount,
       transactionDate: transaction.transactionDate,
@@ -63,6 +69,9 @@ export async function suggestionsForTransactionInTx(
   }));
   return bankTransactionSuggestionResponseSchema.parse({
     transactionId: transaction.id,
-    suggestions: [...documentSuggestions, ...ruleSuggestions].sort((left, right) => right.score - left.score || left.description.localeCompare(right.description)),
+    suggestions: [...documentSuggestions, ...ruleSuggestions].sort((left, right) => right.score - left.score
+      // On a tie, the settlement already in the books beats recording another one.
+      || Number(isRecordedSettlement(right.type)) - Number(isRecordedSettlement(left.type))
+      || left.description.localeCompare(right.description)),
   });
 }

@@ -14,6 +14,7 @@ import { apiError } from '../../http-error';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
 import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempotency';
+import { manualDeliveryKey } from '../invoices/invoices.service';
 import { createLoggingInvoiceMailer } from '../invoices/mailer';
 import * as quotesConvert from './quotes.convert';
 import * as quotesService from './quotes.service';
@@ -184,7 +185,10 @@ export function quoteRoutes() {
       const { db, user } = await requireSession(c);
       const input = sendQuoteRequestSchema.parse(await readOptionalJson(c));
       const mailer = c.get('invoiceMailer') ?? fallbackMailer;
-      return c.json(await quotesService.sendQuoteForUser(db, user.id, c.req.param('id'), input, mailer));
+      // A client key makes a retried request reuse its Resend key; it is hashed to fit Resend's length limit.
+      const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
+      const deliveryKey = key ? manualDeliveryKey('quote', c.req.param('id'), hashIdempotencyPayload(key)) : undefined;
+      return c.json(await quotesService.sendQuoteForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey }));
     });
 
     routes.post(`${prefix}/quotes/:id/status`, async (c) => {
