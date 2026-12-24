@@ -13,6 +13,7 @@ interface ModernTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -29,6 +30,7 @@ const ModernTemplate = ({
   companyName, 
   companyAddress, 
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName, 
@@ -95,6 +97,7 @@ const ModernTemplate = ({
               <p className="text-xs mt-1" style={{ color: 'white' }}>{companyPhone}</p>
             )
           )}
+          {companyEmail ? <p className="text-xs mt-1 no-autolink" style={{ color: 'white' }}>{companyEmail}</p> : null}
         </div>
       </div>
       

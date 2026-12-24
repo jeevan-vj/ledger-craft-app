@@ -6,6 +6,7 @@ import {
   publicSharedQuoteSchema,
   quoteSchema,
   respondToQuoteRequestSchema,
+  sendQuoteRequestSchema,
   updateQuoteRequestSchema,
 } from './quote';
 
@@ -76,6 +77,12 @@ describe('quote contracts', () => {
       name: 'Alex Ngata',
       organisationId: customerId,
     }).success).toBe(false);
+  });
+
+  it('accepts an optional email message and caps its length', () => {
+    expect(sendQuoteRequestSchema.parse({ message: '  Kia ora\nSee attached scope ' }).message).toBe('Kia ora\nSee attached scope');
+    expect(sendQuoteRequestSchema.parse({})).toEqual({});
+    expect(sendQuoteRequestSchema.safeParse({ message: 'm'.repeat(2001) }).success).toBe(false);
   });
 
   it('round-trips a quote DTO and an optional invoice source quote', () => {

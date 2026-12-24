@@ -16,6 +16,7 @@ import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppPressable } from '@/components/ui/AppPressable';
+import { QuoteEmailSheet } from '@/components/quotes/QuoteEmailSheet';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GroupedSection } from '@/components/ui/GroupedSection';
 import { ListRow } from '@/components/ui/ListRow';
@@ -24,6 +25,7 @@ import { quotesApi } from '@/features/quotes/api/quotesApi';
 import {
   QUOTE_EMAIL_UNAVAILABLE,
   availableQuoteActions,
+  canEmailQuote,
   createSingleFlight,
   isInvalidQuoteTransition,
   mutationFailureMessage,
@@ -36,6 +38,7 @@ import {
 } from '@/features/quotes/quoteModel';
 import { buildPublicQuoteUrl, buildQuoteShareMessage } from '@/features/quotes/quoteSharing';
 import type { InvoiceStackParamList } from '@/navigation/types';
+import { getServerCapabilities } from '@/services/capabilitiesService';
 import { businessProfileService } from '@/services/businessProfileService';
 import { space } from '@/theme/tokens';
 import { quoteDocumentLabels } from '@/utils/invoiceTemplates';
@@ -62,8 +65,11 @@ export default function QuoteDetailScreen() {
   const [responseAction, setResponseAction] = useState<ResponseAction | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
+  const [emailOpen, setEmailOpen] = useState(false);
   const quoteQuery = useQuery({ queryKey: ['quotes', 'detail', quoteId], queryFn: () => quotesApi.get(quoteId) });
   const profileQuery = useQuery({ queryKey: ['business-profile'], queryFn: () => businessProfileService.getBusinessProfile() });
+  const capabilitiesQuery = useQuery({ queryKey: ['server-capabilities'], queryFn: getServerCapabilities });
+  const emailAvailable = capabilitiesQuery.data?.email === 'available';
   const quote = quoteQuery.data;
 
   const refresh = async () => {
@@ -214,6 +220,7 @@ export default function QuoteDetailScreen() {
         </GroupedSection>
 
         <View style={styles.actions}>
+          {emailAvailable && canEmailQuote(quote.status) ? <ModernButton fullWidth disabled={busy !== null} onPress={() => setEmailOpen(true)}>{quote.status === 'draft' ? 'Send email' : 'Resend email'}</ModernButton> : null}
           {actions.includes('edit') ? <ModernButton fullWidth onPress={() => navigation.navigate('QuoteEdit', { quoteId: quote.id })}>Edit</ModernButton> : null}
           {actions.includes('markSent') ? <ModernButton fullWidth variant="secondary" loading={busy === 'sent'} disabled={busy !== null} onPress={() => run('sent', async () => { await quotesApi.markSent(quote.id); })}>Mark sent</ModernButton> : null}
           {actions.includes('share') ? <ModernButton fullWidth variant="secondary" loading={busy === 'share'} disabled={busy !== null} onPress={share}>Share link</ModernButton> : null}
@@ -242,14 +249,27 @@ export default function QuoteDetailScreen() {
           ])} style={({ pressed }) => [styles.delete, pressed && styles.pressed]}><Text style={styles.deleteLabel}>Delete draft</Text></AppPressable> : null}
         </View>
 
-        <View style={styles.email} accessibilityRole="text" accessibilityLabel={QUOTE_EMAIL_UNAVAILABLE}>
-          <Feather name="mail" size={18} color={palette.textTertiary} />
-          <View style={styles.emailCopy}>
-            <Text style={styles.emailTitle}>Send email</Text>
-            <Text style={styles.meta}>{QUOTE_EMAIL_UNAVAILABLE}</Text>
+        {capabilitiesQuery.data && !emailAvailable && canEmailQuote(quote.status) ? (
+          <View style={styles.email} accessibilityRole="text" accessibilityLabel={QUOTE_EMAIL_UNAVAILABLE}>
+            <Feather name="mail" size={18} color={palette.textTertiary} />
+            <View style={styles.emailCopy}>
+              <Text style={styles.emailTitle}>Send email</Text>
+              <Text style={styles.meta}>{QUOTE_EMAIL_UNAVAILABLE}</Text>
+            </View>
           </View>
-        </View>
+        ) : null}
       </ScrollView>
+      {emailOpen ? (
+        <QuoteEmailSheet
+          quote={quote}
+          onClose={() => setEmailOpen(false)}
+          onSent={(to) => {
+            setEmailOpen(false);
+            void refresh();
+            Alert.alert(`${label} emailed`, `Sent to ${to.join(', ')}.`);
+          }}
+        />
+      ) : null}
       <ResponseSheet
         visible={responseAction !== null}
         title={responseAction === 'decline' ? 'Mark declined' : 'Mark accepted'}

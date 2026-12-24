@@ -37,6 +37,16 @@ export interface Quote {
   revision: number;
   customerId: string;
   customerName: string | null;
+  customerDetails?: {
+    name: string;
+    email: string;
+    address: string | null;
+    city: string | null;
+    state: string | null;
+    zip: string | null;
+    country: string;
+    phone: string | null;
+  };
   date: string;
   expiryDate: string;
   subtotal: string;

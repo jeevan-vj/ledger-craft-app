@@ -127,6 +127,7 @@ export function toQuote(dto: QuoteDto): Quote {
     revision: dto.revision,
     customerId: dto.customerId,
     customerName: dto.customerName,
+    customerDetails: dto.customerDetails,
     date: dto.date,
     expiryDate: dto.expiryDate,
     subtotal: toNumber(dto.subtotal),
@@ -288,6 +289,14 @@ export const quotesApi = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  async send(id: string, input: { to: string[]; message?: string }, idempotencyKey: string): Promise<Quote> {
+    return toQuote(await request<QuoteDto>(`/api/quotes/${id}/send`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(input),
+    }));
   },
 
   async convert(id: string, idempotencyKey?: string): Promise<ConvertQuoteResponse> {

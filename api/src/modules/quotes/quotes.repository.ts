@@ -32,6 +32,7 @@ function toDto(
   lines: Array<ReturnType<typeof toLineDto>>,
   customerName: string | null,
   convertedInvoiceNumber: string | null,
+  customerDetails: QuoteDto['customerDetails'] | null,
 ): QuoteDto {
   return quoteSchema.parse({
     id: row.id,
@@ -40,6 +41,7 @@ function toDto(
     revision: row.revision,
     customerId: row.customerId,
     customerName,
+    customerDetails: customerDetails ?? undefined,
     date: row.date,
     expiryDate: row.expiryDate,
     subtotal: roundMoney(row.subtotal),
@@ -87,9 +89,10 @@ async function hydrate(
   row: typeof quotes.$inferSelect,
   customerName: string | null,
   convertedInvoiceNumber: string | null,
+  customerDetails: QuoteDto['customerDetails'] | null,
 ): Promise<QuoteDto> {
   const lines = await linesFor(tx, organisationId, row.id);
-  return toDto(row, lines, customerName, convertedInvoiceNumber);
+  return toDto(row, lines, customerName, convertedInvoiceNumber, customerDetails);
 }
 
 function quoteSelect(tx: Database, organisationId: string) {
@@ -97,6 +100,16 @@ function quoteSelect(tx: Database, organisationId: string) {
     .select({
       quote: quotes,
       customerName: customers.name,
+      customerDetails: {
+        name: customers.name,
+        email: customers.email,
+        address: customers.address,
+        city: customers.city,
+        state: customers.state,
+        zip: customers.zip,
+        country: customers.country,
+        phone: customers.phone,
+      },
       convertedInvoiceNumber: invoices.invoiceNumber,
     })
     .from(quotes)
@@ -120,7 +133,7 @@ export async function listQuotes(tx: Database, organisationId: string, today: st
     .orderBy(desc(quotes.date), desc(quotes.createdAt));
   const result: QuoteDto[] = [];
   for (const row of rows) {
-    const quote = await hydrate(tx, organisationId, row.quote, row.customerName ?? null, row.convertedInvoiceNumber ?? null);
+    const quote = await hydrate(tx, organisationId, row.quote, row.customerName ?? null, row.convertedInvoiceNumber ?? null, row.customerDetails);
     result.push(await persistExpiry(tx, organisationId, quote, today));
   }
   return result;
@@ -134,7 +147,7 @@ export async function getQuote(
 ): Promise<QuoteDto | undefined> {
   const [row] = await quoteSelect(tx, organisationId).where(and(eq(quotes.id, id), eq(quotes.organisationId, organisationId)));
   if (!row) return undefined;
-  const quote = await hydrate(tx, organisationId, row.quote, row.customerName ?? null, row.convertedInvoiceNumber ?? null);
+  const quote = await hydrate(tx, organisationId, row.quote, row.customerName ?? null, row.convertedInvoiceNumber ?? null, row.customerDetails);
   return today ? persistExpiry(tx, organisationId, quote, today) : quote;
 }
 
@@ -299,6 +312,13 @@ export async function setQuoteStatus(
   return getQuote(tx, organisationId, id);
 }
 
+export async function deactivateQuoteShares(tx: Database, organisationId: string, id: string): Promise<void> {
+  await tx
+    .update(sharedQuotes)
+    .set({ isActive: false })
+    .where(and(eq(sharedQuotes.quoteId, id), eq(sharedQuotes.organisationId, organisationId)));
+}
+
 export async function reviseQuote(tx: Database, organisationId: string, id: string): Promise<QuoteDto | undefined> {
   await tx
     .update(quotes)
@@ -314,10 +334,7 @@ export async function reviseQuote(tx: Database, organisationId: string, id: stri
       updatedAt: new Date(),
     })
     .where(and(eq(quotes.id, id), eq(quotes.organisationId, organisationId)));
-  await tx
-    .update(sharedQuotes)
-    .set({ isActive: false })
-    .where(and(eq(sharedQuotes.quoteId, id), eq(sharedQuotes.organisationId, organisationId)));
+  await deactivateQuoteShares(tx, organisationId, id);
   return getQuote(tx, organisationId, id);
 }
 

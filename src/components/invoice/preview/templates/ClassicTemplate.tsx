@@ -13,6 +13,7 @@ interface ClassicTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -28,6 +29,7 @@ const ClassicTemplate = ({
   companyName, 
   companyAddress, 
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName, 
@@ -96,6 +98,7 @@ const ClassicTemplate = ({
                 <p className="text-xs sm:text-sm text-gray-600">{companyPhone}</p>
               )
             )}
+            {companyEmail ? <p className="text-xs sm:text-sm text-gray-600 no-autolink">{companyEmail}</p> : null}
           </div>
         </div>
       </div>

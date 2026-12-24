@@ -24,6 +24,8 @@ interface TemplateData {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  /** Quotes and estimates only. Invoice layouts are unchanged. */
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -51,6 +53,7 @@ export const createTemplateData = (
       businessProfile?.country
     ].filter(Boolean).join(', ') || '',
     companyPhone: businessProfile?.phone || '',
+    companyEmail: labels && !labels.showPayment ? businessProfile?.email || undefined : undefined,
     bankAccountName: businessProfile?.bankAccountName,
     bankAccountNumber: businessProfile?.bankAccountNumber,
     clientName: invoice.customer?.name || 'Client Name',

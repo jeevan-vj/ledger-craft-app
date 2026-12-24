@@ -79,6 +79,23 @@ export function availableQuoteActions(status: QuoteStatus): QuoteAction[] {
   }
 }
 
+/** The API sends a draft and re-sends an open quote. Revise a declined or expired one first. */
+export function canEmailQuote(status: QuoteStatus): boolean {
+  return OPEN_STATUSES.includes(status);
+}
+
+const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const MAX_RECIPIENTS = 5;
+
+/** Splits a typed recipient list. The API validates the addresses again. */
+export function parseEmailRecipients(value: string): { to: string[]; error: string | null } {
+  const to = [...new Set(value.split(/[,;\s]+/).filter(Boolean))];
+  if (to.length === 0) return { to, error: 'Enter an email address.' };
+  if (to.length > MAX_RECIPIENTS) return { to, error: `Send to ${MAX_RECIPIENTS} addresses or fewer.` };
+  const invalid = to.find((address) => !EMAIL.test(address));
+  return { to, error: invalid ? `${invalid} is not a valid email address.` : null };
+}
+
 export function addCalendarDays(isoDate: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
   if (!match) return isoDate;
@@ -221,7 +238,7 @@ export function quoteToPreviewInvoice(quote: Quote, items?: LineItem[]): Invoice
     invoiceNumber: quote.quoteNumber,
     customerId: quote.customerId,
     customer: quote.customerName
-      ? { id: quote.customerId, name: quote.customerName, email: '' }
+      ? { email: '', ...quote.customerDetails, id: quote.customerId, name: quote.customerName }
       : undefined,
     date: quote.date,
     dueDate: quote.expiryDate,

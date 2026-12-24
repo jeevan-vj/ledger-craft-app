@@ -37,15 +37,49 @@ export function replyToAddress(value?: string | null): string | undefined {
   return address && address.length <= 254 && REPLY_TO_PATTERN.test(address) ? address : undefined;
 }
 
+function quoteLabel(mail: InvoiceMail): string {
+  return mail.quoteKind === 'estimate' ? 'Estimate' : 'Quote';
+}
+
+function quoteContent(mail: InvoiceMail) {
+  const label = quoteLabel(mail);
+  const businessName = mail.businessName ?? 'EasyBizInvoice';
+  const validUntil = presentDate(mail.dueDate);
+  const phone = mail.businessPhone?.trim();
+  const contact = [
+    replyToAddress(mail.replyTo) ? 'reply to this email' : null,
+    phone ? `call ${phone}` : null,
+  ].filter(Boolean).join(' or ');
+  const intro = [`${label} ${mail.invoiceNumber} from ${businessName}`, mail.message].filter((line): line is string => Boolean(line));
+  const details = [
+    `Total: ${presentMoney(mail.amountDue, mail.currency)}`,
+    validUntil ? `Valid until: ${validUntil}` : null,
+  ].filter((line): line is string => line !== null);
+  const linkLabel = `View and respond to this ${label.toLowerCase()}`;
+  const question = contact ? `Questions? You can ${contact}.` : null;
+  const paragraph = (value: string) => `<p>${escapeHtml(value).replace(/\r?\n/g, '<br>')}</p>`;
+  return {
+    text: [...intro, details.join('\n'), mail.publicUrl ? `${linkLabel}: ${mail.publicUrl}` : null, question]
+      .filter(Boolean).join('\n\n'),
+    html: [
+      ...intro.map(paragraph),
+      paragraph(details.join('\n')),
+      mail.publicUrl ? `<p><a href="${escapeHtml(mail.publicUrl)}">${escapeHtml(linkLabel)}</a></p>` : '',
+      question ? paragraph(question) : '',
+    ].join(''),
+  };
+}
+
 function content(mail: InvoiceMail) {
-  const label = mail.kind === 'statement' ? 'Customer statement' : mail.kind === 'quote' ? 'Quote' : mail.kind === 'reminder' ? 'Payment reminder for invoice' : 'Invoice';
+  if (mail.kind === 'quote') return quoteContent(mail);
+  const label = mail.kind === 'statement' ? 'Customer statement' : mail.kind === 'reminder' ? 'Payment reminder for invoice' : 'Invoice';
   const amount = presentMoney(mail.amountDue, mail.currency);
   const date = presentDate(mail.dueDate);
   const lines = [
     `${label} ${mail.invoiceNumber} from ${mail.businessName ?? 'EasyBizInvoice'}`,
     mail.message ?? null,
     `Amount due: ${amount}`,
-    date ? `${mail.kind === 'quote' ? 'Valid until' : 'Due date'}: ${date}` : null,
+    date ? `Due date: ${date}` : null,
     mail.publicUrl ? `View online: ${mail.publicUrl}` : null,
   ].filter((line): line is string => Boolean(line));
   return { text: lines.join('\n'), html: `<p>${lines.map(escapeHtml).join('<br>')}</p>` };
@@ -139,7 +173,7 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
       await post({ ...mail, kind: 'statement' }, `Statement ${mail.invoiceNumber}`);
     },
     async sendQuote(mail: InvoiceMail) {
-      await post({ ...mail, kind: 'quote' }, `Quote ${mail.invoiceNumber}`);
+      await post({ ...mail, kind: 'quote' }, `${quoteLabel(mail)} ${mail.invoiceNumber}${mail.businessName ? ` from ${mail.businessName.replace(/[\r\n]+/g, ' ')}` : ''}`);
     },
     async sendGstReminder(mail: GstReminderMail) {
       await deliver({ to: [mail.to], ...gstReminderContent(mail), deliveryKey: mail.deliveryKey });

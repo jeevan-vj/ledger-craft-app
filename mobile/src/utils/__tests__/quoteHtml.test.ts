@@ -56,4 +56,26 @@ describe('quote document HTML', () => {
     expect(html).not.toContain('QUOTE');
     expect(html).not.toMatch(/Invoice/);
   });
+
+  it.each(['classic', 'modern', 'minimal', 'executive', 'corporate', 'modernpro'] as const)(
+    'prints the GST number and both parties\' contact details on the %s template',
+    (templateId) => {
+      const html = generateInvoiceHTML(
+        { ...quotePreview, customer: { ...quotePreview.customer!, phone: '021 555 0100', address: '5 Buyer Road' } },
+        { ...profile, country: 'NZ', phone: '03 555 0199', address: '1 Seller Street', city: 'Nelson', taxId: '49098576', gstRegistrationStatus: 'registered', gstRegisteredFrom: '2026-04-01' },
+        templateId,
+        quoteDocumentLabels('quote'),
+      );
+      for (const text of ['GST No: 49-098-576', 'owner@harbour.example', '03 555 0199', '1 Seller Street, Nelson, NZ', 'accounts@harbour.example', '021 555 0100', '5 Buyer Road']) {
+        expect(html).toContain(text);
+      }
+      expect(html).not.toMatch(/tax invoice/i);
+    },
+  );
+
+  it('omits the GST number before registration and escapes supplier text', () => {
+    const html = generateInvoiceHTML(quotePreview, { ...profile, country: 'NZ', phone: '<script>x</script>', taxId: '49098576', gstRegistrationStatus: 'registered', gstRegisteredFrom: '2026-12-01' }, 'modern', quoteDocumentLabels('quote'));
+    expect(html).not.toContain('GST No:');
+    expect(html).not.toContain('<script>');
+  });
 });

@@ -72,14 +72,14 @@ export async function createShareForUser(
   userId: string,
   quoteId: string,
   input: CreateShareQuoteRequest,
-  options: { reuseExisting?: boolean } = {},
+  options: { reuseExisting?: boolean; keepDraft?: boolean } = {},
 ): Promise<ShareQuoteResponse> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     let quote = await quotesRepo.getQuote(tx, ctx.organisationId, quoteId, aucklandToday());
     if (!quote) throw new HTTPException(404, { message: 'Quote not found' });
     const profile = await profileRepo.getBusinessProfile(tx, ctx.organisationId);
     if (!profile) throw new HTTPException(400, { message: 'Set up your business profile first' });
-    if (quote.status === 'draft') {
+    if (quote.status === 'draft' && !options.keepDraft) {
       assertQuoteTransition(quote.status, 'sent');
       await quotesRepo.setQuoteStatus(tx, ctx.organisationId, quoteId, { status: 'sent', sentAt: new Date() });
       quote = await quotesRepo.getQuote(tx, ctx.organisationId, quoteId, aucklandToday());

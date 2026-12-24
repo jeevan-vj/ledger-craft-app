@@ -47,7 +47,7 @@ describe('resend invoice mailer', () => {
 
   it.each([
     ['sendReminder', 'reminder', 'Payment reminder for invoice INV-9'],
-    ['sendQuote', 'quote', 'Quote QUO-9'],
+    ['sendQuote', 'quote', 'Quote QUO-9 from Crystal & Touch'],
   ] as const)('sends canonical %s content through the same transport', async (method, keyPrefix, subject) => {
     const fetchImpl = vi.fn(async () => new Response('{"id":"provider-message-id"}', { status: 200 }));
     const mailer = createResendInvoiceMailer({ apiKey: 're_secret', from: 'EasyBizInvoice <invoices@jnok.co.nz>', fetchImpl: fetchImpl as typeof fetch });
