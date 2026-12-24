@@ -31,6 +31,8 @@ import { computeInvoiceTotals, type ComputedInvoiceTotals } from '../invoices/to
 import * as quotesRepo from './quotes.repository';
 import { assertQuoteTransition, aucklandToday } from './quotes.transitions';
 import * as quoteShare from './quotes.share';
+import { quoteEmailAttachment, quotePdfPrefix, type QuotePdfTools } from './quote-pdf';
+import type { FileStorage } from '../storage/file-storage';
 
 const PUBLIC_APP_URL = 'https://easybiz.iamjeevan.com';
 
@@ -255,15 +257,17 @@ export async function updateQuoteForUser(
   });
 }
 
-export async function deleteQuoteForUser(db: Database, userId: string, id: string): Promise<void> {
-  return withOrganisationTx(db, userId, async (tx, ctx) => {
+export async function deleteQuoteForUser(db: Database, userId: string, id: string, storage?: FileStorage): Promise<void> {
+  const organisationId = await withOrganisationTx(db, userId, async (tx, ctx) => {
     const existing = await requireQuote(tx, ctx.organisationId, id);
     if (existing.status !== 'draft') {
       throw apiError(409, 'QUOTE_NOT_EDITABLE', `A ${existing.status} quote cannot be deleted`);
     }
     const deleted = await quotesRepo.deleteDraftQuote(tx, ctx.organisationId, id);
     if (!deleted) throw new HTTPException(404, { message: 'Quote not found' });
+    return ctx.organisationId;
   });
+  await storage?.purgePrefix?.(quotePdfPrefix(organisationId, id));
 }
 
 export async function duplicateQuoteForUser(db: Database, userId: string, id: string): Promise<QuoteDto> {
@@ -354,7 +358,7 @@ export async function sendQuoteForUser(
   id: string,
   input: SendQuoteRequest,
   mailer: InvoiceMailer,
-  options: ManualDeliveryOptions = {},
+  options: ManualDeliveryOptions & { pdf?: QuotePdfTools } = {},
 ): Promise<QuoteDto> {
   const prepared = await withOrganisationTx(db, userId, async (tx, ctx) => {
     const quote = await requireQuote(tx, ctx.organisationId, id);
@@ -371,7 +375,7 @@ export async function sendQuoteForUser(
       .filter((address) => address.length > 0);
     if (recipients.length === 0) throw apiError(400, 'customer_email_required', 'Add an email to this customer');
     const profile = await profileRepo.getBusinessProfile(tx, ctx.organisationId);
-    return { quote, recipients, businessName: profile?.name ?? 'EasyBizInvoice', businessEmail: profile?.email, businessPhone: profile?.phone };
+    return { organisationId: ctx.organisationId, profile, quote, recipients, businessName: profile?.name ?? 'EasyBizInvoice', businessEmail: profile?.email, businessPhone: profile?.phone };
   });
 
   if (!mailer.sendQuote) {
@@ -385,6 +389,12 @@ export async function sendQuoteForUser(
     reuseExisting: options.deliveryKey !== undefined,
     keepDraft: true,
   });
+  const deliveryKey = options.deliveryKey ?? manualDeliveryKey('quote', prepared.quote.id);
+  const attachment = options.pdf && prepared.profile
+    ? await quoteEmailAttachment(options.pdf, {
+        organisationId: prepared.organisationId, quote: prepared.quote, profile: prepared.profile, shareToken: shared.shareToken, deliveryKey,
+      })
+    : undefined;
   try {
     await mailer.sendQuote({
       invoiceId: prepared.quote.id,
@@ -397,7 +407,8 @@ export async function sendQuoteForUser(
       dueDate: prepared.quote.expiryDate,
       businessName: prepared.businessName,
       publicUrl: `${PUBLIC_APP_URL}/shared/quote/${encodeURIComponent(shared.shareToken)}`,
-      deliveryKey: options.deliveryKey ?? manualDeliveryKey('quote', prepared.quote.id),
+      attachment,
+      deliveryKey,
       replyTo: prepared.businessEmail ?? undefined,
       businessPhone: prepared.businessPhone ?? undefined,
     });

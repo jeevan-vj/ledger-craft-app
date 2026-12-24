@@ -1,5 +1,7 @@
 import { apiError } from '../../http-error';
 
+export type MailAttachment = { filename: string; bytes: Uint8Array };
+
 export type InvoiceMail = {
   invoiceId: string;
   invoiceNumber: string;
@@ -16,6 +18,8 @@ export type InvoiceMail = {
   quoteKind?: 'quote' | 'estimate';
   /** Quote emails only: shown so the customer can call. */
   businessPhone?: string;
+  /** Quote emails only: the PDF copy, when one could be made. */
+  attachment?: MailAttachment;
   /** Resend Idempotency-Key. Manual sends pass a per-attempt key; scheduled jobs pass a deterministic one. */
   deliveryKey?: string;
   message?: string;

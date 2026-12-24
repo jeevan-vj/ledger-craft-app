@@ -675,3 +675,4 @@ export * from "./bank-ledger";
 
 export * from "./accounting-periods";
 export * from "./close-pack";
+export * from './documents';

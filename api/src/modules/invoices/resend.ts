@@ -1,5 +1,5 @@
 import { apiError } from '../../http-error';
-import { createUnavailableInvoiceMailer, type GstReminderMail, type InvoiceMail, type InvoiceMailer } from './mailer';
+import { createUnavailableInvoiceMailer, type GstReminderMail, type InvoiceMail, type InvoiceMailer, type MailAttachment } from './mailer';
 
 type ResendOptions = {
   apiKey?: string;
@@ -56,15 +56,17 @@ function quoteContent(mail: InvoiceMail) {
     validUntil ? `Valid until: ${validUntil}` : null,
   ].filter((line): line is string => line !== null);
   const linkLabel = `View and respond to this ${label.toLowerCase()}`;
+  const attached = mail.attachment ? 'A PDF copy is attached.' : null;
   const question = contact ? `Questions? You can ${contact}.` : null;
   const paragraph = (value: string) => `<p>${escapeHtml(value).replace(/\r?\n/g, '<br>')}</p>`;
   return {
-    text: [...intro, details.join('\n'), mail.publicUrl ? `${linkLabel}: ${mail.publicUrl}` : null, question]
+    text: [...intro, details.join('\n'), mail.publicUrl ? `${linkLabel}: ${mail.publicUrl}` : null, attached, question]
       .filter(Boolean).join('\n\n'),
     html: [
       ...intro.map(paragraph),
       paragraph(details.join('\n')),
       mail.publicUrl ? `<p><a href="${escapeHtml(mail.publicUrl)}">${escapeHtml(linkLabel)}</a></p>` : '',
+      attached ? paragraph(attached) : '',
       question ? paragraph(question) : '',
     ].join(''),
   };
@@ -108,7 +110,7 @@ function gstReminderContent(mail: GstReminderMail) {
   };
 }
 
-type Delivery = { to: string[]; subject: string; text: string; html: string; deliveryKey: string; replyTo?: string };
+type Delivery = { to: string[]; subject: string; text: string; html: string; deliveryKey: string; replyTo?: string; attachment?: MailAttachment };
 
 export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMailer {
   const apiKey = opts.apiKey ?? process.env.RESEND_API_KEY;
@@ -136,6 +138,7 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
           text: mail.text,
           html: mail.html,
           ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
+          ...(mail.attachment ? { attachments: [{ filename: mail.attachment.filename, content: Buffer.from(mail.attachment.bytes).toString('base64') }] } : {}),
         }),
       });
     } catch {
@@ -158,6 +161,7 @@ export function createResendInvoiceMailer(opts: ResendOptions = {}): InvoiceMail
       ...content(mail),
       deliveryKey: mail.deliveryKey ?? `${mail.kind ?? 'invoice'}/${mail.invoiceId}`,
       replyTo: replyToAddress(mail.replyTo),
+      attachment: mail.attachment,
     });
   }
 
