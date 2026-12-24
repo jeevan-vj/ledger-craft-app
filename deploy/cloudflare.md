@@ -20,6 +20,16 @@ and downloaded by the client. Email delivery and AI features are available only
 when their optional Worker secrets are configured; otherwise the API reports
 them unavailable and clients show manual/share-link fallbacks.
 
+## Quote PDFs
+
+The `BROWSER` binding (Cloudflare Browser Run) makes the PDF attached to quote emails. It needs no API token or secret.
+
+- If the PDF fails, takes over 15 seconds or is over 1 MB, the email still goes out with the link alone. The Worker logs `quote_pdf_unavailable`.
+- Checked 2026-12-25: Workers Free allows 10 browser minutes a day and one PDF every 10 seconds. Workers Paid includes 10 browser hours a month, then $0.09 an hour. Current figures: https://developers.cloudflare.com/browser-run/pricing/ and https://developers.cloudflare.com/browser-run/limits/
+- Customer and quote details are sent to Browser Run as HTML for each render. JavaScript is off. A remote logo URL is fetched by that browser.
+- The latest PDF for each quote is kept in the organisation's private file storage so a retried email sends identical bytes. It is removed with a deleted draft or a purged account.
+- To turn it off, remove the `browser` line from `deploy/api/wrangler.jsonc` and redeploy.
+
 ## Web error monitoring
 
 Browser errors go to Sentry only when the production build was given `VITE_SENTRY_DSN`. The SDK is a separate chunk that loads after the first paint. Replay, Feedback, and performance tracing are off. The release workflow uploads hidden source maps for the git SHA when the production environment secret `SENTRY_AUTH_TOKEN` exists, then deletes `dist/**/*.map` before `wrangler pages deploy`. Missing token skips the upload and the site still deploys. The service worker does not precache maps. Details and the setup checklist are in `docs/sentry-web.md`.

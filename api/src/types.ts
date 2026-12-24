@@ -5,6 +5,7 @@ import type { Auth } from './modules/auth/auth';
 import type { ChatCompleter } from './modules/ai/chat';
 import type { AssistantRuntime } from './modules/ai/assistant.config';
 import type { ReceiptScanner } from './modules/ai/scanner';
+import type { PdfRenderer } from './modules/documents/pdf-renderer';
 import type { InvoiceMailer } from './modules/invoices/mailer';
 import type { ObjectStore } from './modules/storage/object-store';
 import type { FileStorage } from './modules/storage/file-storage';
@@ -28,6 +29,7 @@ export type AppEnv = {
     auth?: Auth;
     db?: Database;
     invoiceMailer?: InvoiceMailer;
+    pdfRenderer?: PdfRenderer;
     objectStore?: ObjectStore;
     fileStorage?: FileStorage;
     receiptScanner?: ReceiptScanner;
@@ -56,6 +58,8 @@ export type AppDependencies = {
   auth?: Auth;
   db?: Database;
   invoiceMailer?: InvoiceMailer;
+  /** Makes the PDF attached to quote emails. Without it, emails carry the link alone. */
+  pdfRenderer?: PdfRenderer;
   objectStore?: ObjectStore;
   fileStorage?: FileStorage;
   receiptScanner?: ReceiptScanner;

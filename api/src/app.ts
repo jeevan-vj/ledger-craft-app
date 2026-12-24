@@ -47,6 +47,7 @@ function setCoreDependencies(c: Context<AppEnv>, deps: AppDependencies) {
   if (deps.auth) c.set('auth', deps.auth);
   if (deps.db) c.set('db', deps.db);
   if (deps.invoiceMailer) c.set('invoiceMailer', deps.invoiceMailer);
+  if (deps.pdfRenderer) c.set('pdfRenderer', deps.pdfRenderer);
   if (deps.objectStore) c.set('objectStore', deps.objectStore);
   if (deps.fileStorage) c.set('fileStorage', deps.fileStorage);
   if (deps.receiptScanner) c.set('receiptScanner', deps.receiptScanner);

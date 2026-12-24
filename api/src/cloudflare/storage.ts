@@ -35,6 +35,11 @@ export function durableDatabase(storage: DurableObjectStorage) {
   return createDatabase(adapter);
 }
 
+/** Durable Objects reject LIKE patterns over 50 bytes, and most key prefixes are longer. */
+function deletePrefix(storage: DurableObjectStorage, prefix: string): void {
+  storage.sql.exec('DELETE FROM _objects WHERE substr(key, 1, length(?)) = ?', prefix, prefix);
+}
+
 export function durableObjectStore(storage: DurableObjectStorage): ObjectStore {
   return {
     async put(object) {
@@ -47,7 +52,7 @@ export function durableObjectStore(storage: DurableObjectStorage): ObjectStore {
     },
     async delete(key) { storage.sql.exec('DELETE FROM _objects WHERE key=?', key); },
     purgePrefix(prefix) {
-      storage.sql.exec('DELETE FROM _objects WHERE key LIKE ?', `${prefix}%`);
+      deletePrefix(storage, prefix);
       return Promise.resolve();
     },
   };
@@ -78,7 +83,7 @@ export function durableFileStorage(storage: DurableObjectStorage): FileStorage {
       storage.sql.exec('DELETE FROM _objects WHERE key=?', key);
     },
     purgePrefix(prefix) {
-      storage.sql.exec('DELETE FROM _objects WHERE key LIKE ?', `${prefix}%`);
+      deletePrefix(storage, prefix);
       return Promise.resolve();
     },
     async head(key) {

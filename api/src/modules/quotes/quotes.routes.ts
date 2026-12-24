@@ -162,7 +162,7 @@ export function quoteRoutes() {
 
     routes.delete(`${prefix}/quotes/:id`, async (c) => {
       const { db, user } = await requireSession(c);
-      await quotesService.deleteQuoteForUser(db, user.id, c.req.param('id'));
+      await quotesService.deleteQuoteForUser(db, user.id, c.req.param('id'), c.get('fileStorage'));
       return c.body(null, 204);
     });
 
@@ -189,7 +189,10 @@ export function quoteRoutes() {
       // The input is part of the hash because Resend rejects a reused key with a different body.
       const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
       const deliveryKey = key ? manualDeliveryKey('quote', c.req.param('id'), hashIdempotencyPayload({ key, input })) : undefined;
-      return c.json(await quotesService.sendQuoteForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey }));
+      const render = c.get('pdfRenderer');
+      const storage = c.get('fileStorage');
+      const pdf = render && storage ? { render, storage } : undefined;
+      return c.json(await quotesService.sendQuoteForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey, pdf }));
     });
 
     routes.post(`${prefix}/quotes/:id/status`, async (c) => {

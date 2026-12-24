@@ -7,6 +7,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "ai": { "binding": "AI" },
+  // Browser Run makes the PDF attached to quote emails (deploy/cloudflare.md, "Quote PDFs").
+  "browser": { "binding": "BROWSER" },
   "durable_objects": { "bindings": [
     { "name": "IDENTITY", "class_name": "Identity" },
     { "name": "LEDGERS", "class_name": "Ledger" }

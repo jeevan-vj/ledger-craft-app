@@ -10,6 +10,7 @@ import { activeOrganisationSelections, organisationMemberships, organisations, u
 import { syncAppleAuthEnv, syncGoogleAuthEnv } from '../env';
 import { createAuth, type Auth } from '../modules/auth/auth';
 import { createAuthEmailSender } from '../modules/auth/auth-email';
+import { createBrowserRunPdfRenderer, type PdfBrowserBinding } from '../modules/documents/pdf-renderer';
 import { createInvoiceMailerFromEnv } from '../modules/invoices/resend';
 import { bindRequestId, failureResponse, resolveRequestId } from '../observability/request-id';
 import { reportUnhandledError, setErrorReporter, type ErrorReport } from '../observability/report';
@@ -67,6 +68,8 @@ export interface Env {
   AZURE_DOC_INTEL_API_KEY?: string;
   AZURE_DOC_INTEL_API_VERSION?: string;
   AI?: WorkersAiBinding;
+  /** Browser Run. Makes the PDF attached to quote emails; without it they carry the link alone. */
+  BROWSER?: PdfBrowserBinding;
   SENTRY_DSN?: string;
   SENTRY_TRACES_SAMPLE_RATE?: string;
   SENTRY_ENVIRONMENT?: string;
@@ -282,6 +285,7 @@ class LedgerBase extends DurableObject<Env> {
           ? createR2FileStorage(this.env.DOCUMENTS)
           : durableFileStorage(this.ctx.storage),
         invoiceMailer,
+        ...(this.env.BROWSER ? { pdfRenderer: createBrowserRunPdfRenderer(this.env.BROWSER) } : {}),
         receiptScanner: ai.receiptScanner,
         workersAi: this.env.AI,
         ...(ai.assistantModel ? { assistant: { model: ai.assistantModel } } : {}),
