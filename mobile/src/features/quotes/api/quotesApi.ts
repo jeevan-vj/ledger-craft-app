@@ -152,6 +152,14 @@ export const quotesApi = {
     });
   },
 
+  async send(id: string, input: { to: string[]; message?: string }, idempotencyKey: string): Promise<Quote> {
+    return apiRequest<Quote>(`${quotePath(id)}/send`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(input),
+    });
+  },
+
   async convert(id: string, idempotencyKey: string): Promise<ConvertQuoteResult> {
     const body = await apiRequest<{ quote: Quote; invoice: { id: string; invoiceNumber: string } }>(
       `${quotePath(id)}/convert`,

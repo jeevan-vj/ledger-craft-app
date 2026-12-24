@@ -13,6 +13,7 @@ interface CorporateTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -29,6 +30,7 @@ const CorporateTemplate = ({
   companyName,
   companyAddress,
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName,
@@ -82,18 +84,6 @@ const CorporateTemplate = ({
             <h1 className="text-xl sm:text-3xl font-bold mb-1">{copy.title}</h1>
             <p className="text-sm sm:text-lg">#{invoice.invoiceNumber}</p>
           </div>
-          <div className="text-right">
-            {/* <span className="inline-block px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-semibold capitalize" style={getStatusColor()}>
-              {invoice.status}
-            </span> */}
-            {invoice.customer?.email && (
-              isMobile ? (
-                <span className="text-xs sm:text-sm no-autolink text-white">{invoice.customer.email}</span>
-              ) : (
-                <p className="text-xs sm:text-sm text-white">{invoice.customer.email}</p>
-              )
-            )}
-          </div>
         </div>
       </div>
 
@@ -112,6 +102,7 @@ const CorporateTemplate = ({
                 <p className="text-xs sm:text-sm" style={{ color: theme.textLight }}>{companyPhone}</p>
               )
             )}
+            {companyEmail ? <p className="text-xs sm:text-sm no-autolink" style={{ color: theme.textLight }}>{companyEmail}</p> : null}
           </div>
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider mb-1 sm:mb-2" style={{ color: theme.textLight }}>To</h3>

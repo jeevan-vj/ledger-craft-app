@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { quoteDocumentLabels } from '@/components/invoice/preview/documentLabels';
 import InvoicePreview from '@/components/invoice/preview/InvoicePreview';
@@ -28,12 +28,14 @@ import {
   canConvertQuote,
   canDeleteQuote,
   canEditQuote,
+  canEmailQuote,
   canMarkQuoteSent,
   canRespondToQuote,
   canReviseQuote,
   canShareQuote,
 } from '@/features/quotes/actions';
 import { quotesApi, quoteShareUrl } from '@/features/quotes/api/quotesApi';
+import { QuoteEmailDialog } from '@/features/quotes/components/QuoteEmailDialog';
 import { QuoteStatusBadge } from '@/features/quotes/components/QuoteStatusBadge';
 import { QuoteTimeline } from '@/features/quotes/components/QuoteTimeline';
 import { useQuoteQuery, useRefreshQuotes } from '@/features/quotes/hooks/useQuotes';
@@ -41,6 +43,7 @@ import { quoteAsInvoicePreview } from '@/features/quotes/preview';
 import { quoteNoun } from '@/features/quotes/types';
 import { useToast } from '@/hooks/use-toast';
 import { useAppData } from '@/hooks/useAppData';
+import { getServerCapabilities } from '@/services/capabilitiesService';
 import { formatCurrency } from '@/utils/invoiceUtils';
 
 const REVISE_WARNING = 'Existing share links will stop working. The client will need a new link after you save the revision.';
@@ -59,7 +62,15 @@ const QuoteViewPage = () => {
   const [responseOpen, setResponseOpen] = useState<'accepted' | 'declined' | 'convert' | null>(null);
   const [responseName, setResponseName] = useState('');
   const [responseNote, setResponseNote] = useState('');
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailAvailable, setEmailAvailable] = useState<boolean | null>(null);
   const convertKey = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getServerCapabilities().then((value) => { if (active) setEmailAvailable(value.email === 'available'); });
+    return () => { active = false; };
+  }, []);
 
   const run = async (action: string, task: () => Promise<void>) => {
     if (pending) return;
@@ -162,6 +173,11 @@ const QuoteViewPage = () => {
 
       <ContentPanel>
         <div className="flex flex-wrap gap-2">
+          {emailAvailable && canEmailQuote(quote.status) ? (
+            <Button disabled={pending !== null} onClick={() => setEmailOpen(true)}>
+              {quote.status === 'draft' ? 'Send email' : 'Resend email'}
+            </Button>
+          ) : null}
           {canEditQuote(quote.status) ? (
             <Button variant="outline" asChild><Link to={`/quotes/${quote.id}/edit`}>Edit</Link></Button>
           ) : null}
@@ -204,13 +220,12 @@ const QuoteViewPage = () => {
           {canDeleteQuote(quote.status) ? (
             <Button variant="ghost" disabled={pending !== null} onClick={() => setDeleteOpen(true)}>Delete draft</Button>
           ) : null}
-          <Button variant="outline" disabled title="Email delivery is not available yet. Share a link instead.">
-            Send email
-          </Button>
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Email delivery is not available yet. Share a link so the client can view, accept, or decline this {noun.toLowerCase()}.
-        </p>
+        {emailAvailable === false && canEmailQuote(quote.status) ? (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Email isn't available right now. Share a link so the client can view, accept, or decline this {noun.toLowerCase()}.
+          </p>
+        ) : null}
         {quote.convertedInvoiceId ? (
           <p className="mt-3 text-sm">
             Converted to invoice{' '}
@@ -232,6 +247,18 @@ const QuoteViewPage = () => {
           documentLabels={quoteDocumentLabels(quote.kind)}
         />
       </div>
+
+      {emailOpen ? (
+        <QuoteEmailDialog
+          quote={quote}
+          onClose={() => setEmailOpen(false)}
+          onSent={(to) => {
+            setEmailOpen(false);
+            toast({ title: `${noun} emailed`, description: `Sent to ${to.join(', ')}` });
+            void refresh();
+          }}
+        />
+      ) : null}
 
       <AlertDialog open={reviseOpen} onOpenChange={setReviseOpen}>
         <AlertDialogContent>

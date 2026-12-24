@@ -958,6 +958,7 @@ function generateMinimalHTML(invoice: Invoice, businessProfile?: BusinessProfile
               <p class="name">${invoice.customer?.name || 'N/A'}</p>
               ${invoice.customer?.email ? `<p>${invoice.customer.email}</p>` : ''}
               ${invoice.customer?.phone ? `<p>${invoice.customer.phone}</p>` : ''}
+              ${!labels.showPayment && invoice.customer?.address ? `<p>${[invoice.customer.address, invoice.customer.city].filter(Boolean).join(', ')}</p>` : ''}
             </div>
             
             <div class="info-block">
@@ -1852,18 +1853,42 @@ export function generateInvoiceHTML(
   // Rendering only: do not change stored invoice amounts or derive new GST.
   const displayed = unregistered || beforeRegistration ? { ...invoice, taxAmount: 0 } : invoice;
   const gstIdentity = registered ? `<section data-gst-supplier="true" style="padding:16px 32px;font:12px Arial,sans-serif;color:var(--inv-text);background:var(--inv-surface)"><strong>${escapeHtml(businessProfile?.name)}</strong><br>${businessProfile?.taxId?.trim() ? `GST No: ${escapeHtml(formatNzGstNumber(businessProfile.taxId))}` : 'GST number missing — review GST settings before issuing'}<br>${invoice.taxInclusive ? 'Amounts include GST' : 'Amounts exclude GST; GST is shown separately'}</section>` : beforeRegistration ? '<section style="padding:16px 32px;font:12px Arial,sans-serif">Invoice date precedes GST registration. Any stored tax requires review before issuing; stored amounts are unchanged.</section>' : declaredRegistered ? '<section style="padding:16px 32px;font:12px Arial,sans-serif">GST registration requires review: confirm the GST number and registration date in GST settings before issuing.</section>' : '';
-  return getRawTemplateHTML(
-    templateId,
-    escapeInvoiceText(displayed),
-    escapeBusinessProfileText(businessProfile),
-    documentLabels,
-  )
-    .replace('<body>', `<body>${gstIdentity}`)
+  const escapedProfile = escapeBusinessProfileText(businessProfile);
+  const html = getRawTemplateHTML(templateId, escapeInvoiceText(displayed), escapedProfile, documentLabels);
+  const identity = isInvoice ? gstIdentity : quoteSupplierIdentity(html, invoice, escapedProfile);
+  // A function replacement keeps `$` in business text literal.
+  return html
+    .replace('<body>', () => `<body>${identity}`)
     .replace(
       /<meta\s+name="viewport"\s+content="[^"]*">/i,
       '<meta name="viewport" content="width=595, shrink-to-fit=yes, maximum-scale=5, user-scalable=yes">',
     )
     .replace('<style>', `<style>${themeCss}`);
+}
+
+/**
+ * Quotes show who is quoting: the GST number when registered on the quote date,
+ * plus any contact line the chosen template does not already print. Expects an
+ * escaped profile.
+ */
+function quoteSupplierIdentity(html: string, invoice: Invoice, profile?: BusinessProfile): string {
+  if (!profile) return '';
+  const gstNumber = normalizeNzGstNumber(profile.taxId ?? '');
+  const from = gstDateSchema.safeParse(profile.gstRegisteredFrom);
+  const registered = profile.gstRegistrationStatus === 'registered'
+    && isNzBusinessCountry(profile.country ?? 'NZ')
+    && Boolean(gstNumber)
+    && from.success
+    && invoice.date.slice(0, 10) >= from.data;
+  const address = [profile.address, profile.city, profile.state, profile.zip, profile.country].filter(Boolean).join(', ');
+  const contact = [profile.address ? address : '', profile.phone, profile.email]
+    .filter((line): line is string => Boolean(line) && !html.includes(line as string));
+  const lines = [
+    ...(registered && gstNumber ? [`GST No: ${formatNzGstNumber(gstNumber)}`, invoice.taxInclusive ? 'Line prices include GST' : 'Line prices exclude GST; GST is shown separately'] : []),
+    ...contact,
+  ];
+  if (lines.length === 0) return '';
+  return `<section data-quote-supplier="true" style="padding:16px 32px;font:12px Arial,sans-serif;color:var(--inv-text);background:var(--inv-surface)"><strong>${profile.name}</strong><br>${lines.join('<br>')}</section>`;
 }
 
 /** @deprecated Use generateInvoiceHTML so preview and PDF cannot diverge. */

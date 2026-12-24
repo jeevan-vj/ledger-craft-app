@@ -13,6 +13,7 @@ interface ModernInvoiceTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -29,6 +30,7 @@ const ModernInvoiceTemplate = ({
   companyName,
   companyAddress,
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName,
@@ -84,6 +86,7 @@ const ModernInvoiceTemplate = ({
                   <p className="text-xs opacity-80">{companyPhone}</p>
                 )
               )}
+              {companyEmail ? <p className="text-xs opacity-80 no-autolink">{companyEmail}</p> : null}
             </div>
           </div>
           <div className="mt-6 sm:mt-0 text-right w-full sm:w-auto">

@@ -14,6 +14,7 @@ interface ExecutiveTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -30,6 +31,7 @@ const ExecutiveTemplate = ({
   companyName,
   companyAddress,
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName,
@@ -84,13 +86,7 @@ const ExecutiveTemplate = ({
                 <p className="text-xs sm:text-sm" style={{ color: theme.textLight }}>{companyPhone}</p>
               )
             )}
-            {invoice.customer?.email && (
-              isMobile ? (
-                <span className="text-xs sm:text-sm no-autolink" style={{ color: theme.textLight }}>{invoice.customer.email}</span>
-              ) : (
-                <p className="text-xs sm:text-sm" style={{ color: theme.textLight }}>{invoice.customer.email}</p>
-              )
-            )}
+            {companyEmail ? <p className="text-xs sm:text-sm no-autolink" style={{ color: theme.textLight }}>{companyEmail}</p> : null}
           </div>
         </div>
       </div>

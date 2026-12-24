@@ -86,6 +86,27 @@ describe('document labels', () => {
     expect(screen.queryByText('ESTIMATE')).not.toBeInTheDocument();
   });
 
+  it.each(['classic', 'modern', 'minimal', 'executive', 'corporate', 'modernpro'] as const)(
+    'prints business and customer contact details once on a %s quote',
+    (template) => {
+      const quoted = { ...invoice, customer: { ...invoice.customer, email: 'buyer@example.com', phone: '021 555 0100', address: '5 Buyer Road', city: 'Nelson' } };
+      const { container } = render(renderTemplateComponent(template, createTemplateData(quoted, { ...profile, phone: '03 555 0199', address: '1 Seller Street' }, quoteDocumentLabels('quote'))));
+      for (const text of ['sender@example.com', '03 555 0199', '1 Seller Street', 'buyer@example.com', '021 555 0100', '5 Buyer Road']) {
+        expect(container.textContent?.split(text), text).toHaveLength(2);
+      }
+    },
+  );
+
+  it.each(['executive', 'corporate'] as const)('prints the customer email only with the customer on a %s invoice', (template) => {
+    const { container } = render(renderTemplateComponent(template, createTemplateData({ ...invoice, customer: { ...invoice.customer, email: 'buyer@example.com' } }, profile)));
+    expect(container.textContent?.split('buyer@example.com')).toHaveLength(2);
+  });
+
+  it('leaves the business email off invoices', () => {
+    const { container } = render(renderTemplateComponent('classic', createTemplateData(invoice, profile)));
+    expect(container).not.toHaveTextContent('sender@example.com');
+  });
+
   it('uses ESTIMATE for an estimate', () => {
     render(renderTemplateComponent('minimal', createTemplateData(invoice, profile, quoteDocumentLabels('estimate'))));
     expect(screen.getByRole('heading', { name: 'ESTIMATE' })).toBeInTheDocument();

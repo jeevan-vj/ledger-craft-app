@@ -249,6 +249,8 @@ export async function updateQuoteForUser(
       totals,
     });
     if (!updated) throw new HTTPException(404, { message: 'Quote not found' });
+    // A failed email can leave a link to this draft. It must not outlive the content it showed.
+    await quotesRepo.deactivateQuoteShares(tx, ctx.organisationId, id);
     return updated;
   });
 }
@@ -369,7 +371,7 @@ export async function sendQuoteForUser(
       .filter((address) => address.length > 0);
     if (recipients.length === 0) throw apiError(400, 'customer_email_required', 'Add an email to this customer');
     const profile = await profileRepo.getBusinessProfile(tx, ctx.organisationId);
-    return { quote, recipients, businessName: profile?.name ?? 'EasyBizInvoice' };
+    return { quote, recipients, businessName: profile?.name ?? 'EasyBizInvoice', businessEmail: profile?.email, businessPhone: profile?.phone };
   });
 
   if (!mailer.sendQuote) {
@@ -379,17 +381,25 @@ export async function sendQuoteForUser(
     await mailer.sendQuote({ invoiceId: prepared.quote.id, invoiceNumber: prepared.quote.quoteNumber, to: prepared.recipients });
   }
   // Resend rejects a reused key with a different body, so a keyed retry must send the same link.
-  const shared = await quoteShare.createShareForUser(db, userId, id, { templateName: prepared.quote.templateName ?? 'classic' }, { reuseExisting: options.deliveryKey !== undefined });
+  const shared = await quoteShare.createShareForUser(db, userId, id, { templateName: prepared.quote.templateName ?? 'classic' }, {
+    reuseExisting: options.deliveryKey !== undefined,
+    keepDraft: true,
+  });
   try {
     await mailer.sendQuote({
       invoiceId: prepared.quote.id,
       invoiceNumber: prepared.quote.quoteNumber,
       to: prepared.recipients,
+      quoteKind: prepared.quote.kind,
       amountDue: prepared.quote.total,
+      currency: prepared.quote.currency,
+      message: input.message || undefined,
       dueDate: prepared.quote.expiryDate,
       businessName: prepared.businessName,
       publicUrl: `${PUBLIC_APP_URL}/shared/quote/${encodeURIComponent(shared.shareToken)}`,
       deliveryKey: options.deliveryKey ?? manualDeliveryKey('quote', prepared.quote.id),
+      replyTo: prepared.businessEmail ?? undefined,
+      businessPhone: prepared.businessPhone ?? undefined,
     });
   } catch (error) {
     if (error instanceof HTTPException && error.status === 503) throw error;
@@ -398,6 +408,9 @@ export async function sendQuoteForUser(
 
   if (prepared.quote.status !== 'draft') return prepared.quote;
   return withOrganisationTx(db, userId, async (tx, ctx) => {
+    const current = await requireQuote(tx, ctx.organisationId, id);
+    // Edited or answered while the email was in flight: the emailed version is no longer this draft.
+    if (current.status !== 'draft' || current.updatedAt !== prepared.quote.updatedAt) return current;
     await quotesRepo.setQuoteStatus(tx, ctx.organisationId, id, { status: 'sent', sentAt: new Date() });
     return requireQuote(tx, ctx.organisationId, id);
   });

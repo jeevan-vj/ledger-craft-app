@@ -12,6 +12,10 @@ export type InvoiceMail = {
   businessName?: string;
   publicUrl?: string;
   kind?: 'invoice' | 'quote' | 'reminder' | 'statement';
+  /** Quote emails only: chooses the Quote or Estimate wording. */
+  quoteKind?: 'quote' | 'estimate';
+  /** Quote emails only: shown so the customer can call. */
+  businessPhone?: string;
   /** Resend Idempotency-Key. Manual sends pass a per-attempt key; scheduled jobs pass a deterministic one. */
   deliveryKey?: string;
   message?: string;

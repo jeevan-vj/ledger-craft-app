@@ -20,6 +20,11 @@ export function canRespondToQuote(status: QuoteStatus): boolean {
   return status === 'sent' || status === 'viewed';
 }
 
+/** The API sends a draft and re-sends an open quote. Revise a declined or expired one first. */
+export function canEmailQuote(status: QuoteStatus): boolean {
+  return status === 'draft' || status === 'sent' || status === 'viewed';
+}
+
 export function canConvertQuote(status: QuoteStatus): boolean {
   return status === 'accepted';
 }

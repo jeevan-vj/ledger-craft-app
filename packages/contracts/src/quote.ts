@@ -96,6 +96,16 @@ export const quoteSchema = z.object({
   revision: z.number().int().min(1),
   customerId: z.string().uuid(),
   customerName: z.string().nullable(),
+  customerDetails: z.object({
+    name: z.string(),
+    email: z.string(),
+    address: z.string().nullable(),
+    city: z.string().nullable(),
+    state: z.string().nullable(),
+    zip: z.string().nullable(),
+    country: z.string(),
+    phone: z.string().nullable(),
+  }).optional(),
   date: isoDate,
   expiryDate: isoDate,
   subtotal: money,
@@ -179,6 +189,7 @@ export const quoteStatusChangeSchema = z
 export const sendQuoteRequestSchema = z
   .object({
     to: z.array(z.string().email()).max(5).optional(),
+    message: z.string().trim().max(2000).optional(),
   })
   .strict();
 

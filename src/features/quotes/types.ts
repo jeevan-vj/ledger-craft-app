@@ -1,3 +1,4 @@
+import type { QuoteDto } from '@ledgercraft/contracts';
 import type { AdditionalCharge, LineItem } from '@/types';
 
 export type QuoteKind = 'quote' | 'estimate';
@@ -18,6 +19,7 @@ export interface Quote {
   revision: number;
   customerId: string;
   customerName: string | null;
+  customerDetails?: QuoteDto['customerDetails'];
   date: string;
   expiryDate: string;
   subtotal: number;

@@ -13,6 +13,7 @@ interface MinimalTemplateProps {
   companyName: string;
   companyAddress: string;
   companyPhone: string;
+  companyEmail?: string;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
   clientName: string;
@@ -29,6 +30,7 @@ const MinimalTemplate = ({
   companyName, 
   companyAddress, 
   companyPhone,
+  companyEmail,
   bankAccountName,
   bankAccountNumber,
   clientName, 
@@ -92,6 +94,7 @@ const MinimalTemplate = ({
                   <p className="text-xs sm:text-sm" style={{ color: theme.textLight }}>{companyPhone}</p>
                 )
               )}
+              {companyEmail ? <p className="text-xs sm:text-sm no-autolink" style={{ color: theme.textLight }}>{companyEmail}</p> : null}
             </div>
             <div className="w-1/2 text-right">
               <p className="font-medium mb-1" style={{ color: theme.text }}>{clientName}</p>

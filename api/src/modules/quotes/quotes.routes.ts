@@ -186,8 +186,9 @@ export function quoteRoutes() {
       const input = sendQuoteRequestSchema.parse(await readOptionalJson(c));
       const mailer = c.get('invoiceMailer') ?? fallbackMailer;
       // A client key makes a retried request reuse its Resend key; it is hashed to fit Resend's length limit.
+      // The input is part of the hash because Resend rejects a reused key with a different body.
       const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
-      const deliveryKey = key ? manualDeliveryKey('quote', c.req.param('id'), hashIdempotencyPayload(key)) : undefined;
+      const deliveryKey = key ? manualDeliveryKey('quote', c.req.param('id'), hashIdempotencyPayload({ key, input })) : undefined;
       return c.json(await quotesService.sendQuoteForUser(db, user.id, c.req.param('id'), input, mailer, { deliveryKey }));
     });
 
