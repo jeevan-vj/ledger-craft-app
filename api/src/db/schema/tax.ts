@@ -217,3 +217,17 @@ export const gstReminderLogs = sqliteTable('gst_reminder_logs', {
   check('gst_reminder_logs_offset_check', sql`${table.offsetDays} IN (7, 1)`),
   check('gst_reminder_logs_status_check', sql`${table.status} IN ('sending', 'sent', 'skipped', 'failed')`),
 ]);
+
+/** Answers the tax set-aside estimate cannot read from the ledger. One row per tax year. */
+export const taxEstimateInputs = sqliteTable('tax_estimate_inputs', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  organisationId: text('organisation_id').notNull().references(() => organisations.id),
+  taxYear: integer('tax_year').notNull(),
+  otherIncome: text('other_income').notNull().default('0.00'),
+  lastYearResidualTax: text('last_year_residual_tax'),
+  provisionalTaxPaid: text('provisional_tax_paid').notNull().default('0.00'),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: timestamptz('updated_at').default(sql`(unixepoch() * 1000)`).notNull(),
+}, (table) => [
+  uniqueIndex('tax_estimate_inputs_org_year_uidx').on(table.organisationId, table.taxYear),
+]);

@@ -4,8 +4,18 @@ import type { Database } from '../../db/client';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import { getBusinessProfile } from '../business-profile/business-profile.repository';
 import { getLocalization } from '../currency/currency.repository';
-import { decimal, roundMoney } from '../invoices/money';
+import { decimal, roundMoney, type Decimal } from '../invoices/money';
 import { financialReportInTx } from '../reports/reports.service';
+
+export const positive = (value: Decimal) => value.compare(0) > 0 ? value : decimal(0);
+
+/** The one company calculation, shared by the worksheet and the set-aside estimate. */
+export function companyIncomeTaxFigures(adjustedProfit: Decimal, taxRate: string, lossesBroughtForward: Decimal | string = '0') {
+  const eligible = positive(adjustedProfit); const brought = decimal(lossesBroughtForward);
+  const applied = eligible.compare(brought) < 0 ? eligible : brought;
+  const taxable = eligible.sub(applied);
+  return { applied, taxable, incomeTax: decimal(roundMoney(taxable.mul(taxRate).div('100'))) };
+}
 
 export async function companyIncomeTaxPreparationForUser(db: Database, userId: string, input: CompanyIncomeTaxPreparationRequest) {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
@@ -18,10 +28,8 @@ export async function companyIncomeTaxPreparationForUser(db: Database, userId: s
     const total = (kind: 'add_back' | 'deduction') => input.adjustments.filter(row => row.kind === kind).reduce((sum, row) => sum.add(row.amount), decimal(0));
     const addBacks = total('add_back'); const deductions = total('deduction');
     const profit = decimal(report.profitLoss.netIncome); const adjusted = profit.add(addBacks).sub(deductions);
-    const positive = (value: ReturnType<typeof decimal>) => value.compare(0) > 0 ? value : decimal(0);
-    const eligible = positive(adjusted); const brought = decimal(input.lossesBroughtForward);
-    const applied = eligible.compare(brought) < 0 ? eligible : brought;
-    const taxable = eligible.sub(applied); const incomeTax = decimal(roundMoney(taxable.mul(input.taxRate).div('100')));
+    const brought = decimal(input.lossesBroughtForward);
+    const { applied, taxable, incomeTax } = companyIncomeTaxFigures(adjusted, input.taxRate, brought);
     const credits = decimal(input.taxCredits);
     return companyIncomeTaxPreparationResponseSchema.parse({
       from: input.from, to: input.to, entityType: 'nz_company', baseCurrency: 'NZD', taxRate: input.taxRate,

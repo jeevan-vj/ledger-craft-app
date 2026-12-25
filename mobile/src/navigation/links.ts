@@ -42,6 +42,7 @@ export const mobileLinking: LinkingOptions<RootStackParamList> = {
             screens: {
               CompanyTeam: 'settings',
               AccountSecurity: 'settings/security',
+              TaxSetAside: 'tax/set-aside',
               AccountingTools: 'accounting/tools',
               CustomerStatements: 'customer-statements',
               PaymentReminders: 'settings/payment-reminders',
@@ -72,6 +73,7 @@ export const moreMenuSections = [
         subtitle: 'Profit, cash, balances and aging',
         screen: 'Reports',
       },
+      { label: 'Tax to set aside', subtitle: 'GST and income tax estimate', screen: 'TaxSetAside' },
       { label: 'Accounting tools', subtitle: 'Opening balances, journals and ledger audit', screen: 'AccountingTools' },
     ],
   },
@@ -167,6 +169,7 @@ type CustomerDestination =
 type MoreDestination =
   | { name: 'AccountingTools' }
   | { name: 'Reports' }
+  | { name: 'TaxSetAside' }
   | { name: 'BusinessSettings' }
   | { name: 'CompanyTeam'; params?: { invite?: string } }
   | { name: 'RecurringSchedules' }

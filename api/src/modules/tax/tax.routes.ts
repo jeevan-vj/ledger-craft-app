@@ -10,6 +10,7 @@ import {
   salesTaxReclassifyPreviewRequestSchema,
   salesTaxReclassifyRequestSchema,
   undoSalesTaxReclassificationRequestSchema,
+  updateTaxSetAsideRequestSchema,
   createCustomsGstRequestSchema,
   payCustomsGstRequestSchema,
   voidCustomsGstRequestSchema,
@@ -28,6 +29,7 @@ import { applySalesTaxReclassificationForUser, listSalesTaxReclassificationsForU
 import { createCustomsGstForUser, listCustomsGstForUser, payCustomsGstForUser, voidCustomsGstForUser } from './customs-gst.service';
 import { listGstCorrectionsForUser, recordGstCorrectionForUser, resolveGstCorrectionForUser } from './gst-correction.service';
 import { gstMyIrSheetForUser } from './gst-myir-sheet';
+import { taxSetAsideForUser, updateTaxSetAsideForUser } from './tax-set-aside';
 import { apiError } from '../../http-error';
 
 export function taxRoutes() {
@@ -112,6 +114,14 @@ export function taxRoutes() {
       const { db, user } = await requireSession(c);
       const input = companyIncomeTaxPreparationRequestSchema.parse(await c.req.json());
       return c.json(await companyIncomeTaxPreparationForUser(db, user.id, input));
+    });
+    routes.get(`${prefix}/tax/set-aside`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await taxSetAsideForUser(db, user.id));
+    });
+    routes.put(`${prefix}/tax/set-aside`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await updateTaxSetAsideForUser(db, user.id, updateTaxSetAsideRequestSchema.parse(await c.req.json())));
     });
     routes.get(`${prefix}/tax-configurations`, async (c) => {
       const { db, user } = await requireSession(c);

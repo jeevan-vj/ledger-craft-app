@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { NativeBottomTabNavigationProp } from '@bottom-tabs/react-navigation';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/store';
 import { dashboardQueryKey } from '@/features/payments/paymentQueries';
 import { invoiceService } from '@/services/invoiceService';
@@ -25,6 +25,8 @@ import { dashboardApi } from '@/features/dashboard/api/dashboardApi';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
 import { GstFilingSettingsBanner } from '@/components/reports/GstFilingSettingsBanner';
 import { needsGstFilingSettings } from '@/features/reports/gstFilingSettings';
+import { TaxSetAsideCard } from '@/features/tax/TaxSetAsideCard';
+import { taxSetAsideQueryKey } from '@/features/tax/taxSetAsideApi';
 import { reportsApi } from '@/features/reports/api/reportsApi';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 
@@ -383,6 +385,7 @@ export default function DashboardScreen() {
   const { safeArea: insets, bottomPadding } = useTabScreenInsets();
   const navigation = useNavigation<DashboardNavigation>();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [dashboardFilters, setDashboardFilters] = useState<ReportFilters | undefined>();
   const [tasksDismissed, setTasksDismissed] = useState<boolean | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(true);
@@ -432,7 +435,8 @@ export default function DashboardScreen() {
       setTasksDismissed(false);
     });
   };
-  const retry = () => { void home.refetch(); };
+  const openTaxSetAside = () => navigation.navigate('More', moreTabParams({ name: 'TaxSetAside' }));
+  const retry = () => { void home.refetch(); void queryClient.invalidateQueries({ queryKey: taxSetAsideQueryKey }); };
   const tasks = (
     <HomeTasks
       dismissed={tasksDismissed}
@@ -485,6 +489,7 @@ export default function DashboardScreen() {
           <CircleIconButton icon="bar-chart-2" label="View invoices" onPress={openInvoices} />
         </View>
       </View>
+      <TaxSetAsideCard onOpen={openTaxSetAside} />
       <HomeActions onQuickAction={openQuickAction} />
       {error ? (
         <AppPressable onPress={retry} accessibilityRole="button" accessibilityLabel="Retry loading invoices" style={[styles.errorBanner, { backgroundColor: theme.colors.dangerFill }]}>

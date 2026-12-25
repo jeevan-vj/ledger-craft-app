@@ -51,6 +51,7 @@ import QuoteFormScreen from '@/screens/quotes/QuoteFormScreen';
 import QuoteDetailScreen from '@/screens/quotes/QuoteDetailScreen';
 import AccountingToolsScreen from '@/screens/accounting/AccountingToolsScreen';
 import ReportsScreen from '@/screens/reports/ReportsScreen';
+import TaxSetAsideScreen from '@/screens/tax/TaxSetAsideScreen';
 import AccountDeletionScreen from '@/screens/settings/AccountDeletionScreen';
 import AccountSecurityScreen from '@/screens/settings/AccountSecurityScreen';
 
@@ -100,7 +101,7 @@ function MoreNavigator() {
   return <MoreStack.Navigator screenOptions={list}>
     <MoreStack.Screen name="SettingsList" component={SettingsScreen} options={{ title: 'More', headerShown: false }} />
     <MoreStack.Screen name="BusinessSettings" component={BusinessSettingsScreen} options={{ ...detail, title: 'Business' }} />
-    <MoreStack.Screen name="CustomerStatements" component={CustomerStatementsScreen} options={{ ...detail, title: 'Customer statements' }} /><MoreStack.Screen name="PaymentReminders" component={PaymentRemindersScreen} options={{ ...detail, title: 'Payment reminders' }} /><MoreStack.Screen name="Reports" component={ReportsScreen} options={{ title: 'Reports' }} /><MoreStack.Screen name="AccountingTools" component={AccountingToolsScreen} options={{ title: 'Accounting tools' }} />
+    <MoreStack.Screen name="CustomerStatements" component={CustomerStatementsScreen} options={{ ...detail, title: 'Customer statements' }} /><MoreStack.Screen name="PaymentReminders" component={PaymentRemindersScreen} options={{ ...detail, title: 'Payment reminders' }} /><MoreStack.Screen name="Reports" component={ReportsScreen} options={{ title: 'Reports' }} /><MoreStack.Screen name="TaxSetAside" component={TaxSetAsideScreen} options={{ ...detail, title: 'Tax to set aside' }} /><MoreStack.Screen name="AccountingTools" component={AccountingToolsScreen} options={{ title: 'Accounting tools' }} />
     <MoreStack.Screen name="CompanyTeam" component={CompanyTeamScreen} options={{ ...detail, title: 'Company & team' }} />
     <MoreStack.Screen name="RecurringSchedules" component={RecurringSchedulesScreen} options={{ ...detail, title: 'Recurring schedules' }} />
     <MoreStack.Screen name="AccountDeletion" component={AccountDeletionScreen} options={{ ...detail, title: 'Delete account' }} />
