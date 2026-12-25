@@ -22,6 +22,7 @@ import { purchasesApi } from '@/features/purchases/api/purchasesApi';
 import { fileToBase64, objectsApi } from '@/features/storage/api/objectsApi';
 import { SettlementRatePicker, foreignCurrency } from '@/components/accounting/SettlementRatePicker';
 import { usePermissions } from '@/hooks/usePermissions';
+import { formatDate } from '@/utils/invoiceUtils';
 
 function statusVariant(status: BillDto['displayStatus']): BadgeProps['variant'] {
   if (status === 'paid') return 'success';
@@ -50,7 +51,7 @@ export default function Bills() {
   const companies = useQuery({ queryKey: ['organisations', 'bill-payments'], queryFn: organisationsApi.list });
   const companyId = companies.data?.organisations.find((company) => company.isActive)?.id;
   const [exchangeRateId, setExchangeRateId] = useState('');
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(() => formatDate(new Date()));
   const billsQuery = useQuery({ queryKey: ['bills'], queryFn: purchasesApi.listBills });
   const banksQuery = useQuery({ queryKey: ['bank-accounts', 'bill-payment'], queryFn: purchasesApi.listBankAccounts, enabled: Boolean(paying) });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['bills'] });
@@ -82,7 +83,7 @@ export default function Bills() {
       const pending = companyId ? readPendingBillPayment(companyId, bill.id, actorId!) : undefined;
       setPendingPayment(pending); setPaying(bill); setHistoryChecked(false); setHistoryReviewed(false); payment.reset();
       setAllocations(pending?.input.allocations?.map((row) => ({ bankAccountId: row.bankAccountId ?? '', amount: row.amount ?? '' })) ?? [{ bankAccountId: pending?.input.bankAccountId ?? '', amount: pending?.input.amount ?? bill.balanceDue }]);
-      setPaymentDate(pending?.input.paymentDate ?? new Date().toISOString().slice(0, 10)); setExchangeRateId(pending?.input.exchangeRateId ?? '');
+      setPaymentDate(pending?.input.paymentDate ?? formatDate(new Date())); setExchangeRateId(pending?.input.exchangeRateId ?? '');
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Payment recovery data could not be loaded.'); }
   };
   const downloadCsv = async () => {
