@@ -12,7 +12,7 @@
       "config": {
         "usesNonExemptEncryption": false
       },
-      "buildNumber": "23",
+      "buildNumber": "26",
       "usesAppleSignIn": true,
       "infoPlist": {
         "NSCameraUsageDescription": "EasyBizInvoice uses your camera to scan receipts, invoices and bills so their details can be filled in for you, and to take a photo for your business logo.",
