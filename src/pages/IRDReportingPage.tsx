@@ -1,7 +1,7 @@
 import { useAuth } from '@/context/StableAuthContext';
 import { useEffect, useRef, useState } from 'react';
 import type { GstPeriodsResponse, TaxReturnDto } from '@ledgercraft/contracts';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ContentPanel } from '@/components/ui/ContentPanel';
@@ -11,6 +11,7 @@ import { downloadCompanyTaxPdf } from '@/features/accounting-completion/companyT
 import { currencyApi } from '@/features/currency/api/currencyApi';
 import { GstPeriodsOverview, type GstPeriodRow } from '@/features/tax/GstPeriodsOverview';
 import { GstSavedReturn } from '@/features/tax/GstSavedReturn';
+import { TaxSetAsidePanel } from '@/features/tax/TaxSetAsidePanel';
 import { gstSettingsApi } from '@/features/tax/gstSettingsApi';
 
 export default function IRDReportingPage() {
@@ -18,7 +19,8 @@ export default function IRDReportingPage() {
   const canReopen = me?.membership?.role === 'owner' || me?.membership?.role === 'admin';
   const [data, setData] = useState<GstPeriodsResponse>(); const [records, setRecords] = useState<TaxReturnDto[]>([]);
   const [period, setPeriod] = useState<GstPeriodRow>(); const [selected, setSelected] = useState<TaxReturnDto>();
-  const [worksheet, setWorksheet] = useState<'gst' | 'company'>('gst');
+  const [searchParams] = useSearchParams();
+  const [worksheet, setWorksheet] = useState<'gst' | 'company' | 'set-aside'>(searchParams.get('view') === 'set-aside' ? 'set-aside' : 'gst');
   const [timeZone, setTimeZone] = useState('Pacific/Auckland');
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const worksheetRef = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export default function IRDReportingPage() {
   const basis = data?.settings.gstAccountingBasis;
   return <div className="space-y-6">
     <PageHeader title="GST and tax records" description="Registered periods, reviewed calculations and retained filing confirmations" />
-    <div className="flex flex-wrap gap-3"><Button variant={worksheet === 'gst' ? 'default' : 'outline'} onClick={() => setWorksheet('gst')}>GST periods and returns</Button>{canWrite && <Button variant={worksheet === 'company' ? 'default' : 'outline'} onClick={() => { setWorksheet('company'); setSelected(undefined); }}>Company tax worksheet</Button>}<Button variant="outline" disabled={busy} onClick={() => void load()}>Refresh tax records</Button></div>
+    <div className="flex flex-wrap gap-3"><Button variant={worksheet === 'gst' ? 'default' : 'outline'} onClick={() => setWorksheet('gst')}>GST periods and returns</Button><Button variant={worksheet === 'set-aside' ? 'default' : 'outline'} onClick={() => { setWorksheet('set-aside'); setSelected(undefined); }}>Tax to set aside</Button>{canWrite && <Button variant={worksheet === 'company' ? 'default' : 'outline'} onClick={() => { setWorksheet('company'); setSelected(undefined); }}>Company tax worksheet</Button>}<Button variant="outline" disabled={busy} onClick={() => void load()}>Refresh tax records</Button></div>
     {error && <ContentPanel><p role="alert" className="text-sm text-destructive">{error}</p><Button className="mt-3" onClick={() => void load()}>Retry tax records</Button></ContentPanel>}
     {!data && busy && <ContentPanel><p role="status">Loading registered GST periods…</p></ContentPanel>}
     {worksheet === 'gst' && <>
@@ -65,6 +67,7 @@ export default function IRDReportingPage() {
       {data?.reviewRequired && <p className="text-sm text-muted-foreground">Your registered choices need review. <Link className="font-medium text-primary underline" to="/tax-config">Open GST settings</Link>.</p>}
       {records.filter(record => record.returnType === 'GST').length > 0 && <ContentPanel><section aria-label="Retained GST records" className="space-y-4"><h2 className="text-lg font-semibold">Retained GST records</h2><p className="text-sm text-muted-foreground">Historical drafts and filed snapshots retain the settings used when they were prepared.</p><ul className="divide-y divide-border">{records.filter(record => record.returnType === 'GST').map(record => <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><span className="text-sm">{record.periodStart} to {record.periodEnd} · {record.supersededAt ? 'Filed snapshot superseded' : record.status === 'submitted' ? 'Recorded as filed' : record.status} · NZD {record.netGst}{record.irdReference && ` · ${record.irdReference}`}</span><Button variant="outline" onClick={() => void view(record.id)}>View saved GST record</Button></li>)}</ul></section></ContentPanel>}
     </>}
+    {worksheet === 'set-aside' && <TaxSetAsidePanel canWrite={canWrite} />}
     {worksheet === 'company' && <><CompanyTaxPreparationPanel onSaved={() => void load()} />{records.filter(record => record.returnType === 'Income_Tax').map(record => <ContentPanel key={record.id}><div className="flex flex-wrap items-center justify-between gap-3"><p>{record.periodStart} to {record.periodEnd} · NZD {record.netGst}</p><Button variant="outline" onClick={() => void companyPdf(record)}>Download company worksheet</Button></div></ContentPanel>)}</>}
     <p className="text-xs text-muted-foreground">Nothing on this page submits to IRD. File separately in myIR and retain the actual confirmation reference. Your accountant should confirm registration choices and tax treatment.</p>
   </div>;

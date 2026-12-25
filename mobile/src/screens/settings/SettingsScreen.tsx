@@ -23,6 +23,7 @@ const helpRows: readonly { label: string; subtitle: string; url: string; icon: R
 
 const rowIcons: Record<MoreMenuScreen, React.ComponentProps<typeof Feather>['name']> = {
   CustomerStatements: 'file-text',
+  TaxSetAside: 'percent',
   PaymentReminders: 'bell',
   BusinessSettings: 'briefcase',
   CompanyTeam: 'users',

@@ -27,6 +27,8 @@ export const businessProfiles = sqliteTable('business_profiles', {
   gstAccountingBasis: text('gst_accounting_basis', { enum: ['invoice', 'payments', 'hybrid'] }),
   gstFilingFrequency: text('gst_filing_frequency', { enum: ['monthly', 'two_monthly', 'six_monthly'] }),
   gstPeriodAnchor: integer('gst_period_anchor'),
+  /** Picks the income tax estimate method. Null until someone chooses. */
+  entityType: text('entity_type', { enum: ['sole_trader', 'company'] }),
   defaultTerms: text('default_terms'),
   paymentTermDays: integer('payment_term_days').notNull().default(30),
   defaultNotes: text('default_notes'),
@@ -45,6 +47,7 @@ export const businessProfiles = sqliteTable('business_profiles', {
 }, (table) => [
   check('business_profiles_payment_term_days_check', sql`payment_term_days >= 0 AND payment_term_days <= 365`),
   check('business_profiles_gst_registration_status_check', sql`gst_registration_status IN ('unknown', 'registered', 'not_registered')`),
+  check('business_profiles_entity_type_check', sql`entity_type IN ('sole_trader', 'company')`),
   check('business_profiles_quote_validity_days_check', sql`quote_validity_days >= 1 AND quote_validity_days <= 365`),
   check('business_profiles_default_quote_kind_check', sql`default_quote_kind IN ('quote', 'estimate')`),
   uniqueIndex('business_profiles_org_id_uidx').on(table.organisationId, table.id),

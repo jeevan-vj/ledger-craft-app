@@ -11,6 +11,8 @@ import { dashboardApi } from '@/features/dashboard/api/dashboardApi';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
 import { reportsApi } from '@/features/reports/api/reportsApi';
 import { FIRST_INVOICE_PROMPT_KEY } from '@/features/onboarding/onboardingStorage';
+import { useTaxSetAside } from '@/features/tax/taxSetAsideApi';
+import { taxSetAsideFixture } from '@/features/tax/taxSetAside.fixture';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 
 const mockNavigate = jest.fn();
@@ -54,6 +56,8 @@ jest.mock('@/features/dashboard/api/dashboardApi', () => ({
     listSavedReports: jest.fn(),
   },
 }));
+
+jest.mock('@/features/tax/taxSetAsideApi', () => ({ taxSetAsideQueryKey: ['dashboard', 'tax-set-aside'], useTaxSetAside: jest.fn(() => ({ data: undefined, isError: false, refetch: jest.fn() })) }));
 
 jest.mock('@/services/capabilitiesService', () => ({
   getServerCapabilities: jest.fn(),
@@ -242,6 +246,15 @@ describe('Home quick actions', () => {
     const shown = renderHome();
     fireEvent.press(await shown.findByRole('button', { name: 'Ask the assistant' }));
     expect(mockNavigate).toHaveBeenCalledWith('Assistant');
+  });
+
+  it('opens the tax estimate from Home', async () => {
+    jest.mocked(useTaxSetAside).mockReturnValue({ data: taxSetAsideFixture(), isError: false, refetch: jest.fn() } as never);
+    const screen = renderHome();
+    expect(await screen.findByText('$19,220.50')).toBeTruthy();
+    expect(screen.getByText('Estimate only — not tax advice and not a filed return')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'See how it is worked out' }));
+    expect(mockNavigate).toHaveBeenCalledWith('More', { state: { index: 1, routes: [{ name: 'SettingsList' }, { name: 'TaxSetAside' }] } });
   });
 
   it('links a registered business without filing settings to GST reports', async () => {

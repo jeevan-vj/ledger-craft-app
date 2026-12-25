@@ -664,6 +664,8 @@ export * from './report-export';
 export * from './gst-myir-sheet';
 export * from './gst-review';
 export * from './gst-reminders';
+export * from './tax-set-aside';
+export { nextNzNationalBusinessDay } from './nz-public-holidays';
 
 export { reportOptionsSchema, reportPeriodColumnSchema, type ReportOptions } from './report';
 export * from './bank-feeds';

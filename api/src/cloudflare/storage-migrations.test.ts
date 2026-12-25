@@ -38,6 +38,29 @@ describe('Durable Object migration SQL', () => {
    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {db.close();}
  });
+ it('0046 only adds: existing business profiles keep every value and get no entity type', () => {
+  const db=new DatabaseSync(':memory:');
+  try {
+   db.exec('PRAGMA foreign_keys=ON');
+   const directory=new URL('../../sqlite-migrations/',import.meta.url);
+   const files=readdirSync(directory).filter(name=>name.endsWith('.sql')).sort();
+   const target='0046_tax-set-aside.sql';
+   expect(files[files.indexOf(target)-1]).toBe('0045_gst-review-and-reminders.sql');
+   const run=(name:string)=>db.exec(executableMigrationSql(readFileSync(new URL(name,directory),'utf8')));
+   files.slice(0,files.indexOf(target)).forEach(run);
+   db.exec("INSERT INTO organisations(id,name) VALUES ('org','Org'); INSERT INTO users(id,name,email) VALUES ('u','U','u@example.test')");
+   db.exec("INSERT INTO business_profiles(id,organisation_id,user_id,name,email,tax_id) VALUES ('p','org','u','Kauri','k@example.test','49091850')");
+   const before=db.prepare('SELECT * FROM business_profiles').get() as Record<string,unknown>;
+   run(target);
+   expect(db.prepare('SELECT * FROM business_profiles').get()).toEqual({...before,entity_type:null});
+   expect(()=>db.exec("UPDATE business_profiles SET entity_type='trust'")).toThrow(/CHECK/);
+   db.exec("UPDATE business_profiles SET entity_type='company'");
+   db.exec("INSERT INTO tax_estimate_inputs(id,organisation_id,tax_year,updated_by) VALUES ('a','org',2027,'u'),('b','org',2028,'u')");
+   expect(()=>db.exec("INSERT INTO tax_estimate_inputs(id,organisation_id,tax_year,updated_by) VALUES ('c','org',2027,'u')")).toThrow(/UNIQUE/);
+   expect(()=>db.exec("INSERT INTO tax_estimate_inputs(id,organisation_id,tax_year,updated_by) VALUES ('d','missing',2027,'u')")).toThrow(/FOREIGN KEY/);
+   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {db.close();}
+ });
  it('executes the complete generated migration sequence and preserves foreign-key integrity', () => {
   const db=new DatabaseSync(':memory:');
   try {

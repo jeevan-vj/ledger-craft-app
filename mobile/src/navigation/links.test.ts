@@ -26,6 +26,7 @@ describe('mobile navigation links', () => {
     const screens = moreMenuSections.flatMap((section) => section.rows.map((row) => row.screen));
     expect(screens).toEqual([
       'Reports',
+      'TaxSetAside',
       'AccountingTools',
       'CustomerStatements',
       'ItemList',
@@ -41,6 +42,10 @@ describe('mobile navigation links', () => {
       'PurchaseList',
     ]);
     expect(screens).not.toContain('CustomerList');
+  });
+
+  it('links the tax estimate', () => {
+    expect(JSON.stringify(getStateFromPath('tax/set-aside', mobileLinking.config))).toContain('TaxSetAside');
   });
 
   it('links the reconciliation feed, match screen, and rules on web', () => {

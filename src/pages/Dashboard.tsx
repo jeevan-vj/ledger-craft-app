@@ -12,11 +12,12 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { ContentPanel } from '@/components/ui/ContentPanel';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { TaxSetAsideCard } from '@/features/tax/TaxSetAsideCard';
 import { csvRow } from '@/lib/csv';
 
 const titles: Record<DashboardWidgetKind, string> = {
   summary: 'Business summary', receivables: 'Receivables', payables: 'Payables',
-  cash: 'Cash position', tax: 'Tax estimate', activity: 'Recent activity',
+  cash: 'Cash position', tax: 'GST position', activity: 'Recent activity',
 };
 
 function money(value: string, currency = 'NZD') {
@@ -144,6 +145,7 @@ export default function Dashboard() {
   return <div className="space-y-8">
     <PageHeader title="Dashboard" description="Configurable financial insights derived from the posted ledger, with recent operational activity." actions={<><Button variant="outline" onClick={() => window.print()}><Printer className="mr-2 h-4 w-4" />Print</Button><Button onClick={() => setEditing((value) => !value)}><Settings2 className="mr-2 h-4 w-4" />Configure</Button></>} />
     <FirstInvoiceCard />
+    <TaxSetAsideCard />
     <ContentPanel className="print:hidden"><div className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end"><label className="grid gap-1 text-sm font-medium">From<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.from} max={filters.to} onChange={(event) => updateFilters({ from: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">To<input className="rounded-xl border border-input bg-background px-3 py-2" type="date" value={filters.to} min={filters.from} onChange={(event) => updateFilters({ to: event.target.value })} /></label><label className="grid gap-1 text-sm font-medium">Compare<select className="rounded-xl border border-input bg-background px-3 py-2" value={filters.comparison} onChange={(event) => updateFilters({ comparison: event.target.value as ReportFilters['comparison'] })}><option value="previous_period">Previous period</option><option value="previous_year">Previous year</option><option value="none">No comparison</option></select></label><Button variant="outline" disabled={!timeZone} onClick={() => { if (timeZone) updateFilters(calendarYearToDate(new Date(), timeZone)); }}><RefreshCw className="mr-2 h-4 w-4" />Year to date</Button></div></ContentPanel>
     {editing && <LayoutEditor widgets={draftWidgets} onChange={setDraftWidgets} onCancel={() => setEditing(false)} onSave={() => saveLayout.mutate()} saving={saveLayout.isPending} />}
     <div className="grid gap-6 lg:grid-cols-2">{orderedReports.map(({ report, preference }) => <ReportCard key={report.type} report={report} preference={preference} onSave={(type) => createReport.mutate(type)} />)}</div>
