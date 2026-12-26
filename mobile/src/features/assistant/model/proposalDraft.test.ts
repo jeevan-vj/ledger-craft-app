@@ -1,5 +1,5 @@
 import type { AssistantProposal } from '@ledgercraft/contracts';
-import { applyCustomerPick, buildSaveBody, draftFromProposal, draftHasEdits, draftReadyToSave } from './proposalDraft';
+import { applyCustomerPick, buildSaveBody, draftFromProposal, draftHasEdits, draftReadyToSave, pickedCustomer } from './proposalDraft';
 
 const proposalId = '22222222-2222-4222-8222-222222222222';
 const customerId = '11111111-1111-4111-8111-111111111111';
@@ -40,6 +40,15 @@ describe('proposal drafts', () => {
         lines: [{ description: 'Plumbing', quantity: '3', rate: '80.00', unit: 'h', itemId: null }],
       },
     });
+  });
+
+  it('tells the server about a customer tapped on the card, and nothing else', () => {
+    const source = proposal({ customerId: null, customerName: null });
+    const draft = draftFromProposal(source);
+    expect(pickedCustomer(source, draft)).toEqual({});
+    expect(pickedCustomer(source, { ...draft, customerId })).toEqual({ pickedCustomerId: customerId });
+    expect(pickedCustomer(proposal(), draftFromProposal(proposal()))).toEqual({});
+    expect(pickedCustomer(undefined, undefined)).toEqual({});
   });
 
   it('sends an edited issue date and GST rate on save', () => {

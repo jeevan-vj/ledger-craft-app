@@ -1,5 +1,5 @@
 import { apiError } from '../../http-error';
-import type { AssistantModel, AssistantModelTurn, AssistantToolCall, AssistantToolDefinition } from './assistant.config';
+import type { AssistantModel, AssistantModelMessage, AssistantModelTurn, AssistantToolCall, AssistantToolDefinition } from './assistant.config';
 import { gemmaToolCallsFromText, stripGemmaToolCalls } from './assistant.gemma';
 import { ASSISTANT_WORKERS_AI_MODEL, type WorkersAiBinding } from './workers-ai';
 
@@ -20,6 +20,25 @@ function argumentsOf(value: unknown): unknown {
   try { return JSON.parse(value) as unknown; } catch { throw apiError(502, 'ASSISTANT_OUTPUT_INVALID', INVALID); }
 }
 
+/**
+ * The provider sometimes joins the arguments of several calls to one tool: `{"query":"labour"}{"query":"callout"}`.
+ * Each object is its own call. Anything that is not whole objects end to end is still an unusable reply.
+ */
+function argumentObjects(value: unknown): unknown[] {
+  if (typeof value !== 'string' || !/\}\s*\{/.test(value)) return [argumentsOf(value)];
+  try { return [JSON.parse(value)]; } catch { /* Joined, or broken. */ }
+  const found: unknown[] = [];
+  let start = 0;
+  for (let end = value.indexOf('}'); end >= 0; end = value.indexOf('}', end + 1)) {
+    try {
+      found.push(JSON.parse(value.slice(start, end + 1)));
+      start = end + 1;
+    } catch { /* This brace closes something inside the object. */ }
+  }
+  if (!found.length || value.slice(start).trim()) throw apiError(502, 'ASSISTANT_OUTPUT_INVALID', INVALID);
+  return found;
+}
+
 function messageOf(body: Record<string, unknown>): Record<string, unknown> | undefined {
   return asRecord(asRecord((body.choices as unknown[] | undefined)?.[0])?.message);
 }
@@ -30,12 +49,12 @@ function toolCallsOf(body: Record<string, unknown>): AssistantToolCall[] {
   const nested = choice?.tool_calls ?? choice?.toolCalls;
   const legacy = asRecord(choice?.function_call);
   const calls = Array.isArray(direct) ? direct : Array.isArray(nested) ? nested : legacy ? [legacy] : [];
-  return calls.map((call, index) => {
+  return calls.flatMap((call, index) => {
     const record = asRecord(call) ?? {};
     const fn = asRecord(record.function);
     const name = typeof record.name === 'string' ? record.name : typeof fn?.name === 'string' ? fn.name : '';
     const id = typeof record.id === 'string' ? record.id : `call_${index + 1}`;
-    return { id, name, arguments: argumentsOf(record.arguments ?? fn?.arguments) };
+    return argumentObjects(record.arguments ?? fn?.arguments).map((args, at) => ({ id: at ? `${id.slice(0, 70)}_${at + 1}` : id, name, arguments: args }));
   });
 }
 
@@ -71,6 +90,38 @@ export function workersAiToolRequest(tools: readonly AssistantToolDefinition[]) 
       },
     })),
     tool_choice: 'auto' as const,
+  };
+}
+
+/**
+ * The whole request for one step. Gemma's template drops a tool result that does not follow
+ * the assistant message that called the tool, and the model then repeats the same call.
+ */
+export function workersAiAssistantRequest(
+  model: string,
+  messages: readonly AssistantModelMessage[],
+  tools: readonly AssistantToolDefinition[],
+) {
+  return {
+    // A past reply holds its call and what it showed. On the wire those are two messages.
+    messages: messages.flatMap((message): AssistantModelMessage[] => (message.toolCalls?.length && message.content
+      ? [{ ...message, content: '' }, { role: 'tool', name: message.toolCalls[0].name, toolCallId: message.toolCalls[0].id, content: message.content }]
+      : [message])).map(({ role, content, name, toolCalls, toolCallId }) => ({
+      role,
+      content,
+      ...(name ? { name } : {}),
+      ...(toolCallId ? { tool_call_id: toolCallId } : {}),
+      ...(toolCalls ? {
+        tool_calls: toolCalls.map((call) => ({
+          id: call.id,
+          type: 'function' as const,
+          function: { name: call.name, arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments ?? {}) },
+        })),
+      } : {}),
+    })),
+    ...workersAiToolRequest(tools),
+    // Choosing a tool needs no hidden reasoning, which took 15 to 25 seconds on ordinary requests.
+    ...(model.includes('/gemma-4') ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   };
 }
 
@@ -159,7 +210,7 @@ export function createWorkersAiAssistantModel(
       const response = await new Promise<unknown>((resolve, reject) => {
         const onAbort = () => reject(timedOut());
         signal.addEventListener('abort', onAbort, { once: true });
-        Promise.resolve(ai.run(model, { messages, ...workersAiToolRequest(tools) }, { signal })).then(
+        Promise.resolve(ai.run(model, workersAiAssistantRequest(model, messages, tools), { signal })).then(
           (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
           (error) => { signal.removeEventListener('abort', onAbort); reject(signal.aborted ? timedOut() : error); },
         );

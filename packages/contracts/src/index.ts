@@ -527,7 +527,12 @@ export {
 } from './ai';
 
 export {
+  assistantCardKey,
+  assistantCardPartSchema,
   assistantLinkSchema,
+  assistantReminderHtml,
+  assistantStartersResponseSchema,
+  saveAssistantExpenseRequestSchema,
   assistantPartSchema,
   assistantProposalSchema,
   assistantQuickPickSchema,
@@ -541,8 +546,12 @@ export {
   previewAssistantProposalRequestSchema,
   previewAssistantProposalResponseSchema,
   saveAssistantDraftRequestSchema,
+  type AssistantCard,
+  type AssistantCardOf,
+  type AssistantCardPart,
   type AssistantPart,
   type AssistantProposal,
+  type AssistantStartersResponse,
   type AssistantQuickPick,
   type AssistantStreamEvent,
   type AssistantSuggestedReply,
@@ -552,6 +561,7 @@ export {
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
   type SaveAssistantDraftRequest,
+  type SaveAssistantExpenseRequest,
 } from './assistant';
 
 export {

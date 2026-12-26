@@ -2,8 +2,9 @@ import type { AssistantPart, AssistantTurnResponse } from '@ledgercraft/contract
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assertLocalDatabaseReachable } from '../../test/harness';
 import { ASSISTANT_DEFAULTS, resolveAssistantTurnBudget, type AssistantModel } from './assistant.config';
-import { arrangeSuggestedReplies, assistantToolCallKey, dedupeAssistantParts, isExpenseRequest } from './assistant.loop';
+import { arrangeSuggestedReplies, assistantToolCallKey, dedupeAssistantParts } from './assistant.loop';
 import { createScriptedAssistantModel } from './assistant.local';
+import { isExpenseRequest } from './assistant.shortcuts';
 import { assistantRows, withAssistantClient } from './assistant.turn.fixture';
 
 describe('assistant turn budget', () => {
@@ -121,16 +122,16 @@ describe('assistant turn idempotency', () => {
     const calls = { n: 0 };
     const seen: string[][] = [];
     return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
-      const body = { message: 'Who owes me money?' };
+      const body = { message: 'Is anyone late paying me?' };
       const first = await post(body, 'turn-replay-1');
       expect(first.status).toBe(200);
       expect(first.json.parts).toEqual(outstandingParts);
-      expect(calls.n).toBe(2);
+      expect(calls.n).toBe(1);
       const replay = await post(body, 'turn-replay-1');
       expect(replay.status).toBe(200);
-      expect(calls.n, 'model calls after replay').toBe(2);
+      expect(calls.n, 'model calls after replay').toBe(1);
       expect(replay.json).toEqual(first.json);
-      expect(seen).toEqual([[body.message], [body.message]]);
+      expect(seen).toEqual([[body.message]]);
       const rows = await assistantRows(db);
       expect(rows.messages.filter((message) => message.role === 'user').map((message) => message.content)).toEqual([body.message]);
       expect(rows.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
@@ -144,12 +145,12 @@ describe('assistant turn idempotency', () => {
     const calls = { n: 0 };
     const seen: string[][] = [];
     return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
-      const first = await post({ message: 'Who owes me money?' }, 'turn-conflict-1');
+      const first = await post({ message: 'Is anyone late paying me?' }, 'turn-conflict-1');
       expect(first.status).toBe(200);
       const conflict = await post({ message: 'Invoice Sarah for 1 hour' }, 'turn-conflict-1');
       expect(conflict.status).toBe(409);
       expect(conflict.json.error?.code).toBe('IDEMPOTENCY_CONFLICT');
-      expect(calls.n, 'model calls after a conflicting replay').toBe(2);
+      expect(calls.n, 'model calls after a conflicting replay').toBe(1);
       const rows = await assistantRows(db);
       expect(rows.messages.filter((message) => message.role === 'user')).toHaveLength(1);
       expect(rows.events.filter((event) => event.action === 'turn')).toHaveLength(1);
@@ -160,11 +161,11 @@ describe('assistant turn idempotency', () => {
     const calls = { n: 0 };
     const seen: string[][] = [];
     return withAssistantClient({ model: replyModel(calls, seen) }, async ({ post, db }) => {
-      const first = await post({ message: 'Who owes me money?' });
-      const second = await post({ message: 'Who owes me money?' });
+      const first = await post({ message: 'Is anyone late paying me?' });
+      const second = await post({ message: 'Is anyone late paying me?' });
       expect(first.status).toBe(200);
       expect(second.status).toBe(200);
-      expect(calls.n).toBe(4);
+      expect(calls.n).toBe(2);
       const rows = await assistantRows(db);
       expect(rows.messages.filter((message) => message.role === 'user')).toHaveLength(2);
       expect(rows.messages.filter((message) => message.role === 'assistant')).toHaveLength(2);

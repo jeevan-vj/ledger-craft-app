@@ -8,8 +8,9 @@ import { withOrganisationTx } from '../auth/bind-organisation';
 import { financialReportInTx } from '../reports/reports.service';
 import { fullMonthCloseFixture } from '../reports/full-month-close.test-helper';
 import type { AssistantModel, AssistantModelTurn } from './assistant.config';
-import { HELP_GUIDANCE_TEXT, HELP_REPLIES } from './assistant.guidance';
-import { isExpenseRequest, runAssistantLoop } from './assistant.loop';
+import { ASSISTANT_CHOICES, HELP_GUIDANCE_TEXT } from './assistant.guidance';
+import { runAssistantLoop } from './assistant.loop';
+import { isExpenseRequest } from './assistant.shortcuts';
 import { financialReportArgsSchema, formatNzd, resolveFinancialRange, textParts } from './assistant.reports';
 import { ASSISTANT_TOOL_DEFINITIONS, executeAssistantTool, isAllowedTool } from './assistant.tools';
 
@@ -395,14 +396,9 @@ describe('financial report intent', () => {
     }
   });
 
-  it('advertises financial reports in the help reply within the contract limits', () => {
-    expect(HELP_GUIDANCE_TEXT).toContain('Show financial reports');
-    expect(HELP_GUIDANCE_TEXT).toContain('Profit & Loss');
-    expect(HELP_GUIDANCE_TEXT.length).toBeLessThanOrEqual(500);
+  it('keeps the help reply within the contract limits', () => {
+    expect(HELP_GUIDANCE_TEXT).toContain('Profit and loss');
     assistantPartSchema.parse({ type: 'text', text: HELP_GUIDANCE_TEXT });
-    assistantPartSchema.parse(HELP_REPLIES);
-    expect(HELP_REPLIES.type === 'suggested_replies' && HELP_REPLIES.replies.map((reply) => reply.label)).toEqual(
-      ['Draft an invoice', 'Who owes me money?', 'Business summary', 'Profit & Loss', 'GST summary'],
-    );
+    assistantPartSchema.parse(ASSISTANT_CHOICES);
   });
 });

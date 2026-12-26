@@ -1,5 +1,6 @@
 import {
   assistantConversationListResponseSchema,
+  assistantStartersResponseSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
   assistantTurnStatusSchema,
@@ -7,20 +8,23 @@ import {
   previewAssistantProposalRequestSchema,
   previewAssistantProposalResponseSchema,
   saveAssistantDraftRequestSchema,
+  saveAssistantExpenseRequestSchema,
   type AssistantConversationSummary,
   type AssistantStreamEvent,
+  type AssistantSuggestedReply,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
   type AssistantTurnStatus,
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
   type SaveAssistantDraftRequest,
+  type SaveAssistantExpenseRequest,
 } from '@ledgercraft/contracts';
 import { z } from 'zod';
 import { takeAssistantSseEvents } from './assistantStream';
 
 /** Newer reply parts this client can show; the API sends older apps plain text instead. */
-const CLIENT_PARTS = 'parts=new_customer,suggested_replies';
+const CLIENT_PARTS = 'parts=new_customer,suggested_replies,action_cards';
 
 const savedDraftSchema = z.object({ id: z.string().uuid() });
 
@@ -28,6 +32,7 @@ const USER_MESSAGES = new Set([
   'ASSISTANT_LIMIT',
   'ASSISTANT_TIMEOUT',
   'ASSISTANT_OUTPUT_INVALID',
+  'ASSISTANT_FAILED',
   'ASSISTANT_DISABLED',
   'ASSISTANT_UNAVAILABLE',
   'NOT_FOUND',
@@ -191,6 +196,31 @@ export async function saveAssistantDraft(input: SaveAssistantDraftRequest, idemp
     throw new AssistantApiError('The draft could not be opened. Nothing else was changed.', response.status);
   }
   return parsed.data;
+}
+
+/** Saves the reviewed expense card as a pending expense. The server works out the GST. */
+export async function saveAssistantExpense(input: SaveAssistantExpenseRequest, idempotencyKey: string) {
+  const response = await fetch('/api/ai/assistant/expenses', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(saveAssistantExpenseRequestSchema.parse(input)),
+  });
+  if (!response.ok) {
+    const error = await failure(response);
+    throw new AssistantApiError(error.message.startsWith('The assistant could not finish') ? 'The expense was not saved. Check it and try again.' : error.message, error.status, error.code);
+  }
+  const parsed = savedDraftSchema.safeParse(await response.json());
+  if (!parsed.success) throw new AssistantApiError('The expense could not be confirmed. Check Expenses before trying again.', response.status);
+  return parsed.data;
+}
+
+/** First taps for an empty chat, chosen from what is open in the business. Null keeps the standard ones. */
+export async function getAssistantStarters(): Promise<AssistantSuggestedReply[] | null> {
+  const response = await fetch('/api/ai/assistant/starters', { credentials: 'include' });
+  if (!response.ok) return null;
+  const parsed = assistantStartersResponseSchema.safeParse(await response.json());
+  return parsed.success ? parsed.data.replies : null;
 }
 
 const UNCONFIRMED = 'The server could not reprice this edit. Totals stay unconfirmed.';

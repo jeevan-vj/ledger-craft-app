@@ -2,17 +2,25 @@ import {
   assistantStreamEventSchema,
   assistantTurnResponseSchema,
   assistantTurnStatusSchema,
+  expenseSchema,
   invoiceSchema,
+  quoteSchema,
   previewAssistantProposalResponseSchema,
   type AssistantStreamEvent,
   type AssistantTurnRequest,
   type AssistantTurnResponse,
   type AssistantPart,
+  type AssistantStartersResponse,
   type AssistantTurnStatus,
   type CreateInvoiceRequest,
+  type CreateQuoteRequest,
+  type ExpenseDto,
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
+  type InvoiceDto,
+  type QuoteDto,
   type SaveAssistantDraftRequest,
+  type SaveAssistantExpenseRequest,
 } from '@ledgercraft/contracts';
 import type { Database } from '../../db/client';
 import { apiError, errorCodeFromCause } from '../../http-error';
@@ -22,10 +30,16 @@ import { getIdempotencyRecord, insertIdempotencyRecord, assertReplayMatches, typ
 import { createInvoiceInTx } from '../invoices/invoices.service';
 import { computeInvoiceTotals } from '../invoices/totals';
 import { getInvoice } from '../invoices/invoices.repository';
+import { createExpenseInTx } from '../expenses/expenses.service';
+import { getQuote } from '../quotes/quotes.repository';
+import { createQuoteInTx } from '../quotes/quotes.service';
+import { aucklandToday } from '../quotes/quotes.transitions';
+import { assistantStarters } from './assistant.actions';
 import { getCustomer } from '../customers/customers.repository';
 import { getItem } from '../items/items.repository';
 import { getBusinessProfile } from '../business-profile/business-profile.repository';
 import { decimal } from '../invoices/money';
+import { getLocalization } from '../currency/currency.repository';
 import { resolveDocumentCurrency } from '../currency/currency.service';
 import { ASSISTANT_DEFAULTS, assistantEnabled, resolveAssistantTurnBudget, resolveLimits, tokenCostUsd, type AssistantRuntime } from './assistant.config';
 import { runAssistantLoop } from './assistant.loop';
@@ -56,10 +70,12 @@ import type { AssistantProposal } from '@ledgercraft/contracts';
 
 const DISABLED = 'The assistant is turned off. Use Invoices to continue.';
 const UNAVAILABLE = 'The assistant is not configured.';
+const FAILED = 'Something went wrong on our side. Nothing was saved. Please try again.';
 const LIMITED = 'Assistant limit reached for this business. Use Invoices to continue.';
-const INCOMPLETE = 'Add the missing invoice details before saving.';
+const INCOMPLETE = 'Add the missing details before saving.';
 const MISSING = 'That proposal is not in this business.';
 const DUE_BEFORE = "Due date can't be before the invoice date";
+const EXPIRES_BEFORE = "Valid until date can't be before the quote date";
 
 export class AssistantTurnFailure extends Error {
   readonly status: 500 | 502 | 504;
@@ -115,11 +131,12 @@ async function priceAssistantDraft(
   const taxInclusive = edits?.taxInclusive ?? proposal.taxInclusive;
   const taxRate = edits?.taxRate ?? proposal.taxRate;
   const errors: FieldError[] = [];
+  const dueBefore = proposal.kind === 'quote' ? EXPIRES_BEFORE : DUE_BEFORE;
   const customerId = edits?.customerId ?? proposal.customerId;
   const customer = customerId ? await getCustomer(tx, organisationId, customerId) : undefined;
   if (!customer) errors.push({ field: 'customerId', message: 'Choose a customer in this business.' });
-  if (!dueDate) errors.push({ field: 'dueDate', message: 'Enter a due date' });
-  else if (dueDate < issueDate) errors.push({ field: 'dueDate', message: DUE_BEFORE });
+  if (!dueDate) errors.push({ field: 'dueDate', message: proposal.kind === 'quote' ? 'Enter the last day the quote is valid' : 'Enter a due date' });
+  else if (dueDate < issueDate) errors.push({ field: 'dueDate', message: dueBefore });
   if (taxInclusive == null) errors.push({ field: 'taxInclusive', message: 'Choose whether the price includes GST' });
 
   const source: DraftSourceLine[] = edits?.lines
@@ -157,7 +174,7 @@ async function priceAssistantDraft(
     });
   }
 
-  const blocking = errors.filter((error) => error.message !== DUE_BEFORE);
+  const blocking = errors.filter((error) => error.message !== dueBefore);
   let request: CreateInvoiceRequest | null = null;
   let subtotal: string | null = null;
   let taxAmount: string | null = null;
@@ -375,6 +392,7 @@ export async function completeAssistantForUser(
       conversationId: gate.conversationId,
       currentMessageId: gate.messageId,
       message: input.message,
+      pickedCustomerId: input.pickedCustomerId,
       model: runtime.model,
       now,
       maxSteps: budget.maxSteps,
@@ -449,7 +467,14 @@ export async function completeAssistantForUser(
       });
     }
     scheduleTitle();
-    if (!outcome) throw error;
+    if (!outcome) {
+      // Anything unexpected still ends the turn, or the app would wait on it until it gives up. The details go to the log only.
+      await withOrganisationTx(db, userId, (tx, ctx) => finishAssistantTurn(tx, ctx.organisationId, userId, gate.turnId, {
+        status: 'failed', errorCode: 'ASSISTANT_FAILED', errorMessage: FAILED,
+      })).catch(() => undefined);
+      if (events) await emit({ type: 'turn.failed', code: 'ASSISTANT_FAILED', message: FAILED, conversationId: gate.conversationId });
+      throw error;
+    }
     const code = errorCodeFromCause(error instanceof Error ? (error as { cause?: unknown }).cause : undefined, outcome === 'timeout' ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_OUTPUT_INVALID');
     const status = outcome === 'timeout' ? 504 : 502;
     const message = (error instanceof Error ? error.message : 'The assistant could not complete that. Nothing was saved.').slice(0, 500);
@@ -490,6 +515,13 @@ function failureOutcome(error: unknown): Extract<AssistantOutcome, 'timeout' | '
   return undefined;
 }
 
+type SavedDraft = InvoiceDto | QuoteDto;
+
+function parseSavedDraft(body: unknown): SavedDraft {
+  return body && typeof body === 'object' && 'quoteNumber' in body ? quoteSchema.parse(body) : invoiceSchema.parse(body);
+}
+
+/** Saves the confirmed proposal as a draft invoice or a draft quote. Neither one is sent or posted. */
 export async function saveAssistantDraftForUser(
   db: Database,
   userId: string,
@@ -497,23 +529,24 @@ export async function saveAssistantDraftForUser(
   capabilities: AppCapabilities | undefined,
   idempotency: IdempotencyScope | undefined,
   requestId: string,
-) {
+): Promise<SavedDraft> {
   assertEnabled(capabilities);
   const outcome = await withOrganisationTx(db, userId, async (tx, ctx) => {
     if (idempotency) {
       const existing = await getIdempotencyRecord(tx, ctx, idempotency);
       if (existing) {
         assertReplayMatches(existing.requestHash, idempotency.requestHash);
-        return { kind: 'invoice' as const, invoice: invoiceSchema.parse(existing.responseBody) };
+        return { kind: 'saved' as const, draft: parseSavedDraft(existing.responseBody) };
       }
     }
     const stored = await findProposal(tx, ctx.organisationId, input.proposalId, input.conversationId);
     if (!stored) return { kind: 'missing' as const };
     if (stored.savedInvoiceId) {
-      const invoice = await getInvoice(tx, ctx.organisationId, stored.savedInvoiceId);
-      if (!invoice) return { kind: 'missing' as const };
-      if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: invoice });
-      return { kind: 'invoice' as const, invoice };
+      const draft = await getInvoice(tx, ctx.organisationId, stored.savedInvoiceId)
+        ?? await getQuote(tx, ctx.organisationId, stored.savedInvoiceId, aucklandToday());
+      if (!draft) return { kind: 'missing' as const };
+      if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: draft });
+      return { kind: 'saved' as const, draft };
     }
     if (!stored.proposal) return { kind: 'missing' as const };
     const priced = await priceAssistantDraft(tx, ctx.organisationId, stored.proposal, input.edits);
@@ -522,19 +555,82 @@ export async function saveAssistantDraftForUser(
       return { kind: 'incomplete' as const };
     }
     if (priced.errors.length > 0) return { kind: 'invalid' as const, message: priced.errors[0]?.message ?? DUE_BEFORE };
-    const invoice = await createInvoiceInTx(tx, ctx, priced.request);
-    await markProposalSaved(tx, ctx.organisationId, stored.proposal.id, invoice.id);
+    const draft = stored.proposal.kind === 'quote'
+      ? await createQuoteInTx(tx, ctx, quoteRequest(priced.request))
+      : await createInvoiceInTx(tx, ctx, priced.request);
+    await markProposalSaved(tx, ctx.organisationId, stored.proposal.id, draft.id);
     await insertAssistantEvent(tx, {
       organisationId: ctx.organisationId, userId, requestId, action: 'save_draft', outcome: 'saved',
-      confirmed: true, draftId: invoice.id, toolNames: ['save_draft'],
+      confirmed: true, draftId: draft.id, toolNames: [stored.proposal.kind === 'quote' ? 'save_quote' : 'save_draft'],
     });
-    if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: invoice });
-    return { kind: 'invoice' as const, invoice };
+    if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: draft });
+    return { kind: 'saved' as const, draft };
   });
   if (outcome.kind === 'missing') throw apiError(404, 'NOT_FOUND', MISSING);
   if (outcome.kind === 'incomplete') throw apiError(422, 'PROPOSAL_INCOMPLETE', INCOMPLETE);
   if (outcome.kind === 'invalid') throw apiError(400, 'VALIDATION_ERROR', outcome.message);
-  return outcome.invoice;
+  return outcome.draft;
+}
+
+function quoteRequest(request: CreateInvoiceRequest): CreateQuoteRequest {
+  const { customerId, date, dueDate, notes, taxInclusive, taxRate, currency, items } = request;
+  return { customerId, date, expiryDate: dueDate, notes, taxInclusive, taxRate, currency, items };
+}
+
+/**
+ * Saves the expense on a confirmed card, always as pending, so it posts nothing until it is approved
+ * on Expenses. The GST inside the amount comes from the invoice totals engine at the business rate.
+ */
+export async function saveAssistantExpenseForUser(
+  db: Database,
+  userId: string,
+  input: SaveAssistantExpenseRequest,
+  capabilities: AppCapabilities | undefined,
+  idempotency: IdempotencyScope | undefined,
+  requestId: string,
+): Promise<ExpenseDto> {
+  assertEnabled(capabilities);
+  return withOrganisationTx(db, userId, async (tx, ctx) => {
+    if (idempotency) {
+      const existing = await getIdempotencyRecord(tx, ctx, idempotency);
+      if (existing) {
+        assertReplayMatches(existing.requestHash, idempotency.requestHash);
+        return expenseSchema.parse(existing.responseBody);
+      }
+    }
+    const profile = await getBusinessProfile(tx, ctx.organisationId);
+    const { baseCurrency } = await getLocalization(tx, ctx.organisationId);
+    const { currency } = await resolveDocumentCurrency(tx, ctx.organisationId, baseCurrency, input.date);
+    const taxAmount = input.gst === 'none' ? '0' : computeInvoiceTotals({
+      taxInclusive: true,
+      items: [{ description: input.description, quantity: '1', rate: input.amount }],
+    }, profile?.defaultTaxRate ?? '0', currency.precision).taxAmount;
+    const expense = await createExpenseInTx(tx, ctx, {
+      description: input.description,
+      amount: input.amount,
+      taxAmount,
+      currency: baseCurrency,
+      expenseDate: input.date,
+      status: 'pending',
+      vendorName: input.vendorName,
+      categoryId: input.categoryId,
+    }, idempotency);
+    await insertAssistantEvent(tx, {
+      organisationId: ctx.organisationId, userId, requestId, action: 'save_draft', outcome: 'saved',
+      confirmed: true, draftId: expense.id, toolNames: ['save_expense'],
+    });
+    return expense;
+  });
+}
+
+export async function assistantStartersForUser(
+  db: Database,
+  userId: string,
+  capabilities: AppCapabilities | undefined,
+  now: Date,
+): Promise<AssistantStartersResponse> {
+  assertEnabled(capabilities);
+  return withOrganisationTx(db, userId, (tx, ctx) => assistantStarters(tx, ctx.organisationId, now));
 }
 
 export async function previewAssistantProposalForUser(

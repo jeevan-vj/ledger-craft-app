@@ -340,10 +340,12 @@ export const invoicesApi = {
 
   async remind(
     id: string,
-    input: { subject: string; html: string; reminderType?: 'gentle' | 'firm' | 'final' },
+    input: { to?: string[]; subject: string; html: string; reminderType?: 'gentle' | 'firm' | 'final' },
+    idempotencyKey?: string,
   ): Promise<Invoice> {
     return toInvoice(await apiRequest<MobileInvoiceDto>(`/api/invoices/${encodeURIComponent(id)}/remind`, {
       method: 'POST',
+      ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
       body: JSON.stringify(input),
     }));
   },

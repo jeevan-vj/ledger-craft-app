@@ -1,17 +1,19 @@
 import {
   assistantConversationListResponseSchema,
   assistantPartSchema,
+  assistantStartersResponseSchema,
   assistantTurnRequestSchema,
   assistantTurnResponseSchema,
   assistantTurnStatusSchema,
   conversationSchema,
-  invoiceSchema,
   previewAssistantProposalRequestSchema,
   previewAssistantProposalResponseSchema,
   saveAssistantDraftRequestSchema,
+  saveAssistantExpenseRequestSchema,
   type AssistantConversationSummary,
   type AssistantPart,
   type AssistantStreamEvent,
+  type AssistantSuggestedReply,
   type AssistantTurnRequest,
   type ConversationDto,
   type AssistantTurnResponse,
@@ -19,15 +21,16 @@ import {
   type PreviewAssistantProposalRequest,
   type PreviewAssistantProposalResponse,
   type SaveAssistantDraftRequest,
+  type SaveAssistantExpenseRequest,
 } from '@ledgercraft/contracts';
 import { z } from 'zod';
 import { apiFetch, apiRequest, AuthApiError, rejectFailedResponse } from '@/features/auth/api/http';
 import { takeAssistantSseEvents } from '@/features/assistant/model/assistantStream';
 
 /** Newer reply parts this client can show; the API sends older apps plain text instead. */
-const CLIENT_PARTS = 'parts=new_customer,suggested_replies';
+const CLIENT_PARTS = 'parts=new_customer,suggested_replies,action_cards';
 
-const savedDraftSchema = invoiceSchema.pick({ id: true, status: true });
+const savedDraftSchema = z.object({ id: z.string().uuid(), status: z.string() });
 
 export class AssistantTurnPending extends Error {
   readonly turnId: string;
@@ -135,6 +138,20 @@ export async function saveAssistantDraft(input: SaveAssistantDraftRequest, idemp
     body: JSON.stringify(body),
   });
   return savedDraftSchema.parse(response);
+}
+
+/** Saves the reviewed expense card as a pending expense. The server works out the GST. */
+export async function saveAssistantExpense(input: SaveAssistantExpenseRequest, idempotencyKey: string): Promise<{ id: string }> {
+  return savedDraftSchema.parse(await apiRequest<unknown>('/api/ai/assistant/expenses', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(saveAssistantExpenseRequestSchema.parse(input)),
+  }));
+}
+
+/** First taps for an empty chat, chosen from what is open in the business. */
+export async function getAssistantStarters(): Promise<AssistantSuggestedReply[]> {
+  return assistantStartersResponseSchema.parse(await apiRequest<unknown>('/api/ai/assistant/starters')).replies;
 }
 
 export async function listAssistantConversations(): Promise<AssistantConversationSummary[]> {

@@ -29,7 +29,7 @@ describe('assistant event stream parser', () => {
       { sequence: 4, type: 'tool.result', parts: [{ type: 'text', text: 'No outstanding invoices.' }] },
     ];
     const live = events.reduce<AssistantLive>((current, event) => applyAssistantStreamEvent(current, event), { parts: [], preview: '' });
-    expect(live.status).toBe('Using list_outstanding');
+    expect(live.status).toBe('Checking who owes you');
     expect(live.preview).toBe('Checking the books');
     expect(live.parts).toEqual([{ type: 'text', text: 'No outstanding invoices.' }]);
     const finished = applyAssistantStreamEvent(live, {

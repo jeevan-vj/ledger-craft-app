@@ -173,6 +173,8 @@ type MoreDestination =
   | { name: 'BusinessSettings' }
   | { name: 'CompanyTeam'; params?: { invite?: string } }
   | { name: 'RecurringSchedules' }
+  | { name: 'PaymentReminders' }
+  | { name: 'CustomerStatements' }
   | { name: 'AccountDeletion' }
   | { name: 'AccountSecurity' }
   | { name: 'ItemList' }

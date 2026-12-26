@@ -11,6 +11,7 @@ import { NewCustomerCard } from './NewCustomerCard';
 
 type GuidedQuestionCardProps = {
   question: GuidedQuestion;
+  kind?: 'invoice' | 'quote';
   draft: ProposalDraft;
   onAnswer: (draft: ProposalDraft) => void;
 };
@@ -24,7 +25,7 @@ function Ask({ children }: { children: React.ReactNode }) {
   );
 }
 
-function CustomerQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'question'>) {
+function CustomerQuestion({ kind = 'invoice', draft, onAnswer }: Omit<GuidedQuestionCardProps, 'question'>) {
   const [query, setQuery] = useState(draft.customerName);
   const [adding, setAdding] = useState(false);
   const customers = useQuery({ queryKey: ['customers', 'assistant-picker'], queryFn: () => customersApi.list(), staleTime: 30_000 });
@@ -34,10 +35,10 @@ function CustomerQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'qu
   }, [customers.data, query]);
   const choose = (customer: { id: string; name: string }) => onAnswer({ ...draft, customerId: customer.id, customerName: customer.name });
 
-  if (adding) return <NewCustomerCard name={query.trim()} intro="Add a new customer" onCreated={choose} />;
+  if (adding) return <NewCustomerCard name={query.trim()} intro="Add a new customer" purpose={kind} onCreated={choose} />;
   return (
     <div className="space-y-3">
-      <Ask>Who is this invoice for?</Ask>
+      <Ask>Who is this {kind} for?</Ask>
       <div className="space-y-1.5">
         <Label htmlFor="guided-customer" className="sr-only">Find a customer</Label>
         <Input id="guided-customer" placeholder="Search customers" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
@@ -80,15 +81,15 @@ function RateQuestion({ index, description, draft, onAnswer }: { index: number; 
   );
 }
 
-function DueDateQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'question'>) {
-  const choices = dueDateChoices(draft.issueDate);
+function DueDateQuestion({ kind = 'invoice', draft, onAnswer }: Omit<GuidedQuestionCardProps, 'question'>) {
+  const choices = dueDateChoices(draft.issueDate, kind);
   // Browsers fire change while a year is half typed (0002-…), so a picked date waits for Set date.
   const [picked, setPicked] = useState('');
   const valid = realCalendarDay(picked) && (!realCalendarDay(draft.issueDate) || picked >= draft.issueDate);
   return (
     <div className="space-y-3">
-      <Ask>When should it be paid?</Ask>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Due date choices">
+      <Ask>{kind === 'quote' ? 'How long is this quote good for?' : 'When should it be paid?'}</Ask>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={kind === 'quote' ? 'Valid until choices' : 'Due date choices'}>
         {choices.map((choice) => (
           <Button key={choice.label} type="button" variant="outline" size="sm" onClick={() => onAnswer({ ...draft, dueDate: choice.value })}>{choice.label}</Button>
         ))}
@@ -100,7 +101,7 @@ function DueDateQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'que
           if (valid) onAnswer({ ...draft, dueDate: picked });
         }}
       >
-        <Label htmlFor="guided-due" className="sr-only">Pick a due date</Label>
+        <Label htmlFor="guided-due" className="sr-only">{kind === 'quote' ? 'Pick the last valid day' : 'Pick a due date'}</Label>
         <Input id="guided-due" type="date" className="h-9 w-auto" min={draft.issueDate} value={picked} onChange={(event) => setPicked(event.target.value)} />
         <Button type="submit" size="sm" disabled={!valid}>Set date</Button>
       </form>
@@ -109,10 +110,10 @@ function DueDateQuestion({ draft, onAnswer }: Omit<GuidedQuestionCardProps, 'que
 }
 
 /** One question at a time, answered by tapping. Answers edit the draft, and the server reprices it. */
-export function GuidedQuestionCard({ question, draft, onAnswer }: GuidedQuestionCardProps) {
+export function GuidedQuestionCard({ question, kind, draft, onAnswer }: GuidedQuestionCardProps) {
   return (
     <section aria-label="Next question" className="rounded-2xl bg-muted/60 p-4">
-      {question.kind === 'customer' && <CustomerQuestion draft={draft} onAnswer={onAnswer} />}
+      {question.kind === 'customer' && <CustomerQuestion kind={kind} draft={draft} onAnswer={onAnswer} />}
       {question.kind === 'rate' && <RateQuestion key={question.index} index={question.index} description={question.description} draft={draft} onAnswer={onAnswer} />}
       {question.kind === 'tax' && (
         <div className="space-y-3">
@@ -123,7 +124,7 @@ export function GuidedQuestionCard({ question, draft, onAnswer }: GuidedQuestion
           </div>
         </div>
       )}
-      {question.kind === 'dueDate' && <DueDateQuestion draft={draft} onAnswer={onAnswer} />}
+      {question.kind === 'dueDate' && <DueDateQuestion kind={kind} draft={draft} onAnswer={onAnswer} />}
     </section>
   );
 }

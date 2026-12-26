@@ -25,6 +25,8 @@ export function pricedTotals(input: {
 export function canonicalProposal(proposal: AssistantProposal): string {
   return JSON.stringify({
     id: proposal.id,
+    // Left out for invoices so proposals signed before quotes existed still verify.
+    ...(proposal.kind === 'quote' ? { kind: proposal.kind } : {}),
     customerId: proposal.customerId,
     date: proposal.date,
     dueDate: proposal.dueDate,

@@ -514,7 +514,7 @@ describe('assistant guardrails through the Azure AI Foundry adapter', () => {
   it('turns an Azure outage into the sanitized assistant failure with nothing saved', async () => {
     const fetchImpl: typeof fetch = async () => new Response(`backend failure ${SECRET}`, { status: 503 });
     await withAzureApp(fetchImpl, async ({ db, call }) => {
-      const reply = await call('/api/ai/assistant', 'POST', { message: 'Who owes me money?' }, 502);
+      const reply = await call('/api/ai/assistant', 'POST', { message: 'Is anyone late paying me?' }, 502);
       expect(JSON.stringify(reply)).not.toContain(SECRET);
       expect(JSON.stringify(reply)).not.toContain('backend failure');
       expect((reply.error as { code: string }).code).toBe('ASSISTANT_OUTPUT_INVALID');

@@ -207,7 +207,8 @@ function safeToolName(name: string | undefined): string {
  * message and every tool result is sent as user-role data.
  */
 export function openAiCompatibleMessages(messages: readonly AssistantModelMessage[]) {
-  return messages.map((message, index) => {
+  // Results go as user data here, so the empty message that only carries the calls is not sent.
+  return messages.filter((message) => !(message.toolCalls && !message.content)).map((message, index) => {
     if (message.role === 'system') {
       return { role: index === 0 ? 'system' as const : 'user' as const, content: message.content };
     }
