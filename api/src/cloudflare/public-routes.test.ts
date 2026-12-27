@@ -21,6 +21,13 @@ describe('public ledger routes', () => {
     expect(publicLedgerOrganisationId('/api/public/gst-reminders/unsubscribe/nonsense')).toBeNull();
   });
 
+  it('routes the quote request webhook to its company ledger', () => {
+    expect(publicLedgerOrganisationId(`/api/public/quote-requests/${orgId}`)).toBe(orgId);
+    expect(publicLedgerOrganisationId(`/api/public/quote-requests/${orgId}/extra`)).toBeNull();
+    expect(publicLedgerOrganisationId('/api/public/quote-requests')).toBeNull();
+    expect(publicLedgerOrganisationId(`/api/quote-requests/${orgId}`)).toBeNull();
+  });
+
   it('leaves every other public path on the session gate', () => {
     expect(publicLedgerOrganisationId('/api/public/quotes')).toBeNull();
     expect(publicLedgerOrganisationId(`/api/public/invoices/${token}/respond`)).toBeNull();

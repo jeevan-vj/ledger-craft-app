@@ -61,6 +61,31 @@ describe('Durable Object migration SQL', () => {
    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {db.close();}
  });
+ it('0047 adds quote request tables that keep each request tied to its own company', () => {
+  const db=new DatabaseSync(':memory:');
+  try {
+   db.exec('PRAGMA foreign_keys=ON');
+   const directory=new URL('../../sqlite-migrations/',import.meta.url);
+   const files=readdirSync(directory).filter(name=>name.endsWith('.sql')).sort();
+   const target='0047_quote-requests.sql';
+   expect(files[files.indexOf(target)-1]).toBe('0046_tax-set-aside.sql');
+   const run=(name:string)=>db.exec(executableMigrationSql(readFileSync(new URL(name,directory),'utf8')));
+   const schema=()=>db.prepare("SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'quote_request%' ORDER BY name").all();
+   files.slice(0,files.indexOf(target)).forEach(run);
+   const before=schema();
+   run(target);
+   expect(schema()).toEqual(before);
+   db.exec("INSERT INTO organisations(id,name) VALUES ('org','Org'),('other','Other')");
+   db.exec("INSERT INTO quote_request_sources(id,organisation_id,name,key_hash,key_hint,created_by) VALUES ('s','org','Site','h','abcd','u')");
+   const insert=(id:string,org:string,external:string,status='new')=>db.exec(`INSERT INTO quote_requests(id,organisation_id,source_id,external_id,payload_hash,name,email,message,items,status) VALUES ('${id}','${org}','s','${external}','p','N','n@example.test','M','[]','${status}')`);
+   insert('a','org','1');
+   expect(()=>insert('b','org','1')).toThrow(/UNIQUE/);
+   expect(()=>insert('c','other','2')).toThrow(/FOREIGN KEY/);
+   expect(()=>insert('d','org','3','quoted')).toThrow(/CHECK/);
+   expect(()=>insert('e','org','4','other')).toThrow(/CHECK/);
+   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {db.close();}
+ });
  it('executes the complete generated migration sequence and preserves foreign-key integrity', () => {
   const db=new DatabaseSync(':memory:');
   try {
