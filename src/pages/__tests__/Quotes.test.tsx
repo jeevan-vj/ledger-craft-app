@@ -6,6 +6,7 @@ import Quotes from '../Quotes';
 
 const state = vi.hoisted(() => ({
   quotes: [] as Quote[],
+  newRequests: 0,
 }));
 
 vi.mock('@/features/quotes/hooks/useQuotes', () => ({
@@ -17,6 +18,9 @@ vi.mock('@/features/quotes/hooks/useQuotes', () => ({
     refetch: vi.fn(),
   }),
   useRefreshQuotes: () => vi.fn(),
+}));
+vi.mock('@/features/quote-requests/hooks/useQuoteRequests', () => ({
+  useQuoteRequestsQuery: () => ({ data: { pages: [{ requests: [], counts: { new: state.newRequests, quoted: 0, dismissed: 0 } }] } }),
 }));
 vi.mock('@/features/customers/hooks/useCustomerDirectory', () => ({
   useCustomerDirectory: () => ({ customers: [], isLoadingCustomers: false }),
@@ -78,6 +82,14 @@ function mount(entry = '/quotes') {
 describe('Quotes list', () => {
   beforeEach(() => {
     state.quotes = [];
+    state.newRequests = 0;
+  });
+
+  it('links to quote requests and shows how many are new', () => {
+    state.newRequests = 3;
+    mount();
+    const link = screen.getByRole('link', { name: /Requests.*3 new/ });
+    expect(link).toHaveAttribute('href', '/quotes/requests');
   });
 
   it('shows an empty state', () => {

@@ -14,7 +14,7 @@ import { AuthProvider } from "./context/StableAuthContext";
 import { Toaster } from "./components/ui/toaster";
 import { Toaster as Sonner } from "./components/ui/sonner";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
-import { CreateQuote, EditQuote, QuoteViewPage, Quotes, SharedQuote } from "@/routes/quotePages";
+import { CreateQuote, EditQuote, QuoteRequests, QuoteViewPage, Quotes, SharedQuote } from "@/routes/quotePages";
 import { PermissionGuard } from "@/components/auth/PermissionGuard";
 //import AccountsPage from './pages/Accounts';
 
@@ -180,6 +180,7 @@ const appRoutes: RouteObject[] = [
           { path: "invoices/:id", element: <InvoiceViewPage /> },
           { path: "invoices/import", element: <InvoiceImportPage /> },
           { path: "quotes", element: <Quotes /> },
+          { path: "quotes/requests", element: <QuoteRequests /> },
           { path: "quotes/new", element: <CreateQuote /> },
           { path: "quotes/:id/edit", element: <EditQuote /> },
           { path: "quotes/:id", element: <QuoteViewPage /> },

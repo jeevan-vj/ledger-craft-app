@@ -4,7 +4,7 @@ import { MemoryRouter, type RouteObject } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 vi.mock('@/lib/sentry/init', () => ({ initSentry: async () => undefined, createSentryBrowserRouter: (routes: RouteObject[]) => ({ routes }) }));
 vi.mock('@/components/layout/AppLayout', () => ({ AppLayout: () => null }));
-vi.mock('@/routes/quotePages', () => ({ CreateQuote: () => null, EditQuote: () => null, QuoteViewPage: () => null, Quotes: () => null, SharedQuote: () => null }));
+vi.mock('@/routes/quotePages', () => ({ CreateQuote: () => null, EditQuote: () => null, QuoteRequests: () => null, QuoteViewPage: () => null, Quotes: () => null, SharedQuote: () => null }));
 vi.mock('@/context/StableAuthContext', () => ({ AuthProvider: () => null, useAuth: () => ({ user: { id: 'reader' }, me: { membership: { role: 'read_only' }, permissions: ['reports.read', 'settings.read'] } }) }));
 import { router } from '@/routes';
 function find(routes: RouteObject[], path: string): RouteObject | undefined { for (const route of routes) { if (route.path === path) return route; const nested = find(route.children ?? [], path); if (nested) return nested; } }
