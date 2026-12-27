@@ -17,6 +17,7 @@ vi.mock('@/components/organisations/CompanyTeamPanel', () => ({ CompanyTeamPanel
 vi.mock('@/components/settings/CurrencyLocalizationSettings', () => ({ CurrencyLocalizationSettings: () => <div>Currency settings</div> }));
 vi.mock('@/components/settings/StripePaymentsPanel', () => ({ StripePaymentsPanel: () => <div>Stripe setup panel</div> }));
 vi.mock('@/components/settings/AccountDeletionPanel', () => ({ AccountDeletionPanel: () => <div>Account deletion</div> }));
+vi.mock('@/features/quote-requests/components/QuoteRequestSourcesPanel', () => ({ QuoteRequestSourcesPanel: () => <div>Website keys panel</div> }));
 vi.mock('@/components/business/ThemePicker', () => ({ default: () => <div>Theme picker</div> }));
 
 describe('Settings Stripe capability', () => {
@@ -37,5 +38,12 @@ describe('Settings Stripe capability', () => {
     getServerCapabilities.mockResolvedValue({ email: 'available', ai: 'unavailable', stripe: 'available' });
     render(<Settings />);
     expect(await screen.findByRole('tab', { name: 'Card payments' })).toBeInTheDocument();
+  });
+
+  it('opens the website requests tab from a link', async () => {
+    window.history.replaceState({}, '', '/settings?tab=requests');
+    getServerCapabilities.mockResolvedValue({ email: 'available', ai: 'unavailable', stripe: 'unavailable' });
+    render(<Settings />);
+    expect(await screen.findByText('Website keys panel')).toBeInTheDocument();
   });
 });
