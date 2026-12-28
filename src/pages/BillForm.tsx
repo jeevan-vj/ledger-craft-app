@@ -13,16 +13,20 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { purchasesApi } from '@/features/purchases/api/purchasesApi';
+import { formatDate } from '@/utils/invoiceUtils';
 
 const newLine = (): BillLineInput => ({ description: '', quantity: '1', unitPrice: '0', taxRate: '15', accountId: null });
-const today = new Date().toISOString().slice(0, 10);
-const defaultDue = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+const localDay = (offsetDays = 0) => {
+  const day = new Date();
+  day.setDate(day.getDate() + offsetDays);
+  return formatDate(day);
+};
 
 export default function BillForm() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<CreateBillRequest>({ vendorId: '', vendorReference: null, issueDate: today, dueDate: defaultDue, currency: 'NZD', taxInclusive: true, notes: null, lines: [newLine()] });
+  const [form, setForm] = useState<CreateBillRequest>(() => ({ vendorId: '', vendorReference: null, issueDate: localDay(), dueDate: localDay(20), currency: 'NZD', taxInclusive: true, notes: null, lines: [newLine()] }));
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: purchasesApi.listVendors });
   const accounts = useQuery({ queryKey: ['accounts', 'bill-form'], queryFn: purchasesApi.listAccounts });
   const existing = useQuery({ queryKey: ['bills', id], queryFn: () => purchasesApi.getBill(id!), enabled: Boolean(id) });
@@ -73,7 +77,7 @@ export default function BillForm() {
             <div className="space-y-2"><Label>Vendor</Label><Select value={form.vendorId} onValueChange={(vendorId) => {
               const vendor = vendors.data?.find((item) => item.id === vendorId);
               const due = new Date(`${form.issueDate}T00:00:00`); due.setDate(due.getDate() + (vendor?.paymentTermDays ?? 20));
-              setForm({ ...form, vendorId, dueDate: due.toISOString().slice(0, 10), lines: form.lines.map((line) => ({ ...line, accountId: line.accountId ?? vendor?.defaultAccountId ?? null, taxRate: line.taxRate === '15' ? vendor?.defaultTaxRate ?? line.taxRate : line.taxRate })) });
+              setForm({ ...form, vendorId, dueDate: formatDate(due), lines: form.lines.map((line) => ({ ...line, accountId: line.accountId ?? vendor?.defaultAccountId ?? null, taxRate: line.taxRate === '15' ? vendor?.defaultTaxRate ?? line.taxRate : line.taxRate })) });
             }}><SelectTrigger><SelectValue placeholder="Choose a vendor" /></SelectTrigger><SelectContent>{vendors.data?.filter((vendor) => vendor.isActive || vendor.id === form.vendorId).map((vendor) => <SelectItem key={vendor.id} value={vendor.id}>{vendor.name}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-2"><Label htmlFor="vendor-reference">Vendor reference</Label><Input id="vendor-reference" value={form.vendorReference ?? ''} onChange={(event) => setForm({ ...form, vendorReference: event.target.value || null })} /></div>
             <div className="space-y-2"><Label htmlFor="bill-date">Bill date</Label><Input id="bill-date" type="date" required value={form.issueDate} onChange={(event) => setForm({ ...form, issueDate: event.target.value })} /></div>

@@ -18,6 +18,7 @@ import { CompanyTeamPanel } from '@/components/organisations/CompanyTeamPanel';
 import { PAYMENT_TERM_PRESETS, paymentTermCodeFromDays } from '@/features/invoices/paymentTerms';
 import { CurrencyLocalizationSettings } from '@/components/settings/CurrencyLocalizationSettings';
 import { StripePaymentsPanel } from '@/components/settings/StripePaymentsPanel';
+import { QuoteRequestSourcesPanel } from '@/features/quote-requests/components/QuoteRequestSourcesPanel';
 import { AccountDeletionPanel } from '@/components/settings/AccountDeletionPanel';
 import { AccountSecurityPanel } from '@/components/settings/AccountSecurityPanel';
 import { logoChoiceError, logoDataUrlError } from '@/features/business-profile/logoChoice';
@@ -256,6 +257,7 @@ const Settings = () => {
             <TabsTrigger value="team">Company & team</TabsTrigger>
             <TabsTrigger value="currency">Currency & locale</TabsTrigger>
             {stripeAvailable ? <TabsTrigger value="payments">Card payments</TabsTrigger> : null}
+            <TabsTrigger value="requests">Website requests</TabsTrigger>
             <TabsTrigger value="account">Account</TabsTrigger>
           </TabsList>
         </div>
@@ -687,6 +689,7 @@ const Settings = () => {
         <TabsContent value="team" className="mt-4"><CompanyTeamPanel /></TabsContent>
         <TabsContent value="currency" className="mt-4"><CurrencyLocalizationSettings /></TabsContent>
         {stripeAvailable ? <TabsContent value="payments" className="mt-4"><StripePaymentsPanel /></TabsContent> : null}
+        <TabsContent value="requests" className="mt-4"><QuoteRequestSourcesPanel /></TabsContent>
         <TabsContent value="account" className="mt-4 space-y-4"><AccountSecurityPanel /><AccountDeletionPanel /></TabsContent>
       </Tabs>
     </div>

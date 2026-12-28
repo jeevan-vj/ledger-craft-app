@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Copy, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ContentPanel } from '@/components/ui/ContentPanel';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -24,6 +25,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useCustomerDirectory } from '@/features/customers/hooks/useCustomerDirectory';
+import { useQuoteRequestsQuery } from '@/features/quote-requests/hooks/useQuoteRequests';
 import { useToast } from '@/hooks/use-toast';
 import { formatCurrency } from '@/utils/invoiceUtils';
 import {
@@ -58,6 +60,7 @@ const Quotes = () => {
   const refresh = useRefreshQuotes();
   const [params, setParams] = useSearchParams();
   const quotesQuery = useQuotesQuery();
+  const newRequests = useQuoteRequestsQuery('new').data?.pages[0]?.counts.new ?? 0;
   const { customers } = useCustomerDirectory();
   const [status, setStatus] = useState<QuoteStatus | 'all'>('all');
   const customerId = params.get('customerId') ?? '';
@@ -123,12 +126,20 @@ const Quotes = () => {
         title="Quotes"
         description="Send a quote or estimate, then turn an accepted one into a draft invoice."
         actions={(
-          <Button asChild>
-            <Link to="/quotes/new">
-              <Plus className="mr-2 h-4 w-4" />
-              New quote
-            </Link>
-          </Button>
+          <>
+            <Button variant="outline" asChild>
+              <Link to="/quotes/requests">
+                Requests
+                {newRequests > 0 ? <Badge variant="info" className="ml-2 tabular-nums">{newRequests} new</Badge> : null}
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link to="/quotes/new">
+                <Plus className="mr-2 h-4 w-4" />
+                New quote
+              </Link>
+            </Button>
+          </>
         )}
       />
 

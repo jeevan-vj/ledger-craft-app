@@ -10,7 +10,7 @@ import {
 } from '@ledgercraft/contracts';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { apiError } from '../../http-error';
+import { readLimitedJson } from '../../lib/read-limited-json';
 import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
 import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempotency';
@@ -36,60 +36,12 @@ async function readOptionalJson(c: { req: { json: () => Promise<unknown> } }): P
   }
 }
 
-async function readAtMost(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> {
-  if (!body) return new Uint8Array();
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (received + value.byteLength > limit) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-      received += value.byteLength;
-    }
-  } finally {
-    try {
-      reader.releaseLock();
-    } catch {
-      // cancel() may already have released the reader.
-    }
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
 export async function readRespondBody(request: Request): Promise<unknown> {
-  const declared = request.headers.get('content-length');
-  if (declared != null && declared.trim() !== '') {
-    const length = Number(declared);
-    if (Number.isFinite(length) && length > RESPOND_BODY_LIMIT_BYTES) {
-      throw apiError(400, 'VALIDATION_ERROR', 'Response is too large');
-    }
-  }
-  const bytes = await readAtMost(request.body, RESPOND_BODY_LIMIT_BYTES);
-  if (!bytes) throw apiError(400, 'VALIDATION_ERROR', 'Response is too large');
-  let raw: string;
-  try {
-    raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw apiError(400, 'VALIDATION_ERROR', 'Response must be JSON');
-  }
-  if (!raw.trim()) throw apiError(400, 'VALIDATION_ERROR', 'Enter the name of the person responding');
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    throw apiError(400, 'VALIDATION_ERROR', 'Response must be JSON');
-  }
+  return readLimitedJson(request, RESPOND_BODY_LIMIT_BYTES, {
+    tooLarge: 'Response is too large',
+    notJson: 'Response must be JSON',
+    empty: 'Enter the name of the person responding',
+  });
 }
 
 export function quoteRoutes() {

@@ -107,6 +107,8 @@ interface InvoiceFormProps {
   initialTaxRate?: number;
   initialTaxInclusive?: boolean;
   initialValues?: Partial<Invoice>;
+  /** Keeps this new quote's autosaved draft apart from the ordinary new-quote draft. */
+  draftKey?: string;
   customers: Customer[];
   businessProfile: BusinessProfile | null;
   isLoadingCustomers: boolean;
@@ -240,6 +242,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
   initialTaxRate,
   initialTaxInclusive,
   initialValues,
+  draftKey,
   customers = [],
   businessProfile,
   isLoadingCustomers,
@@ -353,7 +356,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({
   // Auto-save functionality for professional data protection
   const formData = form.watch();
   const autoSaveKey = isQuote
-    ? `quote-${mode === 'edit' && initialValues?.id ? initialValues.id : 'create'}`
+    ? `quote-${mode === 'edit' && initialValues?.id ? initialValues.id : draftKey ?? 'create'}`
     : (mode === 'edit' && initialValues?.id ? `edit-${initialValues.id}` : 'create-new');
   
   const { clearSavedData } = useAutoSave({

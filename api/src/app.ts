@@ -13,6 +13,7 @@ import { expenseRoutes } from './modules/expenses/expenses.routes';
 import { healthRoutes } from './modules/health/health.routes';
 import { invoiceRoutes } from './modules/invoices/invoices.routes';
 import { quoteRoutes } from './modules/quotes/quotes.routes';
+import { quoteRequestRoutes } from './modules/quote-requests/quote-requests.routes';
 import { itemRoutes } from './modules/items/items.routes';
 import { paymentRoutes } from './modules/payments/payments.routes';
 import { saleRoutes } from './modules/sales/sales.routes';
@@ -121,6 +122,7 @@ export function createApp(deps: AppDependencies = {}) {
   app.route('/', invoiceRoutes());
   app.route('/', creditNoteRoutes());
   app.route('/', quoteRoutes());
+  app.route('/', quoteRequestRoutes());
   app.route('/', expenseRoutes());
   app.route('/', paymentRoutes());
   app.route('/', saleRoutes());

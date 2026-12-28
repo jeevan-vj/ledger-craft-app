@@ -28,6 +28,7 @@ import { formatInvoiceNumber } from '../invoices/numbering';
 import { addCalendarDays } from '../invoices/payment-terms';
 import { withSalesTaxCodes } from '../invoices/sales-tax-code';
 import { computeInvoiceTotals, type ComputedInvoiceTotals } from '../invoices/totals';
+import { releaseRequestForQuote } from '../quote-requests/quote-requests.repository';
 import * as quotesRepo from './quotes.repository';
 import { assertQuoteTransition, aucklandToday } from './quotes.transitions';
 import * as quoteShare from './quotes.share';
@@ -149,6 +150,11 @@ export async function createQuoteForUser(
   userId: string,
   input: CreateQuoteRequest,
   idempotency?: IdempotencyScope,
+  /** Extra work in the same transaction. Skipped when a stored response is replayed. */
+  hooks: {
+    beforeCreate?: (tx: Database, organisationId: string) => Promise<void>;
+    afterCreate?: (tx: Database, organisationId: string, quote: QuoteDto) => Promise<void>;
+  } = {},
 ): Promise<QuoteDto> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     if (idempotency) {
@@ -158,7 +164,9 @@ export async function createQuoteForUser(
         return quoteSchema.parse(existing.responseBody);
       }
     }
+    await hooks.beforeCreate?.(tx, ctx.organisationId);
     const quote = await createQuoteInTx(tx, ctx, input);
+    await hooks.afterCreate?.(tx, ctx.organisationId, quote);
     if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: quote });
     return quote;
   });
@@ -273,6 +281,7 @@ export async function deleteQuoteForUser(db: Database, userId: string, id: strin
     if (existing.status !== 'draft') {
       throw apiError(409, 'QUOTE_NOT_EDITABLE', `A ${existing.status} quote cannot be deleted`);
     }
+    await releaseRequestForQuote(tx, ctx.organisationId, id);
     const deleted = await quotesRepo.deleteDraftQuote(tx, ctx.organisationId, id);
     if (!deleted) throw new HTTPException(404, { message: 'Quote not found' });
     return ctx.organisationId;

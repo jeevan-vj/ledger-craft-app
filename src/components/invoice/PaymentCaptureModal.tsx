@@ -22,7 +22,7 @@ import { SettlementRatePicker, foreignCurrency } from '@/components/accounting/S
 import { halfPaymentAmount } from '@/features/payments/halfPaymentAmount';
 import { Invoice } from '@/types';
 import { CreatePaymentRequest } from '@/types/payment';
-import { formatCurrency } from '@/utils/invoiceUtils';
+import { formatCurrency, formatDate } from '@/utils/invoiceUtils';
 
 const paymentCaptureSchema = (balanceDue: number) => z.object({
   paymentMethod: z.enum(['bank_transfer', 'cash', 'cheque', 'credit_card', 'online']),
@@ -137,7 +137,7 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
       invoiceId: invoice.id,
       paymentMethod: formData.paymentMethod,
       amount: formData.amount,
-      paymentDate: formData.paymentDate.toISOString().split('T')[0],
+      paymentDate: formatDate(formData.paymentDate),
       referenceNumber: formData.referenceNumber,
       notes: formData.notes,
       generateReceipt: formData.generateReceipt,
@@ -226,7 +226,7 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
               </CardContent>
             </Card>
 
-            {isForeign && <SettlementRatePicker currency={invoice.currency!} date={form.watch('paymentDate').toISOString().slice(0, 10)} value={exchangeRateId} onChange={setExchangeRateId} />}
+            {isForeign && <SettlementRatePicker currency={invoice.currency!} date={formatDate(form.watch('paymentDate'))} value={exchangeRateId} onChange={setExchangeRateId} />}
             {/* Payment Amount */}
             <Card>
               <CardHeader>
