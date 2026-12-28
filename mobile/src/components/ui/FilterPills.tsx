@@ -71,21 +71,21 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
   track: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: palette.fill,
-    borderRadius: radius.pill,
-    padding: 3,
-    gap: 2,
+    gap: space.sm,
   },
   pill: {
     minHeight: control.touchTarget,
     paddingHorizontal: 14,
     borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: palette.border,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillActive: {
-    backgroundColor: palette.surface,
+    borderColor: palette.accentText,
+    backgroundColor: palette.accentFill,
   },
   pressed: {
     opacity: 0.72,
@@ -96,6 +96,6 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     color: palette.textSecondary,
   },
   labelActive: {
-    color: palette.text,
+    color: palette.accentText,
   },
 });

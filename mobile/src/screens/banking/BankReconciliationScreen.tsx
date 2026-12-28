@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { ScreenRoot } from '@/components/ui/ScreenRoot';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,9 +58,9 @@ export default function BankReconciliationScreen() {
     <View style={styles.titleRow}><Text style={theme.type.headline}>Transaction feed</Text><AppPressable accessibilityRole="button" onPress={() => navigation.navigate('BankMatchingRules')} style={styles.rules}><Feather name="sliders" size={16} color={theme.colors.accentText} /><Text style={[theme.type.callout, { color: theme.colors.accentText }]}>Rules</Text></AppPressable></View>
     <GroupedSection title="Filters" footer={`${pagination?.total ?? 0} bank ${pagination?.total === 1 ? 'line' : 'lines'}`}>
       <View style={styles.filters}>
-        <Text style={theme.type.caption}>STATUS</Text><FilterPills options={statusOptions.map((item) => item.id) as ReconciliationStatus[]} value={status} labels={Object.fromEntries(statusOptions.map((item) => [item.id, item.label]))} onChange={(value) => { setStatus(value); setPage(1); }} />
-        <Text style={theme.type.caption}>MONEY</Text><FilterPills options={directionOptions.map((item) => item.id) as ReconciliationDirection[]} value={direction} labels={Object.fromEntries(directionOptions.map((item) => [item.id, item.label]))} onChange={(value) => { setDirection(value); setPage(1); }} />
-        <Text style={theme.type.caption}>ACCOUNT</Text><FilterPills options={['', ...(accounts.data ?? []).map((item) => item.id)]} value={accountId} labels={Object.fromEntries([['', 'All accounts'], ...(accounts.data ?? []).map((item) => [item.id, item.accountName])])} onChange={(value) => { setAccountId(value); setPage(1); }} />
+        <Text style={theme.type.caption}>STATUS</Text><FilterPills edgeInset={space.lg} options={statusOptions.map((item) => item.id) as ReconciliationStatus[]} value={status} labels={Object.fromEntries(statusOptions.map((item) => [item.id, item.label]))} onChange={(value) => { setStatus(value); setPage(1); }} />
+        <Text style={theme.type.caption}>MONEY</Text><FilterPills edgeInset={space.lg} options={directionOptions.map((item) => item.id) as ReconciliationDirection[]} value={direction} labels={Object.fromEntries(directionOptions.map((item) => [item.id, item.label]))} onChange={(value) => { setDirection(value); setPage(1); }} />
+        <Text style={theme.type.caption}>ACCOUNT</Text><FilterPills edgeInset={space.lg} options={['', ...(accounts.data ?? []).map((item) => item.id)]} value={accountId} labels={Object.fromEntries([['', 'All accounts'], ...(accounts.data ?? []).map((item) => [item.id, item.accountName])])} onChange={(value) => { setAccountId(value); setPage(1); }} />
         <View style={styles.dateRow}><View style={styles.grow}><ModernInput label="From (YYYY-MM-DD)" value={from} onChangeText={(value) => { setFrom(value); setPage(1); }} /></View><View style={styles.grow}><ModernInput label="To (YYYY-MM-DD)" value={to} onChangeText={(value) => { setTo(value); setPage(1); }} /></View></View>
         <View style={[styles.search, { backgroundColor: theme.colors.fillMuted }]}><Feather name="search" size={18} color={theme.colors.textTertiary} /><TextInput accessibilityLabel="Search transactions" placeholder="Description or reference" placeholderTextColor={theme.colors.textTertiary} value={search} onChangeText={setSearch} onSubmitEditing={() => { setAppliedSearch(search.trim()); setPage(1); }} style={[theme.type.body, styles.searchInput]} /><AppPressable accessibilityRole="button" onPress={() => { setAppliedSearch(search.trim()); setPage(1); }} style={styles.apply}><Text style={[theme.type.callout, { color: theme.colors.accentText }]}>Apply</Text></AppPressable></View>
       </View>
@@ -67,7 +68,7 @@ export default function BankReconciliationScreen() {
     {accept.error ? <Text accessibilityLiveRegion="polite" style={[theme.type.footnote, { color: theme.colors.danger }]}>{accept.error.message}</Text> : null}
   </View>;
 
-  return <FlatList
+  return <ScreenRoot><FlatList
     style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}
     data={feed.data?.transactions ?? []} keyExtractor={(item) => item.id} ListHeaderComponent={header}
     refreshing={feed.isFetching} onRefresh={() => feed.refetch()}
@@ -81,7 +82,7 @@ export default function BankReconciliationScreen() {
       </AppPressable>;
     }}
     ListFooterComponent={pagination && pagination.totalPages > 1 ? <View style={styles.pager}><ModernButton variant="outline" size="sm" disabled={page <= 1} onPress={() => setPage((value) => value - 1)}>Previous</ModernButton><Text style={theme.type.footnote}>Page {pagination.page} of {pagination.totalPages}</Text><ModernButton variant="outline" size="sm" disabled={page >= pagination.totalPages} onPress={() => setPage((value) => value + 1)}>Next</ModernButton></View> : undefined}
-  />;
+  /></ScreenRoot>;
 }
 
 const styles = StyleSheet.create({ content: { padding: space.screen, paddingBottom: 64, gap: space.md }, header: { gap: space.lg, marginBottom: space.md }, titleRow: { minHeight: control.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rules: { minHeight: control.touchTarget, flexDirection: 'row', alignItems: 'center', gap: space.sm }, filters: { padding: space.lg, gap: space.sm }, dateRow: { flexDirection: 'row', gap: space.md }, grow: { flex: 1 }, search: { minHeight: control.default, borderRadius: radius.md, paddingLeft: space.md, flexDirection: 'row', alignItems: 'center' }, searchInput: { flex: 1, paddingHorizontal: space.sm }, apply: { minHeight: control.touchTarget, justifyContent: 'center', paddingHorizontal: space.md }, row: { padding: space.lg, borderRadius: radius.group, gap: space.md }, rowTop: { flexDirection: 'row', gap: space.md }, rowCopy: { flex: 1 }, amount: { fontVariant: ['tabular-nums'], fontSize: 20 }, rowBottom: { minHeight: control.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm }, badge: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm }, pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.lg }, state: { padding: 64 } });

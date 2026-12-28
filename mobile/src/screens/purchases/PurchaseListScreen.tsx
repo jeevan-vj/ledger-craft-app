@@ -18,7 +18,6 @@ import { AppPressable } from '@/components/ui/AppPressable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterPills } from '@/components/ui/FilterPills';
 import { HeaderActionButton, HeaderActions } from '@/components/ui/HeaderActions';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { purchasesApi, type BillDto, type VendorDto } from '@/features/purchases/api/purchasesApi';
 import type { PurchaseStackParamList, RootStackParamList } from '@/navigation/types';
 import { control, hairline, radius, space } from '@/theme/tokens';
@@ -56,7 +55,7 @@ export default function PurchaseListScreen() {
         const openImport = () => (navigation.getParent()?.getParent() as NavigationProp<RootStackParamList> | undefined)?.navigate('ImportCapture', { entry: 'purchases' });
         const openCreate = () => navigation.navigate('BillCreate');
         if (!canImport) {
-          return <NativeHeaderButton label="New" primary accessibilityHint="Creates a supplier bill" onPress={openCreate} />;
+          return <HeaderActionButton label="New" tone="primary" accessibilityHint="Creates a supplier bill" onPress={openCreate} />;
         }
         return (
           <HeaderActions>
@@ -82,37 +81,15 @@ export default function PurchaseListScreen() {
         .some((value) => value?.toLowerCase().includes(needle)));
   }, [search, vendors.data]);
 
-  if (activeQuery.data === undefined && activeQuery.isLoading) {
-    return <View style={styles.center}><ActivityIndicator size="large" color={palette.accent} /></View>;
-  }
+  const loading = activeQuery.data === undefined && activeQuery.isLoading;
 
   const error = activeQuery.error instanceof Error ? activeQuery.error.message : null;
   const rows = mode === 'bills' ? billRows : vendorRows;
 
   return (
     <View style={styles.container}>
-      {Platform.OS === 'android' ? (
-        <View style={styles.search}>
-          <Feather name="search" size={18} color={palette.textTertiary} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={`Search ${mode}`}
-            placeholderTextColor={palette.textTertiary}
-            style={styles.searchInput}
-            accessibilityLabel={`Search ${mode}`}
-          />
-        </View>
-      ) : null}
-      <FilterPills options={['bills', 'vendors'] as const} value={mode} onChange={(next) => { setMode(next); setSearch(''); }} />
-      {error && activeQuery.data !== undefined ? (
-        <Pressable style={styles.banner} onPress={() => activeQuery.refetch()} accessibilityRole="button" accessibilityLabel="Refresh failed" accessibilityHint="Retries loading purchases">
-          <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
-        </Pressable>
-      ) : null}
       <FlatList<BillDto | VendorDto>
         data={rows}
-        key={`${mode}-${rows.length}`}
         keyExtractor={(item) => item.id}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
@@ -127,14 +104,39 @@ export default function PurchaseListScreen() {
         ) : (
           <VendorRow vendor={item as VendorDto} first={index === 0} last={index === rows.length - 1} />
         )}
-        ListEmptyComponent={
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            {Platform.OS === 'android' ? (
+              <View style={styles.search}>
+                <Feather name="search" size={18} color={palette.textTertiary} />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder={`Search ${mode}`}
+                  placeholderTextColor={palette.textTertiary}
+                  style={styles.searchInput}
+                  accessibilityLabel={`Search ${mode}`}
+                />
+              </View>
+            ) : null}
+            <FilterPills options={['bills', 'vendors'] as const} value={mode} onChange={(next) => { setMode(next); setSearch(''); }} />
+            {error && activeQuery.data !== undefined ? (
+              <Pressable style={styles.banner} onPress={() => activeQuery.refetch()} accessibilityRole="button" accessibilityLabel="Refresh failed" accessibilityHint="Retries loading purchases">
+                <Text style={styles.bannerText}>Couldn’t refresh. Showing saved data. Tap to retry.</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={loading ? (
+          <ActivityIndicator size="large" color={palette.accent} accessibilityLabel={`Loading ${mode}`} style={styles.loading} />
+        ) : (
           <EmptyState
             title={error ? `Couldn’t load ${mode}` : search ? `No matching ${mode}` : mode === 'bills' ? 'No supplier bills yet' : 'No vendors yet'}
             description={error ?? (search ? 'Try a different search.' : mode === 'bills' ? 'Create a draft, then receive it when it is ready for the ledger.' : 'Add vendors on the web or while creating purchase records.')}
             actionLabel={error ? 'Try again' : mode === 'bills' && !search ? 'Create bill' : undefined}
             onAction={error ? () => activeQuery.refetch() : mode === 'bills' && !search ? () => navigation.navigate('BillCreate') : undefined}
           />
-        }
+        )}
       />
     </View>
   );
@@ -199,7 +201,8 @@ function formatDate(value: string) {
 
 const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) => StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.background },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.background },
+  loading: { marginTop: space.xxl },
+  listHeader: { marginHorizontal: -space.screen },
   content: { paddingHorizontal: space.screen, paddingTop: space.sm, paddingBottom: 40, flexGrow: 1 },
   search: { marginHorizontal: space.screen, marginTop: space.sm, minHeight: control.touchTarget, borderRadius: radius.md, backgroundColor: palette.fill, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, gap: space.sm },
   searchInput: { ...type.body, flex: 1 },

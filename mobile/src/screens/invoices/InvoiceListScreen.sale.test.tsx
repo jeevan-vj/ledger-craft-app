@@ -1,5 +1,6 @@
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { FlatList } from 'react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { invoiceService } from '@/services/invoiceService';
 import { mockInvoice } from '@/__tests__/fixtures/invoice.fixtures';
@@ -7,6 +8,11 @@ import InvoiceListScreen from './InvoiceListScreen';
 import { customersApi, type MobileCustomerDto } from '@/features/customers/api/customersApi';
 
 const mockSetOptions = jest.fn();
+let mockQuickSale = true;
+
+jest.mock('@/features/sales/quickSalePreference', () => ({
+  useQuickSaleEnabled: () => ({ enabled: mockQuickSale, ready: true, setEnabled: jest.fn() }),
+}));
 
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
@@ -57,9 +63,27 @@ function renderList() {
 
 describe('invoice list sales', () => {
   beforeEach(() => {
+    mockQuickSale = true;
     jest.mocked(customersApi.list).mockReset().mockResolvedValue([walkIn]);
     mockSetOptions.mockClear();
     jest.mocked(invoiceService.fetchInvoices).mockResolvedValue([sale, ordinary]);
+  });
+
+  it('keeps the switch and filters inside the list so the native header cannot cover them', async () => {
+    const screen = renderList();
+    const list = within(screen.UNSAFE_getByType(FlatList));
+    // Reachable while loading, too.
+    expect(list.getByRole('tab', { name: 'Quotes' })).toBeTruthy();
+    await screen.findByText(/INV-SALE/);
+    expect(list.getByRole('tab', { name: 'Overdue' })).toBeTruthy();
+  });
+
+  it('shows only the status filter when Quick sale is off', async () => {
+    mockQuickSale = false;
+    const screen = renderList();
+    expect(await screen.findByText(/INV-SALE/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Overdue' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Regular invoices' })).toBeNull();
   });
 
   it('filters walk-in sales separately from regular invoices and combines the status filter', async () => {

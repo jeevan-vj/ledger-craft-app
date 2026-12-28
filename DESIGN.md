@@ -81,7 +81,13 @@ The mobile system is native-first, spacious, and direct. It follows the system a
 - `ModernInput` and `FormInput` share muted resting fills, surface focus, and explicit errors.
 - `GroupedSection`, `ListRow`, `IconWell`, `QuickAction`, and `EmptyState` form the native content grammar.
 - `AppPressable` is the pressable for a `style` callback. NativeWind's JSX runtime otherwise replaces that callback with an empty object, so the background, padding, radius, and pressed opacity never appear. It keeps the callback, accessibility props, and press feedback.
-- `HeaderActions` is a transparent row with an 8pt gap for two or more header buttons. `HeaderActionButton` `tone="primary"` is lime with forest text; `tone="secondary"` is a tonal fill with a hairline border. Each target is at least 44pt. `ScreenHeaderBar` hosts Cancel, the title, and those actions on form screens. A single header action stays on `NativeHeaderButton`.
+- `HeaderActions` is a transparent row with an 8pt gap for two or more header buttons. `HeaderActionButton` `tone="primary"` is lime with forest text; `tone="secondary"` is a tonal fill with a hairline border. Each target is at least 44pt. `ScreenHeaderBar` hosts Cancel, the title, and those actions on form screens. A single New action on a list screen is a primary `HeaderActionButton`; text actions such as Edit stay on `NativeHeaderButton`. List headers turn off the iOS 26 glass capsule because these pills draw their own background.
+- Large-title screens put their scroll view inside `ScreenRoot`. As the outermost view, a scroll view makes iOS drop the title and search bar. Switches, filters, banners, and Android search go in the list's `ListHeaderComponent`: the header is translucent and covers anything placed above the list.
+- Tab roots without a native header (Home, More) end with `StatusBarBackdrop` so content never scrolls under the clock.
+- `FilterPills` are separate outlined chips. The selected chip has an `accentText` border and label on `accentFill`. Pass `edgeInset` when the parent is not padded by the screen gutter.
+- `DashedSetupCard` is a dashed horizontal row for setup steps. It shows the plus badge and chevron only when it can be pressed.
+- Home reads balance, action pills, tasks, then records that need action. One pill in the row is lime; the rest are tonal.
+- An invoice's action bar has one lime button: Record payment while money is owed, otherwise Preview.
 - `SelectionSheet` and `SelectionRow` are the standard searchable picker pattern: page-sheet presentation, one grouped list, 44pt minimum controls, accessible selected state, and forest checks on lime.
 
 ## Contribution rules

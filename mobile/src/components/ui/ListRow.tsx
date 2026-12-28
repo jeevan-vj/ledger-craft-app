@@ -34,8 +34,8 @@ export function ListRow({
   const theme = useTheme();
   const colors = theme.colors;
   const spokenValue = value ?? placeholder;
-  const content = (
-    <View style={[styles.row, { backgroundColor: colors.surface }, disabled && styles.disabled]}>
+  const renderContent = (pressed: boolean) => (
+    <View style={[styles.row, { backgroundColor: pressed ? colors.fill : colors.surface }, disabled && styles.disabled]}>
       {icon ? <View style={[styles.icon, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}>{icon}</View> : null}
       <View style={styles.copy}>
         <Text
@@ -68,7 +68,7 @@ export function ListRow({
   );
 
   if (!onPress || disabled) {
-    return content;
+    return renderContent(false);
   }
 
   return (
@@ -79,9 +79,8 @@ export function ListRow({
       accessibilityLabel={spokenValue ? `${label}, ${spokenValue}` : label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
-      style={({ pressed }) => pressed && { backgroundColor: colors.fillMuted }}
     >
-      {content}
+      {({ pressed }) => renderContent(pressed)}
     </AppPressable>
   );
 }

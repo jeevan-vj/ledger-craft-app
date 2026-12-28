@@ -27,8 +27,9 @@ export function createHeaderOptions(colors: ThemePalette): NativeStackNavigation
   };
 }
 
+// List headers draw their own pills, so iOS 26 must not wrap them in a second glass capsule.
 export function createListHeaderOptions(colors: ThemePalette): NativeStackNavigationOptions {
-  return { ...createHeaderOptions(colors), headerLargeTitle: true };
+  return { ...createHeaderOptions(colors), headerLargeTitle: true, headerRightBackgroundVisible: false };
 }
 export function createFormHeaderOptions(colors: ThemePalette): NativeStackNavigationOptions {
   return { ...createHeaderOptions(colors), headerLargeTitle: false, presentation: Platform.OS === 'ios' ? 'modal' : 'card', animation: Platform.OS === 'ios' ? 'slide_from_bottom' : 'slide_from_right', gestureDirection: Platform.OS === 'ios' ? 'vertical' : 'horizontal' };

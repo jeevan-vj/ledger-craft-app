@@ -17,6 +17,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { Feather } from '@expo/vector-icons';
 import { SettlementRatePicker } from '@/components/currency/SettlementRatePicker';
 import { AppPressable } from '@/components/ui/AppPressable';
+import { SmartDatePicker } from '@/components/ui/SmartDatePicker';
 import { AuthApiError } from '@/features/auth/api/http';
 import {
   createPaymentAttempt,
@@ -207,7 +208,7 @@ export default function PaymentCaptureModal({ visible, ownerId, invoice, onSubmi
       }}
     >
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.header, { paddingTop: insets.top || 16 }]}>
+        <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? space.lg : insets.top || space.lg }]}>
           <AppPressable
             onPress={onClose}
             disabled={submitting}
@@ -225,6 +226,25 @@ export default function PaymentCaptureModal({ visible, ownerId, invoice, onSubmi
           <Text style={styles.balanceLabel}>Balance due</Text>
           <Text style={styles.balance}>{balanceDue ? formatPaymentAmount(balanceDue, currency) : 'Unavailable'}</Text>
           {savedPending ? <Text accessibilityRole="alert" style={styles.helper}>A payment attempt is saved. Resume it unchanged to confirm its outcome; do not record it again as a new payment.</Text> : null}
+          <Text style={styles.fieldLabel}>Amount</Text>
+          <TextInput
+            accessibilityLabel="Payment amount"
+            value={amount}
+            onChangeText={(value) => {
+              setAmount(value);
+              setAmountError(null);
+            }}
+            keyboardType="decimal-pad"
+            editable={!locked}
+            placeholder="0.00"
+            placeholderTextColor={palette.textTertiary}
+            maxFontSizeMultiplier={1.4}
+            style={[styles.amountInput, amountError ? styles.inputError : null]}
+          />
+          {amountError ? <Text style={styles.error}>{amountError}</Text> : null}
+          {remaining ? (
+            <Text style={styles.helper}>Remaining after this payment: {formatPaymentAmount(remaining, currency)}</Text>
+          ) : null}
           <Text style={styles.fieldLabel}>Payment method</Text>
           <View style={styles.methods}>
             {PAYMENT_METHOD_OPTIONS.map((method) => {
@@ -245,34 +265,9 @@ export default function PaymentCaptureModal({ visible, ownerId, invoice, onSubmi
             })}
           </View>
           {selectedMethod ? <Text style={styles.helper}>{selectedMethod.description}</Text> : null}
-          <Text style={styles.fieldLabel}>Amount</Text>
-          <TextInput
-            accessibilityLabel="Payment amount"
-            value={amount}
-            onChangeText={(value) => {
-              setAmount(value);
-              setAmountError(null);
-            }}
-            keyboardType="decimal-pad"
-            editable={!locked}
-            placeholder="0.00"
-            placeholderTextColor={palette.textTertiary}
-            style={[styles.input, amountError ? styles.inputError : null]}
-          />
-          {amountError ? <Text style={styles.error}>{amountError}</Text> : null}
-          {remaining ? (
-            <Text style={styles.helper}>Remaining after this payment: {formatPaymentAmount(remaining, currency)}</Text>
-          ) : null}
-          <Text style={styles.fieldLabel}>Payment date</Text>
-          <TextInput
-            accessibilityLabel="Payment date"
-            value={paymentDate}
-            onChangeText={(value) => { setPaymentDate(value); setExchangeRateId(undefined); }}
-            editable={!locked}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={palette.textTertiary}
-            style={styles.input}
-          />
+          <View style={styles.dateField} pointerEvents={locked ? 'none' : 'auto'}>
+            <SmartDatePicker label="Payment date" value={paymentDate} showPresets={false} onChangeDate={(value) => { setPaymentDate(value); setExchangeRateId(undefined); }} />
+          </View>
           <SettlementRatePicker currency={currency} paymentDate={paymentDate} value={exchangeRateId} onChange={setExchangeRateId} disabled={locked} />
           <Text style={styles.fieldLabel}>Reference</Text>
           <TextInput
@@ -336,7 +331,7 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
   content: { padding: space.screen, paddingBottom: 32 },
   kicker: { ...type.footnote, color: palette.textSecondary },
   balanceLabel: { ...type.subhead, marginTop: space.sm, color: palette.textSecondary },
-  balance: { fontSize: 32, fontWeight: '700', color: palette.text, fontVariant: ['tabular-nums'], marginBottom: space.xl },
+  balance: { ...type.title, fontVariant: ['tabular-nums'] },
   fieldLabel: { ...type.subhead, color: palette.text, fontWeight: '600', marginTop: space.lg, marginBottom: space.sm },
   methods: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   method: {
@@ -360,6 +355,18 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     fontSize: 16,
     color: palette.text,
   },
+  amountInput: {
+    minHeight: 72,
+    borderBottomWidth: 1,
+    borderColor: palette.border,
+    fontSize: 44,
+    fontWeight: '800',
+    letterSpacing: -1.2,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+    color: palette.accentText,
+  },
+  dateField: { marginTop: space.lg },
   inputError: { borderColor: palette.danger },
   notes: { minHeight: 96, paddingTop: space.md, textAlignVertical: 'top' },
   error: { color: palette.danger, fontSize: 14, fontWeight: '600', marginTop: space.sm },

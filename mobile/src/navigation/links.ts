@@ -89,6 +89,21 @@ export const moreMenuSections = [
     ],
   },
   {
+    title: 'Money out',
+    rows: [
+      {
+        label: 'Expenses',
+        subtitle: 'Track purchases and receipts',
+        screen: 'ExpenseList',
+      },
+      {
+        label: 'Purchases',
+        subtitle: 'Vendors, bills and payments',
+        screen: 'PurchaseList',
+      },
+    ],
+  },
+  {
     title: 'Banking',
     rows: [
       {
@@ -131,21 +146,6 @@ export const moreMenuSections = [
         label: 'Delete account',
         subtitle: 'Export first, then permanently delete',
         screen: 'AccountDeletion',
-      },
-    ],
-  },
-  {
-    title: 'Money out',
-    rows: [
-      {
-        label: 'Expenses',
-        subtitle: 'Track purchases and receipts',
-        screen: 'ExpenseList',
-      },
-      {
-        label: 'Purchases',
-        subtitle: 'Vendors, bills and payments',
-        screen: 'PurchaseList',
       },
     ],
   },

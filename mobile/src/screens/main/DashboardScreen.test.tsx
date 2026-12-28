@@ -126,7 +126,40 @@ describe('Home quick actions', () => {
 
   it('shows the actual saved report window', async () => {
     const screen = renderHome();
-    expect(await screen.findByText('2026-10-01 – 2026-10-31')).toBeTruthy();
+    expect(await screen.findByText('1 Oct – 31 Oct 2026')).toBeTruthy();
+  });
+
+  it('names the headline balance for what it is when there is no cash report', async () => {
+    (dashboardApi.getDashboard as jest.Mock).mockResolvedValue({
+      ...dashboardPayload, reports: dashboardPayload.reports.filter((report) => report.type !== 'cash'),
+    });
+    const screen = renderHome();
+    expect(await screen.findByLabelText('Owed to you $12.34')).toBeTruthy();
+    expect(screen.queryByText('Closing cash')).toBeNull();
+  });
+
+  it('opens reports and account settings from the header', async () => {
+    const screen = renderHome();
+    fireEvent.press(await screen.findByRole('button', { name: 'View reports' }));
+    expect(mockNavigate).toHaveBeenCalledWith('More', { state: { index: 1, routes: [{ name: 'SettingsList' }, { name: 'Reports' }] } });
+    fireEvent.press(screen.getByRole('button', { name: 'Account and settings' }));
+    expect(mockNavigate).toHaveBeenLastCalledWith('More', { state: { index: 0, routes: [{ name: 'SettingsList' }] } });
+  });
+
+  it('does not say caught up while an invoice is overdue', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue('dismissed');
+    (invoiceService.fetchInvoices as jest.Mock).mockResolvedValue([{ id: 'inv-1', invoiceNumber: 'INV-1', status: 'overdue', total: 100, currency: 'NZD', date: '2026-10-01', customer: { name: 'Aroha Builders' } }]);
+    const screen = renderHome();
+    expect(await screen.findByText('Aroha Builders')).toBeTruthy();
+    expect(screen.queryByText("You're all caught up")).toBeNull();
+  });
+
+  it('marks the chosen report period as selected', async () => {
+    (reportsApi.options as jest.Mock).mockResolvedValue({ today: '2026-10-31' });
+    const screen = renderHome();
+    fireEvent.press(await screen.findByRole('button', { name: '90 days' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '90 days' }).props.accessibilityState.selected).toBe(true));
+    expect(screen.getByRole('button', { name: '30 days' }).props.accessibilityState.selected).toBe(false);
   });
 
   it.each([

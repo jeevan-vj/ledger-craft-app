@@ -1,10 +1,11 @@
 import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { ScreenRoot } from '@/components/ui/ScreenRoot';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { EmptyState, FilterPills, ListRow } from '@/components/ui';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
+import { HeaderActionButton } from '@/components/ui/HeaderActions';
 import type { MoreStackParamList } from '@/navigation/types';
 import { itemService, type Item } from '@/services/itemService';
 import { useTheme } from '@/theme';
@@ -30,7 +31,7 @@ export default function ItemListScreen() {
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
   useLayoutEffect(() => navigation.setOptions({
-    headerRight: () => <NativeHeaderButton label="New" primary accessibilityHint="Creates an item" onPress={() => navigation.navigate('ItemCreate')} />,
+    headerRight: () => <HeaderActionButton label="New" tone="primary" accessibilityHint="Creates an item" onPress={() => navigation.navigate('ItemCreate')} />,
   }), [navigation]);
   const visible = useMemo(() => items.filter((item) => {
     if (filter === 'inactive') return item.isActive === false;
@@ -39,7 +40,7 @@ export default function ItemListScreen() {
   }), [filter, items]);
 
   if (loading) return <View style={[styles.center, { backgroundColor: theme.colors.background }]}><ActivityIndicator color={theme.colors.accent} accessibilityLabel="Loading items" /></View>;
-  return <FlatList
+  return <ScreenRoot><FlatList
     style={{ backgroundColor: theme.colors.background }}
     contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
     contentInsetAdjustmentBehavior="automatic"
@@ -58,7 +59,7 @@ export default function ItemListScreen() {
       />
     </View>}
     ListEmptyComponent={<EmptyState title={error ? 'Unable to load items' : filter === 'all' ? 'No items yet' : `No ${filter} items`} description={error || 'Add products and services to reuse on invoices.'} actionLabel={error ? 'Try again' : 'Add item'} onAction={error ? load : () => navigation.navigate('ItemCreate')} />}
-  />;
+  /></ScreenRoot>;
 }
 
 const styles = StyleSheet.create({ center: { flex: 1, alignItems: 'center', justifyContent: 'center' }, content: { paddingBottom: 40, flexGrow: 1 }, retry: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20 } });
