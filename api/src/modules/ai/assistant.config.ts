@@ -40,6 +40,10 @@ export type AssistantModelMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
   name?: string;
+  /** On an assistant message: the tools it called. A model sees a tool result only when it follows its call. */
+  toolCalls?: AssistantToolCall[];
+  /** On a tool message: the call it answers. */
+  toolCallId?: string;
 };
 
 export type AssistantToolCall = { id: string; name: string; arguments: unknown };

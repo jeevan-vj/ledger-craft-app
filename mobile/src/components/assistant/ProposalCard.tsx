@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { AssistantProposal } from '@ledgercraft/contracts';
-import { ModernInput, PillButton } from '@/components/ui';
+import { AppPressable, ModernInput, PillButton } from '@/components/ui';
 import type { ProposalDraft } from '@/features/assistant/model/proposalDraft';
 import {
   draftHasEdits,
@@ -10,10 +10,14 @@ import {
   dueDateFormatError,
   issueDateFormatError,
   screenMatchesPricedPreview,
+  rateText,
+  stepQuantity,
   taxRateFormatError,
 } from '@/features/assistant/model/proposalDraft';
 import { useProposalPreview, type ProposalPreviewState } from '@/features/assistant/model/useProposalPreview';
+import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
 import { useTheme } from '@/theme';
+import { AddLine, dayText } from './ChatCards';
 
 type ProposalCardProps = Readonly<{
   proposal: AssistantProposal;
@@ -33,8 +37,36 @@ function moneyText(amount: string, currency: string) {
   return `${amount} ${currency}`;
 }
 
+function SummaryRow({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.summaryRow}>
+      <Text style={[theme.type.subhead, styles.summaryLabel]}>{label}</Text>
+      <Text style={[theme.type.body, styles.headerText, muted ? { color: theme.colors.textSecondary } : null]}>{value}</Text>
+    </View>
+  );
+}
+
+function StepButton({ icon, label, onPress }: { icon: 'minus' | 'plus'; label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <AppPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.step, { minHeight: theme.control.touchTarget, backgroundColor: theme.colors.accentFill, opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Feather name={icon} size={18} color={theme.colors.accentText} />
+    </AppPressable>
+  );
+}
+
 export function ProposalCard({ proposal, draft, conversationId, saving, onChange, onSave }: ProposalCardProps) {
   const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const quote = proposal.kind === 'quote';
+  const noun = quote ? 'Quote' : 'Invoice';
+  const dueLabel = quote ? 'Valid until' : 'Due date';
   const dirty = draftHasEdits(proposal, draft);
   const ready = draftReadyToSave(draft);
   const preview = useProposalPreview(conversationId, proposal, draft);
@@ -43,6 +75,12 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
   const issueError = issueDateFormatError(proposal.date, draft.issueDate) ?? fieldMessage(preview, 'date') ?? fieldMessage(preview, 'issueDate');
   const dueError = dueDateFormatError(proposal.dueDate, draft.dueDate) ?? fieldMessage(preview, 'dueDate');
   const rateError = taxRateFormatError(proposal.taxRate, draft.taxRate) ?? fieldMessage(preview, 'taxRate');
+  // Missing details are asked one at a time in the chat. A mistake in a field opens the form, so Save is never off without a reason.
+  const formatError = issueDateFormatError(proposal.date, draft.issueDate) ?? dueDateFormatError(proposal.dueDate, draft.dueDate) ?? taxRateFormatError(proposal.taxRate, draft.taxRate);
+  const mustShow = Boolean(formatError) || (preview.status === 'ready' && preview.preview.errors.length > 0 && nextGuidedQuestion(draft) === null);
+  const expanded = open || mustShow;
+  // Stays open once opened by a mistake, so correcting it does not close the form mid-typing.
+  useEffect(() => { if (mustShow) setOpen(true); }, [mustShow]);
   const updateLine = (index: number, patch: Partial<ProposalDraft['lines'][number]>) => {
     onChange({
       ...draft,
@@ -57,23 +95,27 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
           <Feather name="file-text" size={16} color={theme.colors.accentText} />
         </View>
         <View style={styles.headerText}>
-          <Text style={theme.type.headline}>Invoice draft</Text>
+          <Text style={theme.type.headline}>{noun} draft</Text>
           <Text style={theme.type.footnote}>Nothing is saved until you tap Save draft.</Text>
         </View>
         <View style={[styles.badge, { backgroundColor: ready ? theme.colors.successFill : theme.colors.warningFill }]}>
           <Text style={[theme.type.caption, { color: ready ? theme.colors.success : theme.colors.warning }]}>{ready ? 'Ready' : 'Needs details'}</Text>
         </View>
       </View>
-      <View style={[styles.customer, { backgroundColor: theme.colors.fill }]}>
-        <Feather name="user" size={15} color={theme.colors.textSecondary} />
-        <View style={styles.headerText}>
-          <Text style={theme.type.footnote}>Customer</Text>
-          <Text style={theme.type.body} accessibilityLabel={draft.customerName ? `Customer ${draft.customerName}` : 'Customer needed'}>
-            {draft.customerName ?? 'Customer needed'}
-          </Text>
-        </View>
+      <View accessibilityLabel={`${noun} summary`} style={styles.summary}>
+        <SummaryRow label="For" value={draft.customerName ?? 'Customer needed'} muted={!draft.customerName} />
+        {draft.lines.map((line, index) => (
+          <SummaryRow key={`summary-${index}`} label={index === 0 ? 'Work' : ''} value={`${line.quantity} × ${line.description || 'line'}${line.rate.trim() ? ` @ ${rateText(line.rate)}` : ' · price needed'}`} />
+        ))}
+        <SummaryRow label="GST" value={draft.taxInclusive === null ? 'Not set' : `${draft.taxRate}% ${draft.taxInclusive ? 'included' : 'added on top'}`} muted={draft.taxInclusive === null} />
+        <SummaryRow label={quote ? 'Valid to' : 'Due'} value={draft.dueDate ? dayText(draft.dueDate) : 'Not set'} muted={!draft.dueDate} />
       </View>
       {fieldMessage(preview, 'customerId') ? <Text style={[theme.type.footnote, { color: theme.colors.danger }]}>{fieldMessage(preview, 'customerId')}</Text> : null}
+      <View style={styles.actions}>
+        {draft.lines.length < 20 ? <AddLine onAdd={(line) => onChange({ ...draft, lines: [...draft.lines, line] })} /> : null}
+        {mustShow ? null : <PillButton label={open ? 'Hide details' : 'Edit details'} variant="ghost" onPress={() => setOpen((value) => !value)} />}
+      </View>
+      {expanded ? <>
       <ModernInput
         label="Issue date"
         value={draft.issueDate}
@@ -85,7 +127,7 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
         accessibilityHint={issueError ?? 'Calendar day the server uses as the invoice date'}
       />
       <ModernInput
-        label="Due date"
+        label={dueLabel}
         value={draft.dueDate}
         onChangeText={(dueDate) => onChange({ ...draft, dueDate })}
         placeholder="YYYY-MM-DD"
@@ -119,20 +161,26 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
         const lineName = line.description || `line ${index + 1}`;
         const serverLine = preview.status === 'ready' ? preview.preview.lines[index] : undefined;
         return (
-          <View key={`${line.description}-${index}`} style={[styles.line, { borderColor: theme.colors.separator }]}>
+          <View key={`line-${index}`} style={[styles.line, { borderColor: theme.colors.separator }]}>
             <ModernInput
               label={`Description ${index + 1}`}
               value={line.description}
               onChangeText={(description) => updateLine(index, { description })}
               error={fieldMessage(preview, `lines.${index}.description`)}
             />
-            <ModernInput
-              label={`Quantity for ${lineName}`}
-              value={line.quantity}
-              onChangeText={(quantity) => updateLine(index, { quantity })}
-              keyboardType="decimal-pad"
-              error={fieldMessage(preview, `lines.${index}.quantity`)}
-            />
+            <View style={styles.quantity}>
+              <StepButton icon="minus" label={`Less ${lineName}`} onPress={() => updateLine(index, { quantity: stepQuantity(line.quantity, -1) })} />
+              <View style={styles.headerText}>
+                <ModernInput
+                  label={`Quantity for ${lineName}`}
+                  value={line.quantity}
+                  onChangeText={(quantity) => updateLine(index, { quantity })}
+                  keyboardType="decimal-pad"
+                  error={fieldMessage(preview, `lines.${index}.quantity`)}
+                />
+              </View>
+              <StepButton icon="plus" label={`More ${lineName}`} onPress={() => updateLine(index, { quantity: stepQuantity(line.quantity, 1) })} />
+            </View>
             <ModernInput
               label={`Rate for ${lineName}`}
               value={line.rate}
@@ -143,6 +191,7 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
             />
             {fieldMessage(preview, `lines.${index}.itemId`) ? <Text style={[theme.type.footnote, { color: theme.colors.danger }]}>{fieldMessage(preview, `lines.${index}.itemId`)}</Text> : null}
             {priced && serverLine?.total ? <Text style={theme.type.subhead}>Line total {moneyText(serverLine.total, proposal.currency)}</Text> : null}
+            {draft.lines.length > 1 ? <PillButton label={`Remove ${lineName}`} variant="ghost" onPress={() => onChange({ ...draft, lines: draft.lines.filter((_, lineIndex) => lineIndex !== index) })} /> : null}
           </View>
         );
       })}
@@ -151,6 +200,7 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
         value={draft.notes}
         onChangeText={(notes) => onChange({ ...draft, notes })}
       />
+      </> : null}
       {priced ? (
         <View accessibilityLabel={`Total ${moneyText(priced.total, proposal.currency)}`} style={[styles.totals, { borderTopColor: theme.colors.separator }]}>
           <Text style={theme.type.subhead}>Subtotal {moneyText(priced.subtotal, proposal.currency)}</Text>
@@ -166,7 +216,7 @@ export function ProposalCard({ proposal, draft, conversationId, saving, onChange
                 ? 'Checking this edit with the server. Totals stay unconfirmed.'
                 : dirty
                   ? 'Totals stay unconfirmed.'
-                  : 'The server has not priced this invoice yet.'}
+                  : 'The total shows once the details are complete.'}
             </Text>
           )}
         </View>
@@ -204,7 +254,12 @@ const styles = StyleSheet.create({
   headerIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   headerText: { flex: 1, gap: 2 },
   badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  customer: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  summary: { gap: 6 },
+  summaryRow: { flexDirection: 'row', gap: 10 },
+  summaryLabel: { width: 64 },
+  actions: { gap: 8 },
+  quantity: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  step: { width: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   gst: { gap: 8 },
   line: { gap: 8, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
   totals: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 2 },

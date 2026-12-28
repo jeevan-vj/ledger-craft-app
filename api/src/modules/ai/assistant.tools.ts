@@ -1,22 +1,23 @@
 import { assistantProposalSchema, type AssistantPart, type AssistantProposal } from '@ledgercraft/contracts';
 import { z } from 'zod';
 import type { Database } from '../../db/client';
-import { organisationLocalizationSettings } from '../../db/schema/currency';
-import { eq } from 'drizzle-orm';
-import { DEFAULT_ORGANISATION_TIMEZONE, localDateIn } from '../accounting/organisation-date';
 import * as customersRepo from '../customers/customers.repository';
 import * as itemsRepo from '../items/items.repository';
-import * as invoicesRepo from '../invoices/invoices.repository';
 import * as profileRepo from '../business-profile/business-profile.repository';
-import { decimal, roundMoney } from '../invoices/money';
+import { decimal } from '../invoices/money';
 import { resolveDocumentCurrency } from '../currency/currency.service';
 import type { AssistantToolCall, AssistantToolDefinition } from './assistant.config';
-import { resolveRelativeDate } from './assistant.dates';
+import { ACTION_TOOL_DEFINITIONS, executeActionTool, lastInvoiceFor } from './assistant.actions';
+import { ownersCustomer, type OwnerWords } from './assistant.customer';
+import { addCalendarDays, resolveRelativeDate } from './assistant.dates';
+import { clip, clock, customerPicks, findByName, itemPicks, itemSummary, amountText, proposalReplies, receivableLabel, receivables, replies, type ToolResult } from './assistant.parts';
 import { pricedTotals } from './assistant.proposal';
 import { FINANCIAL_REPORT_TOOL_PARAMETERS, financialReportTool } from './assistant.reports';
 
 const decimalText = z.preprocess((value) => (
-  typeof value === 'number' && Number.isFinite(value) ? String(value) : value
+  typeof value === 'number' && Number.isFinite(value) ? String(value)
+    // "$1,250.00" is the same price as "1250.00".
+    : typeof value === 'string' ? value.trim().replace(/^\$\s*/, '').replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1') : value
 ), z.string().regex(/^\d+(\.\d+)?$/));
 const taxFlag = z.preprocess((value) => {
   if (value === 'true') return true;
@@ -24,10 +25,13 @@ const taxFlag = z.preprocess((value) => {
   return value;
 }, z.boolean());
 /** An empty query lists the first few records so the owner can pick by tapping. */
-const querySchema = z.object({ query: z.string().trim().max(80).default('') });
+const purposeSchema = z.enum(['invoice', 'quote']).catch('invoice').default('invoice');
+const querySchema = z.object({ query: z.string().trim().max(80).default(''), purpose: purposeSchema });
+/** `customerId` comes only from a tapped picker row, so two customers with one name stay apart. */
+const customerSearchSchema = querySchema.extend({ query: z.string().trim().max(200).default(''), customerId: z.string().uuid().optional() });
 const lineSchema = z.object({
   description: z.string().trim().min(1).max(200),
-  quantity: decimalText,
+  quantity: decimalText.default('1'),
   itemId: z.string().uuid().optional(),
   itemQuery: z.string().trim().min(1).max(80).optional(),
   rate: decimalText.optional(),
@@ -36,10 +40,12 @@ const prepareSchema = z.object({
   customerId: z.string().uuid().optional(),
   customerQuery: z.string().trim().min(1).max(80).optional(),
   dueDate: z.string().trim().min(1).max(40).optional(),
+  validUntil: z.string().trim().min(1).max(40).optional(),
   taxInclusive: taxFlag.optional(),
   notes: z.string().max(1000).optional(),
   lines: z.array(lineSchema).min(1).max(20),
 });
+type PrepareInput = z.infer<typeof prepareSchema>;
 const invoiceLineParameters = {
   type: 'object',
   properties: {
@@ -57,12 +63,12 @@ export const ASSISTANT_TOOL_DEFINITIONS: readonly AssistantToolDefinition[] = [
   {
     name: 'search_customers',
     description: 'Find customers in this business by name. Pass an empty query to show the owner a customer picker.',
-    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Part of the customer name, or "" to list customers.' } }, additionalProperties: false },
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Part of the customer name, or "" to list customers.' }, purpose: { type: 'string', enum: ['invoice', 'quote'], description: 'What the owner is making. Default invoice.' } }, additionalProperties: false },
   },
   {
     name: 'search_catalogue',
     description: 'Find catalogue items and their saved prices. Pass an empty query to show the owner an item picker. Do not invent a price.',
-    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Part of the item name, or "" to list items.' } }, additionalProperties: false },
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'Part of the item name, or "" to list items.' }, purpose: { type: 'string', enum: ['invoice', 'quote'], description: 'What the owner is making. Default invoice.' } }, additionalProperties: false },
   },
   {
     name: 'prepare_invoice_proposal',
@@ -81,6 +87,29 @@ export const ASSISTANT_TOOL_DEFINITIONS: readonly AssistantToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'prepare_quote_proposal',
+    description: 'Call this to prepare a quote or estimate. Same lines and GST rules as an invoice. validUntil is optional: the business default is used when the owner gives none. This does not save or send.',
+    parameters: {
+      type: 'object',
+      properties: {
+        customerQuery: { type: 'string', description: 'Customer name when the id is not known.' },
+        customerId: { type: 'string', description: 'Customer id from an earlier search or quick pick.' },
+        validUntil: { type: 'string', description: 'Last day the quote is valid, as YYYY-MM-DD or a phrase such as in 2 weeks.' },
+        taxInclusive: { type: 'boolean', description: 'True when the price includes GST. False when the price is plus GST.' },
+        notes: { type: 'string' },
+        lines: { type: 'array', description: 'One entry for each line the user asked for.', items: invoiceLineParameters },
+      },
+      required: ['lines'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'repeat_last_invoice',
+    description: 'Prepare a new invoice with the same lines and prices as the last one for a customer ("same as last time", "invoice Sarah again"). This does not save or send.',
+    parameters: { type: 'object', properties: { customerQuery: { type: 'string', description: 'Customer name. Omit it when the owner named nobody.' } }, additionalProperties: false },
+  },
+  ...ACTION_TOOL_DEFINITIONS,
   { name: 'list_outstanding', description: 'Read outstanding invoice balances for this business, overdue first. This does not change records.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'get_business_summary', description: 'Read a summary of money owed, overdue balances, drafts, and sent and paid invoices for this business. This does not change records.', parameters: { type: 'object', properties: {}, additionalProperties: false } },
   {
@@ -94,142 +123,6 @@ const ALLOWED = new Set(ASSISTANT_TOOL_DEFINITIONS.map((tool) => tool.name));
 
 export function isAllowedTool(name: string): boolean {
   return ALLOWED.has(name);
-}
-
-export type ToolResult = {
-  modelContent: unknown;
-  parts: AssistantPart[];
-  proposal?: AssistantProposal;
-  /** Shown only when nothing else in the turn already covers it (a single search match). */
-  summary?: AssistantPart;
-};
-
-function clip(value: string): string {
-  const trimmed = value.trim().slice(0, 200);
-  return trimmed || 'Item';
-}
-
-function matches(query: string, name: string): boolean {
-  return name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-}
-
-async function clock(tx: Database, organisationId: string, now: Date) {
-  const [settings] = await tx.select({
-    timezone: organisationLocalizationSettings.timezone,
-    baseCurrency: organisationLocalizationSettings.baseCurrency,
-  }).from(organisationLocalizationSettings)
-    .where(eq(organisationLocalizationSettings.organisationId, organisationId))
-    .limit(1);
-  const timeZone = settings?.timezone ?? DEFAULT_ORGANISATION_TIMEZONE;
-  return { timeZone, today: localDateIn(now, timeZone), currency: settings?.baseCurrency ?? 'NZD' };
-}
-
-function subtitle(value: string | null | undefined): { subtitle?: string } {
-  const trimmed = (value ?? '').trim().slice(0, 120);
-  return trimmed ? { subtitle: trimmed } : {};
-}
-
-/** "$95.00 / hr" for a priced item, nothing for an unpriced one. */
-function itemPriceText(item: { salePrice: string | null; unit: string | null }): string | null {
-  if (!item.salePrice) return null;
-  return `$${roundMoney(item.salePrice)}${item.unit?.trim() ? ` / ${item.unit.trim().slice(0, 20)}` : ''}`;
-}
-
-type CustomerRow = { id: string; name: string; email?: string | null };
-type ItemRow = { id: string; name: string; salePrice: string | null; unit: string | null };
-
-export const NEW_CUSTOMER_ROW = { action: 'new_customer', label: '+ New customer' } as const;
-export const CUSTOM_ITEM_ROW = { action: 'custom_item', label: '+ Custom item' } as const;
-
-function customerPicks(rows: readonly CustomerRow[], prompt: string): AssistantPart {
-  return {
-    type: 'quick_picks',
-    field: 'customerId',
-    prompt,
-    options: rows.slice(0, 8).map((row) => ({ id: row.id, label: clip(row.name), ...subtitle(row.email) })),
-    allowCustom: { ...NEW_CUSTOMER_ROW },
-  };
-}
-
-function itemPicks(rows: readonly ItemRow[], prompt: string): AssistantPart {
-  return {
-    type: 'quick_picks',
-    field: 'itemId',
-    prompt,
-    options: rows.slice(0, 8).map((row) => ({ id: row.id, label: clip(row.name), ...subtitle(itemPriceText(row)) })),
-    allowCustom: { ...CUSTOM_ITEM_ROW },
-  };
-}
-
-function replies(...items: Array<[label: string, message: string, mode?: 'send' | 'prefill']>): AssistantPart {
-  return { type: 'suggested_replies', replies: items.map(([label, message, mode = 'send']) => ({ label, message, mode })) };
-}
-
-/** The tappable answers for the first thing a needs-input proposal still lacks. */
-export function proposalReplies(missing: readonly string[]): AssistantPart | null {
-  if (missing.includes('taxInclusive')) return replies(['Plus GST', 'Plus GST'], ['Including GST', 'Including GST']);
-  if (missing.includes('dueDate')) return replies(['Due in 7 days', 'Due in 7 days'], ['Due in 14 days', 'Due in 14 days'], ['Due Friday', 'Due Friday']);
-  if (missing.some((field) => /^lines\.\d+\.rate$/.test(field))) return replies(['Set price…', 'At $', 'prefill']);
-  return null;
-}
-
-function itemSummary(item: { name: string; salePrice: string | null; unit: string | null }): string {
-  if (!item.salePrice) return `Found item **${item.name}** (no saved price).`;
-  return `Found item **${item.name}** ($${roundMoney(item.salePrice)}${item.unit ? ` / ${clip(item.unit)}` : ''}).`;
-}
-
-const CLOSED_STATUSES = new Set<string>(['draft', 'cancelled', 'void', 'paid']);
-
-type InvoiceRow = Awaited<ReturnType<typeof invoicesRepo.listInvoices>>[number];
-type Receivable = { invoice: InvoiceRow; customerName: string; overdue: boolean };
-
-function sumBalances(rows: readonly Receivable[]): string | null {
-  const currencies = new Set(rows.map((row) => row.invoice.currency));
-  if (currencies.size !== 1) return null;
-  return roundMoney(rows.reduce((sum, row) => sum.add(row.invoice.balanceDue), decimal(0)));
-}
-
-/** Open receivables only: issued, not paid, cancelled, or void, with a balance left. Read-only. */
-async function receivables(tx: Database, organisationId: string, now: Date) {
-  const invoices = await invoicesRepo.listInvoices(tx, organisationId);
-  const customers = await customersRepo.listCustomers(tx, organisationId);
-  const { today } = await clock(tx, organisationId, now);
-  const names = new Map(customers.map((customer) => [customer.id, customer.name]));
-  const open: Receivable[] = invoices
-    .filter((invoice) => !CLOSED_STATUSES.has(invoice.status) && decimal(invoice.balanceDue).compare(0) > 0)
-    .map((invoice) => ({
-      invoice,
-      customerName: clip(names.get(invoice.customerId) ?? invoice.customerName ?? 'Customer'),
-      overdue: invoice.dueDate < today,
-    }))
-    .sort((a, b) => (a.overdue === b.overdue
-      ? a.invoice.dueDate.localeCompare(b.invoice.dueDate)
-      : a.overdue ? -1 : 1));
-  const overdue = open.filter((row) => row.overdue);
-  return {
-    invoices,
-    open,
-    overdue,
-    currencies: [...new Set(open.map((row) => row.invoice.currency))],
-    overdueCurrencies: [...new Set(overdue.map((row) => row.invoice.currency))],
-    total: sumBalances(open),
-    overdueTotal: overdue.length ? sumBalances(overdue) : null,
-  };
-}
-
-function receivableLabel(row: Receivable): string {
-  const base = `${row.invoice.invoiceNumber} · ${row.customerName} · ${roundMoney(row.invoice.balanceDue)} ${row.invoice.currency}`;
-  const suffix = row.overdue ? ' (Overdue)' : '';
-  return base.length + suffix.length <= 80 ? `${base}${suffix}` : `${base.slice(0, 79 - suffix.length)}…${suffix}`;
-}
-
-function countText(count: number): string {
-  return `${count} ${count === 1 ? 'invoice' : 'invoices'}`;
-}
-
-function amountText(count: number, total: string | null, currencies: readonly string[], empty: string): string {
-  if (count === 0) return empty;
-  return total ? `${countText(count)} · ${total} ${currencies[0]}` : `${countText(count)} in more than one currency`;
 }
 
 async function businessSummary(tx: Database, organisationId: string, now: Date): Promise<ToolResult> {
@@ -260,30 +153,43 @@ async function businessSummary(tx: Database, organisationId: string, now: Date):
       ...book.overdue.slice(0, 5).map((row) => ({ type: 'link' as const, href: `/invoices/${row.invoice.id}`, label: receivableLabel(row) })),
       { type: 'link', href: '/invoices', label: 'Invoices' },
       { type: 'link', href: '/reports', label: 'Reports' },
-      replies(['Who owes me money?', 'Who owes me money?'], ['Draft an invoice', 'Draft an invoice']),
+      book.overdue.length
+        ? replies(['Remind overdue customers', 'Send a payment reminder for overdue invoices'], ['Who owes me money?', 'Who owes me money?'], ['Draft an invoice', 'Draft an invoice'])
+        : replies(['Who owes me money?', 'Who owes me money?'], ['Draft an invoice', 'Draft an invoice']),
     ],
   };
+}
+
+/** Models often send null or "" for a field they mean to leave out. */
+function withoutBlanks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutBlanks);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([, entry]) => entry !== null && entry !== '')
+    .map(([key, entry]) => [key, withoutBlanks(entry)]));
 }
 
 export async function executeAssistantTool(
   tx: Database,
   organisationId: string,
-  call: AssistantToolCall,
+  request: AssistantToolCall,
   now: Date,
+  owner?: OwnerWords,
 ): Promise<ToolResult> {
+  const call = { ...request, arguments: withoutBlanks(request.arguments) };
   if (call.name === 'search_customers') {
-    const parsed = querySchema.safeParse(call.arguments ?? {});
+    const parsed = customerSearchSchema.safeParse(call.arguments ?? {});
     if (!parsed.success) return { modelContent: { error: 'invalid_arguments' }, parts: [] };
-    const query = parsed.data.query;
+    const { query, purpose, customerId } = parsed.data;
     const all = await customersRepo.listCustomers(tx, organisationId);
     if (!query) {
       const listed = all.slice(0, 8);
       return {
         modelContent: { matches: listed.map((customer) => ({ id: customer.id, label: clip(customer.name) })), listedAll: true },
-        parts: listed.length ? [customerPicks(listed, 'Who is this invoice for?')] : [{ type: 'new_customer', name: '' }],
+        parts: listed.length ? [customerPicks(listed, `Who is this ${purpose} for?`)] : [{ type: 'new_customer', name: '' }],
       };
     }
-    const matchesFound = all.filter((customer) => matches(query, customer.name)).slice(0, 8);
+    const matchesFound = all.some((row) => row.id === customerId) ? all.filter((row) => row.id === customerId) : findByName(all, query);
     const options = matchesFound.map((customer) => ({ id: customer.id, label: clip(customer.name) }));
     let parts: AssistantPart[] = [];
     if (options.length > 1) parts = [customerPicks(matchesFound, 'Which customer?')];
@@ -303,21 +209,21 @@ export async function executeAssistantTool(
   if (call.name === 'search_catalogue') {
     const parsed = querySchema.safeParse(call.arguments ?? {});
     if (!parsed.success) return { modelContent: { error: 'invalid_arguments' }, parts: [] };
-    const query = parsed.data.query;
+    const { query, purpose } = parsed.data;
     const active = (await itemsRepo.listItems(tx, organisationId)).filter((item) => item.isActive);
     if (!query) {
       const listed = active.slice(0, 8);
       return {
         modelContent: { matches: listed.map((item) => ({ id: item.id, name: clip(item.name), salePrice: item.salePrice, unit: item.unit })), listedAll: true },
         parts: listed.length
-          ? [itemPicks(listed, 'What are you invoicing for?')]
+          ? [itemPicks(listed, itemPrompt(purpose))]
           : [
-            { type: 'text', text: 'What are you invoicing for? Type the work, for example **2 hours labour at $95**.' },
+            { type: 'text', text: `${itemPrompt(purpose)} Type the work, for example **2 hours labour at $95**.` },
             replies(['Type the work…', 'For ', 'prefill']),
           ],
       };
     }
-    const matchesFound = active.filter((item) => matches(query, item.name)).slice(0, 8);
+    const matchesFound = findByName(active, query);
     const options = matchesFound.map((item) => ({ id: item.id, name: clip(item.name), salePrice: item.salePrice, unit: item.unit }));
     return {
       modelContent: { matches: options },
@@ -345,7 +251,12 @@ export async function executeAssistantTool(
         ...(open.length
           ? open.slice(0, 8).map((row) => ({ type: 'link' as const, href: `/invoices/${row.invoice.id}`, label: receivableLabel(row) }))
           : [{ type: 'link' as const, href: '/invoices', label: 'Invoices' }]),
-        replies(['Business summary', 'Give me a business summary'], ['Draft an invoice', 'Draft an invoice']),
+        replies(
+          ...(book.overdue.length ? [['Remind overdue customers', 'Send a payment reminder for overdue invoices'] as [string, string]] : []),
+          ...(open.length ? [['Record a payment', 'Record a payment'] as [string, string]] : []),
+          ['Business summary', 'Give me a business summary'],
+          ['Draft an invoice', 'Draft an invoice'],
+        ),
       ],
     };
   }
@@ -354,7 +265,11 @@ export async function executeAssistantTool(
 
   if (call.name === 'get_financial_report') return financialReportTool(tx, organisationId, call.arguments, now);
 
-  if (call.name === 'prepare_invoice_proposal') return prepareProposal(tx, organisationId, call.arguments, now);
+  if (call.name === 'prepare_invoice_proposal') return prepareProposal(tx, organisationId, call.arguments, now, 'invoice', [], owner);
+  if (call.name === 'prepare_quote_proposal') return prepareProposal(tx, organisationId, call.arguments, now, 'quote', [], owner);
+  if (call.name === 'repeat_last_invoice') return repeatLastInvoice(tx, organisationId, call.arguments, now);
+  const action = await executeActionTool(tx, organisationId, call, now);
+  if (action) return action;
   return { modelContent: { error: 'unknown_tool' }, parts: [] };
 }
 
@@ -364,10 +279,77 @@ function moneyText(value: string): string {
   return `${whole}.${fraction.padEnd(2, '0')}`;
 }
 
-async function prepareProposal(tx: Database, organisationId: string, args: unknown, now: Date): Promise<ToolResult> {
+export function itemPrompt(kind: 'invoice' | 'quote'): string {
+  return kind === 'quote' ? 'What are you quoting for?' : 'What are you invoicing for?';
+}
+
+/** Asks for the first missing detail in plain words. Everything else stays on the card. */
+function missingQuestion(kind: 'invoice' | 'quote', missing: readonly string[], lines: AssistantProposal['lines']): string {
+  if (missing.includes('customer')) return `Who is this ${kind} for?`;
+  if (missing.includes('taxInclusive')) return 'Is the price plus GST, or does it include GST?';
+  if (missing.includes('dueDate')) return 'When is it due?';
+  const line = lines.find((row) => row.missing.length > 0);
+  return line ? `What do you charge for **${line.description.slice(0, 120)}**?` : `Some ${kind} details are still missing.`;
+}
+
+type LineExtras = ReadonlyArray<{ unit?: string | null; taxCode?: AssistantProposal['lines'][number]['taxCode'] }>;
+
+async function repeatLastInvoice(tx: Database, organisationId: string, args: unknown, now: Date): Promise<ToolResult> {
+  const parsed = z.object({ customerQuery: z.string().trim().min(1).max(200).optional() }).safeParse(args ?? {});
+  if (!parsed.success) return { modelContent: { error: 'invalid_arguments' }, parts: [] };
+  const found = await lastInvoiceFor(tx, organisationId, parsed.data.customerQuery);
+  if (!('invoice' in found)) return found;
+  const { invoice } = found;
+  const profile = await profileRepo.getBusinessProfile(tx, organisationId);
+  const taxRate = profile?.defaultTaxRate ?? '0';
+  const { today, currency } = await clock(tx, organisationId, now);
+  const label = `${invoice.invoiceNumber} · ${clip(invoice.customerName ?? 'Customer')}`.slice(0, 80);
+  // A proposal has one GST rate and the business currency. Anything richer is copied from the invoice itself.
+  const copyable = invoice.currency === currency
+    && invoice.items.length > 0 && invoice.items.length <= 20
+    && invoice.items.every((line) => (line.taxes?.length ?? 0) <= 1
+      && decimal(line.taxes?.[0]?.rate ?? taxRate).compare(taxRate) === 0
+      && decimal(line.discountValue ?? '0').compare(0) === 0);
+  if (!copyable) {
+    return {
+      modelContent: { error: 'not_copyable', invoiceNumber: invoice.invoiceNumber },
+      parts: [
+        { type: 'text', text: `**${invoice.invoiceNumber}** has its own currency, line discounts or GST rates, so copy it from the invoice itself.` },
+        { type: 'link', href: `/invoices/${invoice.id}`, label },
+      ],
+    };
+  }
+  const termDays = Math.max(0, Math.round((Date.parse(invoice.dueDate) - Date.parse(invoice.date)) / 86_400_000));
+  const result = await prepareProposal(tx, organisationId, {
+    customerId: invoice.customerId,
+    dueDate: addCalendarDays(today, Number.isFinite(termDays) ? termDays : 0),
+    taxInclusive: invoice.taxInclusive,
+    lines: invoice.items.map((line) => ({ description: clip(line.description), quantity: line.quantity, rate: line.rate })),
+  }, now, 'invoice', invoice.items.map((line) => ({ unit: line.unit, taxCode: line.taxCode ?? undefined })));
+  const extras = decimal(invoice.discount ?? '0').compare(0) !== 0
+    || decimal(invoice.discountPercent ?? '0').compare(0) !== 0
+    || decimal(invoice.additionalChargesTotal ?? invoice.additionalCharges ?? '0').compare(0) !== 0;
+  return {
+    ...result,
+    parts: [
+      { type: 'text', text: `Copied from **${invoice.invoiceNumber}**.${extras ? ' Its discount and extra charges were not copied.' : ''}` },
+      ...result.parts,
+    ],
+  };
+}
+
+async function prepareProposal(
+  tx: Database,
+  organisationId: string,
+  args: unknown,
+  now: Date,
+  kind: 'invoice' | 'quote',
+  extras: LineExtras = [],
+  owner?: OwnerWords,
+): Promise<ToolResult> {
   const parsed = prepareSchema.safeParse(args);
   if (!parsed.success) return { modelContent: { error: 'invalid_arguments' }, parts: [] };
-  const input = parsed.data;
+  const input: PrepareInput = parsed.data;
   const { timeZone, today, currency } = await clock(tx, organisationId, now);
   const profile = await profileRepo.getBusinessProfile(tx, organisationId);
   const taxRate = profile?.defaultTaxRate && /^\d+(\.\d+)?$/.test(profile.defaultTaxRate) ? profile.defaultTaxRate : '0';
@@ -378,38 +360,46 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
 
   let customerId: string | null = null;
   let customerName: string | null = null;
-  if (input.customerId) {
-    const customer = customers.find((row) => row.id === input.customerId);
-    if (!customer) {
-      return { modelContent: { error: 'not_found' }, parts: [{ type: 'text', text: 'That customer is not in this business.' }] };
-    }
-    customerId = customer.id;
-    customerName = clip(customer.name);
+  const byId = input.customerId ? customers.find((row) => row.id === input.customerId) : undefined;
+  if (input.customerId && !byId) {
+    return { modelContent: { error: 'not_found' }, parts: [{ type: 'text', text: 'That customer is not in this business.' }] };
+  }
+  const found = byId ? [byId] : input.customerQuery ? findByName(customers, input.customerQuery) : [];
+  // Several matches are narrowed only by a tap or the draft, never by the model.
+  const checked = owner && (found.length === 1 || !input.customerQuery || found.some((row) => row.id === owner.pickedId))
+    ? ownersCustomer(found.length === 1 ? found[0] : undefined, customers, owner)
+    : found.length === 1 ? { customer: found[0] } : {};
+  if (checked.customer) {
+    customerId = checked.customer.id;
+    customerName = clip(checked.customer.name);
+  } else if (checked.ask ?? found.length > 1) {
+    parts.push(customerPicks(checked.ask ?? found, 'Which customer?'));
   } else if (input.customerQuery) {
-    const found = customers.filter((row) => matches(input.customerQuery!, row.name)).slice(0, 8);
-    if (found.length === 1) {
-      customerId = found[0].id;
-      customerName = clip(found[0].name);
-    } else if (found.length > 1) {
-      parts.push(customerPicks(found, 'Which customer?'));
-    } else {
-      parts.push({ type: 'new_customer', name: clip(input.customerQuery) });
-    }
+    parts.push({ type: 'new_customer', name: clip(input.customerQuery) });
+  } else {
+    parts.push(customers.length ? customerPicks(customers, `Who is this ${kind} for?`) : { type: 'new_customer', name: '' });
   }
 
   const missing: string[] = [];
   if (!taxSpecified) missing.push('taxInclusive');
   if (!customerId) missing.push('customer');
-  const dueDate = input.dueDate ? resolveRelativeDate(input.dueDate, now, timeZone) : null;
+  const statedDate = kind === 'quote' ? input.validUntil ?? input.dueDate : input.dueDate;
+  const resolvedDate = statedDate ? resolveRelativeDate(statedDate, now, timeZone) : null;
+  // A quote always has a last valid day, so the business default stands in for one nobody gave.
+  const dueDate = kind === 'quote' && (!resolvedDate || resolvedDate < today)
+    ? addCalendarDays(today, profile?.quoteValidityDays ?? 30)
+    : resolvedDate;
   if (!dueDate || dueDate < today) missing.push('dueDate');
 
   const lines = input.lines.map((line, index) => {
     let item = line.itemId ? items.find((row) => row.id === line.itemId && row.isActive) : undefined;
     let ambiguous = false;
-    if (!line.itemId && line.itemQuery) {
-      const found = items.filter((row) => row.isActive && matches(line.itemQuery!, row.name)).slice(0, 8);
+    // With no price given, the work itself is looked up in the price list.
+    const query = line.itemQuery ?? (line.rate ? undefined : line.description.slice(0, 80));
+    if (!line.itemId && query) {
+      const found = findByName(items.filter((row) => row.isActive), query);
       if (found.length === 1) item = found[0];
-      else if (found.length > 1) {
+      else if (found.length > 1 && !line.rate) {
         ambiguous = true;
         parts.push(itemPicks(found, 'Which item?'));
       }
@@ -417,11 +407,11 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
     const lineMissing: string[] = [];
     let rate: string | null = null;
     // A rate the user stated wins over the catalogue price; the matched item
-    // only supplies the price when none was given. An ambiguous item match
-    // still blocks the line until the user picks one.
+    // only supplies the price when none was given, so an ambiguous match only
+    // blocks a line with no price.
     if (line.itemId && !item) lineMissing.push('item');
-    else if (ambiguous) lineMissing.push('rate');
     else if (line.rate) rate = moneyText(line.rate);
+    else if (ambiguous) lineMissing.push('rate');
     else if (item?.salePrice) rate = item.salePrice;
     else lineMissing.push('rate');
     if (lineMissing.length) missing.push(`lines.${index}.${lineMissing[0]}`);
@@ -429,10 +419,12 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
       description: line.description,
       quantity: line.quantity,
       rate,
-      unit: item?.unit ?? null,
+      unit: (item?.unit ?? extras[index]?.unit)?.trim().slice(0, 20) || null,
       itemId: item?.id ?? null,
       missing: lineMissing,
-      ...(decimal(taxRate).compare('15') === 0 ? { taxCode: 'standard_15' as const } : {}),
+      ...(extras[index]?.taxCode
+        ? { taxCode: extras[index].taxCode }
+        : decimal(taxRate).compare('15') === 0 ? { taxCode: 'standard_15' as const } : {}),
     };
   });
 
@@ -450,7 +442,7 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
     : null;
   const proposal = assistantProposalSchema.parse({
     id: crypto.randomUUID(),
-    kind: 'invoice',
+    kind,
     status,
     customerId,
     customerName,
@@ -465,12 +457,16 @@ async function prepareProposal(tx: Database, organisationId: string, args: unkno
     totals,
     actions: { saveDraft: true, send: false },
   });
-  parts.push({ type: 'text', text: status === 'ready' ? 'Review this invoice. Nothing is saved until you tap Save draft.' : 'Some invoice details are still missing.' });
+  const asking = parts.some((part) => part.type === 'quick_picks' || part.type === 'new_customer');
+  // A picker already asks its own question, so nothing else is asked until it is answered.
+  if (status === 'ready') parts.push({ type: 'text', text: `Review this ${kind}. Nothing is saved until you tap Save draft.` });
+  else if (!asking) parts.push({ type: 'text', text: missingQuestion(kind, missing, lines) });
   parts.push({ type: 'proposal', proposal });
-  const next = status === 'needs_input' ? proposalReplies(missing) : null;
+  const next = status === 'needs_input' && !asking ? proposalReplies(missing) : null;
   if (next) parts.push(next);
   return {
     modelContent: {
+      kind,
       status,
       customerId,
       dueDate: proposal.dueDate,

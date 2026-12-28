@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantCardKey,
+  assistantReminderHtml,
+  saveAssistantExpenseRequestSchema,
   assistantPartSchema,
   assistantQuickPickSchema,
   assistantStreamEventSchema,
@@ -211,5 +214,35 @@ describe('assistant contracts', () => {
       conversationId: '33333333-3333-4333-8333-333333333333',
       parts: [{ type: 'proposal', proposal: { ...proposal, actions: { saveDraft: true, send: true } } }],
     }).success).toBe(false);
+  });
+
+  it('accepts a prepared card of each kind and nothing that says it already acted', () => {
+    const id = '33333333-3333-4333-8333-333333333333';
+    const invoice = { invoiceId: id, invoiceNumber: 'INV-1', customerName: 'Sarah', balanceDue: '100.00', currency: 'NZD' };
+    const cards = [
+      { kind: 'expense', description: null, amount: null, date: '2026-11-09', vendorName: null, currency: 'NZD', gst: null, gstRate: '15', categoryId: null, categories: [] },
+      { kind: 'payment', ...invoice, amount: '40.50', date: '2026-11-09' },
+      { kind: 'reminder', ...invoice, customerEmail: null, dueDate: '2026-11-01', daysOverdue: 8, subject: 'Reminder', message: 'Hi' },
+      { kind: 'invoice', invoiceId: id },
+    ];
+    for (const card of cards) {
+      expect(assistantPartSchema.safeParse({ type: 'card', id, card }).success).toBe(true);
+      expect(assistantPartSchema.safeParse({ type: 'card', id, card: { ...card, sent: true } }).success).toBe(false);
+    }
+    expect(assistantPartSchema.safeParse({ type: 'card', id, card: { ...cards[1], amount: '40.505' } }).success).toBe(false);
+    expect(assistantPartSchema.safeParse({ type: 'card', id, card: { ...cards[1], date: '2026-02-31' } }).success).toBe(false);
+  });
+
+  it('escapes a reminder before it becomes an email body', () => {
+    expect(assistantReminderHtml('Hi <b>Sarah</b>,\n\nLine one\nLine "two" & more ')).toBe('<p>Hi &lt;b&gt;Sarah&lt;/b&gt;,</p><p>Line one<br>Line &quot;two&quot; &amp; more</p>');
+    expect(assistantCardKey('abc')).toBe('assistant-card-abc');
+  });
+
+  it('needs an answer about GST before an expense can be saved, and takes no client tax amount', () => {
+    const expense = { description: 'Fuel', amount: '45', date: '2026-11-09', vendorName: null, categoryId: null, gst: 'included' };
+    expect(saveAssistantExpenseRequestSchema.safeParse(expense).success).toBe(true);
+    expect(saveAssistantExpenseRequestSchema.safeParse({ ...expense, gst: null }).success).toBe(false);
+    expect(saveAssistantExpenseRequestSchema.safeParse({ ...expense, amount: '0' }).success).toBe(false);
+    expect(saveAssistantExpenseRequestSchema.safeParse({ ...expense, taxAmount: '5' }).success).toBe(false);
   });
 });

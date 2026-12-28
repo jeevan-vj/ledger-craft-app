@@ -331,6 +331,47 @@ const FOLLOW_UPS: Record<FinancialReportKind, Array<[label: string, message: str
   overview: [['Profit & Loss', 'Show my profit and loss this month'], ['GST summary', 'Show my GST summary'], ['Aged receivables', 'Show my aged receivables']],
 };
 
+/** What each follow-up chip asks for, so a tap runs the report without the model. */
+const COMMAND_ARGS: Record<string, { report: FinancialReportKind; period?: FinancialPeriod }> = {
+  'show my profit and loss this month': { report: 'profit_loss', period: 'this_month' },
+  'show my profit and loss for last month': { report: 'profit_loss', period: 'last_month' },
+  'show my cash flow this month': { report: 'cash_flow', period: 'this_month' },
+  'show my gst summary': { report: 'gst_summary' },
+  'show my gst summary for last month': { report: 'gst_summary', period: 'last_month' },
+  'show my trial balance': { report: 'trial_balance' },
+  'show my balance sheet': { report: 'balance_sheet' },
+  'show my aged receivables': { report: 'aged_receivables' },
+  'show my aged payables': { report: 'aged_payables' },
+  'give me a financial overview': { report: 'overview' },
+};
+
+export function financialReportCommand(message: string): { report: FinancialReportKind; period?: FinancialPeriod } | null {
+  return COMMAND_ARGS[message.toLowerCase()] ?? null;
+}
+
+const REPORT_WORDS: ReadonlyArray<[RegExp, FinancialReportKind]> = [
+  [/\bgst\b.*\b(?:reports?|returns?|summary|owe|owing|due|pay|position)\b|\b(?:reports?|returns?|summary|owe|pay)\b.*\bgst\b/i, 'gst_summary'],
+  [/\bprofit\b|\bp\s*&\s*l\b|\bnet income\b|\bincome (?:statement|report)\b/i, 'profit_loss'],
+  [/\bbalance sheet\b/i, 'balance_sheet'],
+  [/\bcash\s*flow\b/i, 'cash_flow'],
+  [/\btrial balance\b/i, 'trial_balance'],
+];
+const REPORT_PERIODS: ReadonlyArray<[RegExp, FinancialPeriod]> = [
+  [/\blast month\b/i, 'last_month'],
+  [/\bthis month\b/i, 'this_month'],
+  [/\bthis quarter\b/i, 'this_quarter'],
+  [/\b(?:this|financial|tax|current) year\b/i, 'financial_year'],
+];
+
+/** A plainly worded report request. A period it cannot name exactly is left alone, never swapped for another. */
+export function reportIntent(message: string): { report: FinancialReportKind; period?: FinancialPeriod } | null {
+  const report = REPORT_WORDS.find(([pattern]) => pattern.test(message))?.[1];
+  if (!report || /\b(?:invoice|quote|bill|charge)\b/i.test(message)) return null;
+  const period = REPORT_PERIODS.find(([pattern]) => pattern.test(message))?.[1];
+  if (!period && /\b(?:last|previous|week|today|yesterday|since|between|from|january|february|march|april|may|june|july|august|september|october|november|december|(?:19|20)\d\d)\b/i.test(message)) return null;
+  return { report, ...(period ? { period } : {}) };
+}
+
 function followUps(report: FinancialReportKind): AssistantPart {
   return { type: 'suggested_replies', replies: FOLLOW_UPS[report].map(([label, message]) => ({ label, message, mode: 'send' as const })) };
 }

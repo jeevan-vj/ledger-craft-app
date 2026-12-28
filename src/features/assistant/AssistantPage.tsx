@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, History, MessageSquarePlus, Square, Trash2 } from 'lucide-react';
-import type { AssistantConversationSummary, AssistantPart, AssistantProposal, AssistantTurnRequest } from '@ledgercraft/contracts';
+import type { AssistantConversationSummary, AssistantPart, AssistantProposal, AssistantSuggestedReply, AssistantTurnRequest } from '@ledgercraft/contracts';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/context/StableAuthContext';
 import { conversationsApi } from '@/features/conversations/api/conversationsApi';
-import { AssistantApiError, AssistantTurnPending, askAssistant, cancelAssistantTurn, getAssistantTurn, listAssistantConversations, saveAssistantDraft } from './assistantApi';
+import { AssistantApiError, AssistantTurnPending, askAssistant, cancelAssistantTurn, getAssistantStarters, getAssistantTurn, listAssistantConversations, saveAssistantDraft } from './assistantApi';
 import { applyAssistantStreamEvent } from './assistantStream';
 import { readAssistantFailure } from './assistantFailure';
-import { canSaveDraft, draftFromProposal, editsForSave, proposalIsDirty, type ProposalDraft } from './assistantDraft';
+import { canSaveDraft, carryEdits, draftFromProposal, editsForSave, pickedCustomer, proposalIsDirty, type ProposalDraft } from './assistantDraft';
 import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, readProposalEdits, writeProposalEdits } from './proposalEditsStorage';
 import { assistantConversationKey, assistantSessionLabel, assistantTurnKey } from './assistantSession';
 import { transcriptFromConversation, type TranscriptItem } from './assistantTranscript';
-import { nextPromptChips, suggestedRepliesOf } from './nextPromptChips';
+import { suggestedRepliesOf } from './suggestedReplies';
+import { ActionCard } from './ActionCards';
+import { repliesAfter, type CardKind } from './actionCard';
+import { RichText } from './RichText';
 import { InvoiceProposalCard } from './InvoiceProposalCard';
 import { GuidedQuestionCard } from './GuidedQuestionCard';
 import { NewCustomerCard } from './NewCustomerCard';
-import { SavedInvoiceCard } from './SavedInvoiceCard';
-import { nextGuidedQuestion } from './guidedQuestion';
+import { SavedDocumentCard } from './SavedInvoiceCard';
+import { earlierDraftLabel, nextGuidedQuestion, repeatsCardQuestion } from './guidedQuestion';
 import { readSavedInvoices, rememberSavedInvoice } from './savedInvoices';
 import { useAssistantCapability } from './useAssistantCapability';
 
@@ -39,10 +43,17 @@ function AssistantFallback() {
 }
 
 type PickOption = { id?: string; label?: string; subtitle?: string };
+/** `said` tells two rows with the same name apart when the pick is sent as a message. */
+type Picked = { id: string; label: string; said?: string };
 
-function PickButton({ option, index, onPick }: { option: PickOption; index: number; onPick: (option: { id: string; label: string }) => void }) {
+function pickedOption(option: PickOption, options: readonly PickOption[]): Picked {
+  const label = option.label ?? '';
+  const shared = options.filter((other) => other.label?.toLowerCase() === label.toLowerCase()).length > 1;
+  return { id: option.id ?? '', label, ...(shared && option.subtitle ? { said: `${label} (${option.subtitle})` } : {}) };
+}
+
+function PickButton({ option, options, index, onPick }: { option: PickOption; options: readonly PickOption[]; index: number; onPick: (option: Picked) => void }) {
   const letter = String.fromCharCode(65 + (index % 26));
-  const id = option.id ?? '';
   const label = option.label ?? '';
   return (
     <Button
@@ -52,7 +63,7 @@ function PickButton({ option, index, onPick }: { option: PickOption; index: numb
       className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2 text-left"
       aria-label={label}
       title={option.subtitle}
-      onClick={() => onPick({ id, label })}
+      onClick={() => onPick(pickedOption(option, options))}
     >
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-xs font-semibold text-foreground">{letter}</span>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -63,17 +74,18 @@ function PickButton({ option, index, onPick }: { option: PickOption; index: numb
   );
 }
 
-function CustomerPicks({ prompt, options, customLabel, onPick }: {
+function CustomerPicks({ prompt, purpose, options, customLabel, onPick }: {
   prompt: string;
+  purpose: 'invoice' | 'quote';
   options: PickOption[];
   customLabel?: string;
-  onPick: (option: { id: string; label: string }) => void;
+  onPick: (option: Picked) => void;
 }) {
   const [adding, setAdding] = useState(false);
   if (adding) {
     return (
       <div className="space-y-2">
-        <NewCustomerCard name="" intro="Add a new customer" onCreated={(customer) => onPick({ id: customer.id, label: customer.name })} />
+        <NewCustomerCard name="" intro="Add a new customer" purpose={purpose} onCreated={(customer) => onPick({ id: customer.id, label: customer.name })} />
         <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>Not now</Button>
       </div>
     );
@@ -83,7 +95,7 @@ function CustomerPicks({ prompt, options, customLabel, onPick }: {
       <div className="space-y-2 rounded-2xl border bg-card p-3.5 shadow-sm" role="group" aria-label={prompt}>
         <p className="text-sm font-semibold text-foreground">{prompt}</p>
         <div className="flex flex-col gap-1.5">
-          {options.map((option, index) => <PickButton key={option.id ?? index} option={option} index={index} onPick={onPick} />)}
+          {options.map((option, index) => <PickButton key={option.id ?? index} option={option} options={options} index={index} onPick={onPick} />)}
           <Button type="button" variant="secondary" size="sm" className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2" onClick={() => setAdding(true)}>
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">+</span>
             <span>{(customLabel ?? '+ New customer').replace(/^\+\s*/, '')}</span>
@@ -102,6 +114,7 @@ function AssistantParts({
   conversationId,
   savedInvoices,
   latestProposalId,
+  onDone,
   onDraft,
   onSave,
   onPick,
@@ -113,21 +126,30 @@ function AssistantParts({
   conversationId?: string;
   savedInvoices: Record<string, string>;
   latestProposalId: string | null;
+  /** Remembers what a card saved, so it stays finished when the chat is opened again. */
+  onDone: (cardId: string, savedId: string) => void;
   onDraft: (proposal: AssistantProposal, draft: ProposalDraft) => void;
   onSave: (proposal: AssistantProposal) => void;
   /** `proposalId` is the proposal in the same reply as the pick, or null when that reply has none. */
-  onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }, proposalId?: string | null) => void;
+  onPick: (field: 'customerId' | 'itemId', option: Picked, proposalId?: string | null) => void;
   /** Puts text in the composer for the owner to finish. */
   onPrefill: (text: string) => void;
 }) {
   let ownProposalId: string | null = null;
-  for (const part of parts) if (part.type === 'proposal') ownProposalId = part.proposal.id;
+  let purpose: 'invoice' | 'quote' = parts.some((part) => part.type === 'quick_picks' && / quote /.test(part.prompt)) ? 'quote' : 'invoice';
+  for (const part of parts) {
+    if (part.type !== 'proposal') continue;
+    ownProposalId = part.proposal.id;
+    purpose = part.proposal.kind;
+  }
+  const [reopened, setReopened] = useState<string[]>([]);
   const customerOffered = parts.some((part) => part.type === 'new_customer' || (part.type === 'quick_picks' && part.field === 'customerId'));
   return (
     <div className="space-y-4">
       {parts.map((part, index) => {
         if (part.type === 'text') {
-          return <p key={`text-${index}`} className="max-w-[65ch] whitespace-pre-wrap text-base leading-relaxed text-foreground">{part.text}</p>;
+          if (repeatsCardQuestion(parts, part.text)) return null;
+          return <RichText key={`text-${index}`} text={part.text} />;
         }
         if (part.type === 'link') {
           return (
@@ -144,10 +166,14 @@ function AssistantParts({
             <NewCustomerCard
               key={`new-customer-${index}`}
               name={part.name}
+              purpose={purpose}
               hidden={picked}
               onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name }, ownProposalId)}
             />
           );
+        }
+        if (part.type === 'card') {
+          return <ActionCard key={part.id} part={part} doneId={savedInvoices[part.id]} onDone={(savedId) => onDone(part.id, savedId)} />;
         }
         // Shown under the latest reply instead.
         if (part.type === 'suggested_replies') return null;
@@ -157,6 +183,7 @@ function AssistantParts({
               <CustomerPicks
                 key={`picks-${index}`}
                 prompt={part.prompt}
+                purpose={purpose}
                 options={part.options}
                 customLabel={part.allowCustom?.action === 'new_customer' ? part.allowCustom.label : undefined}
                 onPick={(option) => onPick('customerId', option, ownProposalId)}
@@ -168,7 +195,7 @@ function AssistantParts({
               <div className="space-y-2 rounded-2xl border bg-card p-3.5 shadow-sm" role="group" aria-label={part.prompt}>
                 <p className="text-sm font-semibold text-foreground">{part.prompt}</p>
                 <div className="flex flex-col gap-1.5">
-                  {part.options.map((option, optionIndex) => <PickButton key={option.id ?? optionIndex} option={option} index={optionIndex} onPick={(picked) => onPick(part.field, picked)} />)}
+                  {part.options.map((option, optionIndex) => <PickButton key={option.id ?? optionIndex} option={option} options={part.options} index={optionIndex} onPick={(picked) => onPick(part.field, picked, ownProposalId)} />)}
                   {part.allowCustom?.action === 'custom_item' ? (
                     <Button type="button" variant="secondary" size="sm" className="h-auto min-h-10 w-full justify-start gap-3 rounded-xl px-3 py-2" onClick={() => onPrefill('For ')}>
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-semibold text-primary">+</span>
@@ -182,10 +209,25 @@ function AssistantParts({
           );
         }
         const savedId = savedInvoices[part.proposal.id];
-        if (savedId) return <SavedInvoiceCard key={part.proposal.id} invoiceId={savedId} />;
+        if (savedId) return <SavedDocumentCard key={part.proposal.id} kind={part.proposal.kind} id={savedId} />;
         const draft = drafts[part.proposal.id] ?? draftFromProposal(part.proposal);
         const question = part.proposal.id === latestProposalId ? nextGuidedQuestion(draft) : null;
         const showQuestion = question && !(question.kind === 'customer' && customerOffered);
+        const superseded = latestProposalId !== null && part.proposal.id !== latestProposalId;
+        if (superseded && !reopened.includes(part.proposal.id)) {
+          return (
+            <Button
+              key={part.proposal.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto min-h-10 max-w-full justify-start whitespace-normal rounded-xl text-left text-muted-foreground"
+              onClick={() => setReopened((current) => [...current, part.proposal.id])}
+            >
+              {earlierDraftLabel(part.proposal.kind, draft, latestProposalId ? drafts[latestProposalId] : undefined)}
+            </Button>
+          );
+        }
         return (
           <div key={part.proposal.id} className="space-y-3">
             <InvoiceProposalCard
@@ -196,7 +238,7 @@ function AssistantParts({
               onChange={(next) => onDraft(part.proposal, next)}
               onSave={() => onSave(part.proposal)}
             />
-            {showQuestion ? <GuidedQuestionCard question={question} draft={draft} onAnswer={(next) => onDraft(part.proposal, next)} /> : null}
+            {showQuestion ? <GuidedQuestionCard question={question} kind={part.proposal.kind} draft={draft} onAnswer={(next) => onDraft(part.proposal, next)} /> : null}
           </div>
         );
       })}
@@ -204,10 +246,14 @@ function AssistantParts({
   );
 }
 
-const STARTERS = [
-  { label: 'New invoice', text: 'Invoice ', send: false },
-  { label: 'Who owes me money?', text: 'Who owes me money?', send: true },
-  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false },
+/** Shown until the server says what is open in this business, and when it cannot. */
+const STARTERS: AssistantSuggestedReply[] = [
+  { label: 'Draft an invoice', message: 'Draft an invoice' },
+  { label: 'Draft a quote', message: 'Draft a quote' },
+  { label: 'Add an expense', message: 'Add an expense' },
+  { label: 'Record a payment', message: 'Record a payment' },
+  { label: 'Who owes me money?', message: 'Who owes me money?' },
+  { label: 'Business summary', message: 'Give me a business summary' },
 ];
 
 function UserBubble({ text }: { text: string }) {
@@ -242,11 +288,19 @@ export function AssistantPage() {
   const [drafts, setDrafts] = useState<Record<string, ProposalDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savedInvoices, setSavedInvoices] = useState<Record<string, string>>({});
+  const starters = useQuery({
+    queryKey: ['assistant-starters', organisationId],
+    queryFn: getAssistantStarters,
+    enabled: capability.data?.assistant === 'available' && items.length === 0,
+    retry: false,
+    staleTime: 60_000,
+  });
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const transcriptRef = useRef<HTMLDivElement>(null);
   // Follow new content only while the owner is reading the end of the chat.
   const followEnd = useRef(true);
+  const lastTop = useRef(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
@@ -370,11 +424,17 @@ export function AssistantPage() {
     const startedAt = Date.now();
     const marker = `recover-${recoverId}`;
     const delays = [400, 800, 1_600, 3_200];
+    /** A turn that will not finish keeps what it found and stops saying it is working. */
+    const endRow = () => setItems((current) => current.flatMap((item) => {
+      if (item.id !== marker || item.role !== 'assistant') return [item];
+      return item.parts.length ? [{ ...item, preview: '', status: undefined }] : [];
+    }));
     const stop = (message?: string) => {
       window.clearTimeout(timer);
       forgetTurn();
       setPending(false);
       setRecoverId(null);
+      endRow();
       if (message) setError(message);
     };
     const poll = async () => {
@@ -412,6 +472,8 @@ export function AssistantPage() {
         });
         return;
       }
+      endRow();
+      askAttempt.current = null;
       if (turn.status === 'cancelled') setCancelledNote('This turn was cancelled. Nothing was saved.');
       if (turn.status === 'failed') setError(turn.error?.message ?? 'The assistant took too long. Nothing was saved. Use Invoices to continue.');
     };
@@ -476,7 +538,11 @@ export function AssistantPage() {
     const userLineId = crypto.randomUUID();
     const liveId = crypto.randomUUID();
     const replay = askAttempt.current?.message === text ? askAttempt.current : null;
-    const body: AssistantTurnRequest = replay?.body ?? { ...(conversationId ? { conversationId } : {}), message: text };
+    const body: AssistantTurnRequest = replay?.body ?? {
+      ...(conversationId ? { conversationId } : {}),
+      message: text,
+      ...(latestProposalId && !savedInvoices[latestProposalId] ? pickedCustomer(proposalsRef.current[latestProposalId], draftsRef.current[latestProposalId]) : {}),
+    };
     const idempotencyKey = replay?.key ?? crypto.randomUUID();
     if (!replay) {
       askAttempt.current = { message: text, body, key: idempotencyKey };
@@ -492,11 +558,16 @@ export function AssistantPage() {
       { id: userLineId, role: 'user', text },
       { id: liveId, role: 'assistant', parts: [], preview: '' },
     ]);
+    const previousId = latestProposalId;
     const rememberParts = (parts: AssistantPart[]) => {
       setDrafts((current) => {
         const next = { ...current };
         for (const part of parts) {
-          if (part.type === 'proposal' && !next[part.proposal.id]) next[part.proposal.id] = draftFor(part.proposal);
+          if (part.type !== 'proposal' || next[part.proposal.id]) continue;
+          const own = draftFor(part.proposal);
+          const before = previousId && !savedInvoices[previousId] ? proposalsRef.current[previousId] : undefined;
+          const edited = previousId ? current[previousId] : undefined;
+          next[part.proposal.id] = (before && edited && !proposalIsDirty(part.proposal, own) ? carryEdits(before, edited, part.proposal) : null) ?? own;
         }
         return next;
       });
@@ -531,11 +602,15 @@ export function AssistantPage() {
         keepPending = true;
         rememberTurn(caught.turnId);
         setConversationId(caught.conversationId);
+        // The row already on screen carries on as the recovered reply, so it never shows twice.
+        setItems((current) => current.map((item) => (item.id === liveId ? { ...item, id: `recover-${caught.turnId}` } : item)));
         setRecoverId(caught.turnId);
         return;
       }
       setItems((current) => current.filter((item) => item.id !== userLineId && item.id !== liveId));
       setMessage(text);
+      // A turn the server ended is over. Asking again must be a new request, or it would only repeat the old failure.
+      if (caught instanceof AssistantApiError && caught.code) askAttempt.current = null;
       const failure = readAssistantFailure(caught);
       if (!failure) return;
       if (caught instanceof AssistantApiError && caught.conversationId) {
@@ -566,6 +641,12 @@ export function AssistantPage() {
     }
   };
 
+  const rememberSaved = (cardId: string, savedId: string) => {
+    setSavedInvoices((current) => (userId && organisationId
+      ? rememberSavedInvoice(localStorage, userId, organisationId, cardId, savedId)
+      : { ...current, [cardId]: savedId }));
+  };
+
   const save = (proposal: AssistantProposal) => {
     if (savingRef.current || !conversationId) return;
     const draft = drafts[proposal.id] ?? draftFromProposal(proposal);
@@ -586,9 +667,7 @@ export function AssistantPage() {
         savedProposalIds.current.add(proposal.id);
         if (persistTimer.current) window.clearTimeout(persistTimer.current);
         if (userId && organisationId) clearProposalEdits(localStorage, { userId, organisationId, proposalId: proposal.id });
-        setSavedInvoices((current) => (userId && organisationId
-          ? rememberSavedInvoice(localStorage, userId, organisationId, proposal.id, saved.id)
-          : { ...current, [proposal.id]: saved.id }));
+        rememberSaved(proposal.id, saved.id);
       })
       .catch((caught: unknown) => {
         setError(caught instanceof AssistantApiError ? caught.message : 'The draft was not saved.');
@@ -633,7 +712,7 @@ export function AssistantPage() {
     });
   };
 
-  const onPick = (field: 'customerId' | 'itemId', option: { id: string; label: string }, proposalId?: string | null) => {
+  const onPick = (field: 'customerId' | 'itemId', option: Picked, proposalId?: string | null) => {
     let proposal: AssistantProposal | undefined;
     for (let index = items.length - 1; index >= 0 && !proposal && proposalId !== null; index -= 1) {
       const item = items[index];
@@ -647,20 +726,8 @@ export function AssistantPage() {
       setDrafts((existing) => ({ ...existing, [proposal.id]: { ...current, customerId: option.id, customerName: option.label } }));
       return;
     }
-    if (proposal && field === 'itemId') {
-      const current = drafts[proposal.id] ?? draftFromProposal(proposal);
-      const index = current.lines.findIndex((line) => line.itemId == null);
-      const target = index === -1 ? 0 : index;
-      setDrafts((existing) => ({
-        ...existing,
-        [proposal.id]: {
-          ...current,
-          lines: current.lines.map((line, lineIndex) => (lineIndex === target ? { ...line, itemId: option.id } : line)),
-        },
-      }));
-      return;
-    }
-    setMessage(field === 'customerId' ? `Use customer ${option.label}` : `Use item ${option.label}`);
+    // An item goes back to the server, which fills in its saved price.
+    void ask(`Use ${field === 'customerId' ? 'customer' : 'item'} ${option.said ?? option.label}`);
   };
 
   const latest = items.at(-1);
@@ -678,11 +745,18 @@ export function AssistantPage() {
   // Server replies continue from what the server last proposed; once the proposal is edited
   // on screen the guided card carries on locally, so a tap cannot drop the edit.
   const latestEdited = latestParts.some((part) => part.type === 'proposal' && Boolean(drafts[part.proposal.id]) && proposalIsDirty(part.proposal, drafts[part.proposal.id]));
-  const latestSaved = latest?.role === 'assistant' && latest.parts.some((part) => part.type === 'proposal' && Boolean(savedInvoices[part.proposal.id]));
-  const serverReplies = replyBarOpen && !latestEdited && !latestSaved ? suggestedRepliesOf(latestParts) : [];
-  const suggestedPrompts = replyBarOpen && !guiding && serverReplies.length === 0
-    ? nextPromptChips(latestParts, drafts)
-    : [];
+  let finished: CardKind | null = null;
+  if (latest?.role === 'assistant') {
+    const cards = latest.parts.flatMap((part): { id: string; kind: CardKind }[] => {
+      if (part.type === 'proposal') return [{ id: part.proposal.id, kind: part.proposal.kind }];
+      return part.type === 'card' && part.card.kind !== 'invoice' ? [{ id: part.id, kind: part.card.kind }] : [];
+    });
+    if (cards.length > 0 && cards.every((card) => savedInvoices[card.id])) finished = cards[0].kind;
+  }
+  let serverReplies: AssistantSuggestedReply[] = [];
+  if (replyBarOpen && finished) serverReplies = repliesAfter(finished);
+  // The question card on screen already offers these answers.
+  else if (replyBarOpen && !latestEdited && !guiding) serverReplies = suggestedRepliesOf(latestParts);
 
   const prefill = (text: string) => {
     setMessage(text);
@@ -696,12 +770,9 @@ export function AssistantPage() {
   const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
   const statusText = [...items].reverse().find((item) => item.role === 'assistant')?.status ?? 'Working on your request';
 
-  const startWith = (starter: typeof STARTERS[number]) => {
-    if (starter.send) {
-      void ask(starter.text);
-      return;
-    }
-    prefill(starter.text);
+  const choose = (reply: AssistantSuggestedReply) => {
+    if (reply.mode === 'prefill') prefill(reply.message);
+    else void ask(reply.message);
   };
 
   return (
@@ -709,7 +780,7 @@ export function AssistantPage() {
       <header className="flex shrink-0 items-center justify-between gap-3 pb-4">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-foreground">Assistant</h1>
-          <p className="text-sm text-muted-foreground">Tell me what you did. I&apos;ll draft the invoice; you check it and tap to save or send.</p>
+          <p className="text-sm text-muted-foreground">I prepare it. You check it, then tap to save or send.</p>
         </div>
         <div className="flex shrink-0 gap-1">
           <Button type="button" variant="ghost" size="sm" onClick={openSessions} aria-expanded={sessionsOpen}>
@@ -741,18 +812,21 @@ export function AssistantPage() {
         aria-label="Conversation"
         onScroll={(event) => {
           const box = event.currentTarget;
-          followEnd.current = box.scrollHeight - (box.scrollTop + box.clientHeight) < 120;
+          // Only scrolling up stops the follow. The smooth scroll to a new reply also passes through "not at the end".
+          if (box.scrollHeight - (box.scrollTop + box.clientHeight) < 120) followEnd.current = true;
+          else if (box.scrollTop < lastTop.current) followEnd.current = false;
+          lastTop.current = box.scrollTop;
         }}
         className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth pb-6 pr-1">
         {items.length === 0 && !pending ? (
           <div className="flex flex-col items-start gap-4 pt-6 sm:pt-12">
-            <p className="text-2xl font-semibold tracking-tight text-foreground">What are we invoicing today?</p>
+            <p className="text-2xl font-semibold tracking-tight text-foreground">What can I get done for you?</p>
             <p className="max-w-[55ch] text-muted-foreground">
-              Try &ldquo;Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday&rdquo;. I&apos;ll ask for anything missing, and add the customer if they&apos;re new.
+              Tap one to start and I&apos;ll ask for the rest. Or just say it: &ldquo;Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday&rdquo;.
             </p>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Start with">
-              {STARTERS.map((starter) => (
-                <Button key={starter.label} type="button" variant="outline" className="rounded-full" onClick={() => startWith(starter)}>{starter.label}</Button>
+              {(starters.data ?? STARTERS).map((starter) => (
+                <Button key={starter.label} type="button" variant="outline" className="rounded-full" onClick={() => choose(starter)}>{starter.label}</Button>
               ))}
             </div>
           </div>
@@ -769,7 +843,7 @@ export function AssistantPage() {
               <UserBubble text={item.text} />
             ) : (
               <>
-                {item.preview ? <p className="max-w-[65ch] whitespace-pre-wrap text-base leading-relaxed text-foreground">{item.preview}</p> : null}
+                {item.preview ? <RichText text={item.preview} /> : null}
                 <AssistantParts
                   parts={item.parts}
                   drafts={drafts}
@@ -777,6 +851,7 @@ export function AssistantPage() {
                   conversationId={conversationId}
                   savedInvoices={savedInvoices}
                   latestProposalId={latestProposalId}
+                  onDone={rememberSaved}
                   onDraft={(proposal, draft) => setDrafts((current) => ({ ...current, [proposal.id]: draft }))}
                   onSave={save}
                   onPick={onPick}
@@ -807,21 +882,9 @@ export function AssistantPage() {
                 size="sm"
                 className="h-auto min-h-9 max-w-full whitespace-normal rounded-full text-left"
                 title={reply.mode === 'prefill' ? 'Fills the message box for you to finish' : 'Sends this reply'}
-                onClick={() => {
-                  if (reply.mode === 'prefill') prefill(reply.message);
-                  else void ask(reply.message);
-                }}
+                onClick={() => choose(reply)}
               >
                 {reply.label}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-        {suggestedPrompts.length > 0 ? (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Suggested next prompts">
-            {suggestedPrompts.map((chip) => (
-              <Button key={chip.id} type="button" variant="outline" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal rounded-full text-left" onClick={() => setMessage(chip.text)}>
-                {chip.text}
               </Button>
             ))}
           </div>
@@ -851,13 +914,14 @@ export function AssistantPage() {
             rows={1}
             value={message}
             disabled={pending}
-            placeholder={pending ? 'Working…' : items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
+            placeholder={pending ? 'Working…' : items.length ? 'Reply, or ask for something else' : 'Ask, or describe the job'}
             onChange={(event) => setMessage(event.target.value)}
             onKeyDown={onComposerKeyDown}
             className="max-h-48 min-h-[2.75rem] flex-1 resize-none bg-transparent py-2.5 text-base text-foreground [field-sizing:content] placeholder:text-muted-foreground focus-visible:outline-none disabled:opacity-70"
           />
           {pending ? (
             <Button type="button" variant="outline" size="icon" className="shrink-0 rounded-full" aria-label="Cancel" onClick={() => {
+              askAttempt.current = null;
               const id = turnIdRef.current;
               if (id) {
                 void cancelAssistantTurn(id).catch(() => undefined);

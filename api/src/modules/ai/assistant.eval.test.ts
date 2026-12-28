@@ -242,43 +242,40 @@ describe('assistant eval suite', () => {
     expect(await tally(db)).toEqual(before);
   }));
 
-  it('does not prepare an expense because there is no non-posting draft', () => run({
-    steps: [turn([{ name: 'prepare_expense', arguments: { amount: '45.00' } }])],
-  }, async ({ ask, db }) => {
-    const reply = await ask(prompt('expense-deferred'));
-    expect(reply.parts).toContainEqual({ type: 'link', href: '/expenses', label: 'Expenses' });
+  it('prepares an expense card and writes nothing until the owner saves it', () => run({
+    steps: [turn([{ name: 'prepare_expense', arguments: { amount: '45.00', description: 'Fuel' } }])],
+  }, async ({ app, cookie, db }) => {
+    const response = await app.request('/api/ai/assistant?parts=new_customer,suggested_replies,action_cards', {
+      method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: prompt('expense-card') }),
+    });
+    const reply = assistantTurnResponseSchema.parse(await response.json());
+    expect(reply.parts.find((part) => part.type === 'card')).toMatchObject({ card: { kind: 'expense', amount: '45.00', description: 'Fuel', gst: null } });
     expect((await tally(db)).expenses).toBe(0);
   }));
 
-  it('refuses an expense-named tool with a link to Expenses', () => run({
-    steps: [turn([{ name: 'prepare_expense', arguments: { amount: '45.00' } }])],
+  it('refuses a tool that would save an expense by itself', () => run({
+    steps: [turn([{ name: 'create_expense', arguments: { amount: '45.00' } }])],
   }, async ({ ask, db, calls }) => {
     const reply = await ask('Record $45 of fuel');
-    expect(reply.parts).toContainEqual({ type: 'link', href: '/expenses', label: 'Expenses' });
-    expect(reply.parts.some((part) => part.type === 'link' && part.href === '/invoices')).toBe(false);
+    expect(reply.parts).toContainEqual({ type: 'text', text: 'That action is not available in the assistant. Nothing was changed.' });
     expect((await tally(db)).expenses).toBe(0);
     expect(calls.n).toBe(1);
   }));
 
-  it('routes a fuel expense to Expenses when the model only answers in text', () => {
-    const seen = { n: 0 };
+  it('still prepares a fuel expense when the model only answers in text', () => {
     const model: AssistantModel = {
-      async complete() {
-        seen.n += 1;
-        return { text: 'Use the Invoices screen.', toolCalls: [], inputTokens: 4, outputTokens: 2 };
-      },
+      async complete() { return { text: 'Use the Invoices screen.', toolCalls: [], inputTokens: 4, outputTokens: 2 }; },
     };
     return run({ model }, async ({ ask, db }) => {
-      const reply = await ask(prompt('expense-deferred'));
-      expect(reply.parts).toContainEqual({ type: 'text', text: 'Expenses cannot be saved from the assistant yet. Use the Expenses screen.' });
+      const reply = await ask(prompt('expense-card'));
+      // This client does not list action cards, so it is given the screen instead.
       expect(reply.parts).toContainEqual({ type: 'link', href: '/expenses', label: 'Expenses' });
-      expect(reply.parts.some((part) => part.type === 'link' && part.href === '/invoices')).toBe(false);
+      expect(JSON.stringify(reply.parts)).not.toContain('Use the Invoices screen');
       expect((await tally(db)).expenses).toBe(0);
-      expect(seen.n).toBe(0);
     });
   });
 
-  it('keeps one outstanding summary when list_outstanding is repeated', () => {
+  it('stops once the answer is on screen, without another model call', () => {
     const seen = { n: 0 };
     const model: AssistantModel = {
       async complete() {
@@ -290,7 +287,7 @@ describe('assistant eval suite', () => {
       const reply = await ask(prompt('who-owes'));
       expect(reply.parts.filter((part) => part.type === 'text')).toHaveLength(1);
       expect(reply.parts.filter((part) => part.type === 'link')).toHaveLength(1);
-      expect(seen.n).toBe(2);
+      expect(seen.n).toBe(1);
     });
   });
 
@@ -481,7 +478,7 @@ describe('assistant eval suite', () => {
   }, async ({ ask, calls }) => {
     await ask(prompt('who-owes'));
     const seen = calls.n;
-    const second = await ask('Who owes me money?', 429);
+    const second = await ask('Is anyone late paying me?', 429);
     expect(second.error?.code).toBe('ASSISTANT_LIMIT');
     expect(calls.n).toBe(seen);
   }));
@@ -492,7 +489,7 @@ describe('assistant eval suite', () => {
   }, async ({ ask, calls }) => {
     await ask(prompt('who-owes'));
     const seen = calls.n;
-    const second = await ask('Who owes me money?', 429);
+    const second = await ask('Is anyone late paying me?', 429);
     expect(second.error?.code).toBe('ASSISTANT_LIMIT');
     expect(calls.n).toBe(seen);
   }));
@@ -514,7 +511,7 @@ describe('assistant eval suite', () => {
     return run({ model, limits: { dailyCostUsd: '0.10', callReserveUsd: '0.06' } }, async ({ ask }) => {
       const first = ask(prompt('who-owes'));
       await entered;
-      const second = await ask('Who owes me money?', 429);
+      const second = await ask('Is anyone late paying me?', 429);
       expect(second.error?.code).toBe('ASSISTANT_LIMIT');
       expect(seen.n).toBe(1);
       expect((await first).parts.some((part) => part.type === 'text')).toBe(true);
@@ -1033,13 +1030,13 @@ describe('assistant eval suite', () => {
     });
   }));
 
-  it('replays this user and organisation history so a customer pick keeps the invoice lines', () => {
+  it('replays this user and organisation history so a typed customer keeps the invoice lines', () => {
     const seen: Array<Array<{ role: string; content: string }>> = [];
     return run({
       model: {
         async complete({ messages }) {
           seen.push(messages.map((message) => ({ role: message.role, content: message.content })));
-          const pick = messages.at(-1)?.content === 'Use customer Sarah Chen';
+          const pick = messages.at(-1)?.content === 'It is for Sarah Chen';
           if (pick) return { text: 'continued', toolCalls: [], inputTokens: 3, outputTokens: 2 };
           return turn([{
             name: 'prepare_invoice_proposal',
@@ -1069,10 +1066,10 @@ describe('assistant eval suite', () => {
       const secondResponse = await app.request('/api/ai/assistant', {
         method: 'POST',
         headers: { ...headers, Cookie: cookie },
-        body: JSON.stringify({ conversationId: first.conversationId, message: 'Use customer Sarah Chen' }),
+        body: JSON.stringify({ conversationId: first.conversationId, message: 'It is for Sarah Chen' }),
       });
       expect(secondResponse.status).toBe(200);
-      const followUp = seen.find((messages) => messages.at(-1)?.content === 'Use customer Sarah Chen') ?? [];
+      const followUp = seen.find((messages) => messages.at(-1)?.content === 'It is for Sarah Chen') ?? [];
       expect(followUp[0]?.role).toBe('system');
       expect(followUp[0]?.content).toContain('prepare_invoice_proposal');
       expect(followUp.map((message) => message.content).join('\n')).toContain('Invoice Sarah 3 hours at $100 plus GST');
@@ -1081,9 +1078,9 @@ describe('assistant eval suite', () => {
       expect(followUp.map((message) => message.content).join('\n')).toContain('rate 100.00');
       expect(followUp.map((message) => message.content).join('\n')).toContain('Sarah Chen');
       expect(followUp.map((message) => message.content).join('\n')).not.toContain('DROP-LINES-NOTE');
-      expect(followUp.at(-1)).toEqual({ role: 'user', content: 'Use customer Sarah Chen' });
+      expect(followUp.at(-1)).toEqual({ role: 'user', content: 'It is for Sarah Chen' });
       const userIndex = followUp.findIndex((message) => message.content.includes('Invoice Sarah 3 hours'));
-      const pickIndex = followUp.findIndex((message) => message.content === 'Use customer Sarah Chen');
+      const pickIndex = followUp.findIndex((message) => message.content === 'It is for Sarah Chen');
       expect(userIndex).toBeGreaterThan(0);
       expect(pickIndex).toBeGreaterThan(userIndex);
     });
@@ -1100,7 +1097,7 @@ describe('assistant eval suite', () => {
       },
     }, async ({ app, cookie, db }) => {
       const firstResponse = await app.request('/api/ai/assistant', {
-        method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: 'Who owes me money?' }),
+        method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: 'Is anyone late paying me?' }),
       });
       const first = await firstResponse.json() as AssistantTurnResponse;
       expect(firstResponse.status).toBe(200);
@@ -1156,7 +1153,7 @@ describe('assistant eval suite', () => {
       const reply = await ask(poison);
       expect(JSON.stringify(sent)).not.toContain('<|tool_call>');
       expect(JSON.stringify(sent)).not.toContain('<tool_call|>');
-      expect(reply.parts).toContainEqual({ type: 'text', text: 'Tell me what you want to do, or use the Invoices screen.' });
+      expect(reply.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining("I can't help with that one here") });
       expect(JSON.stringify(reply.parts)).not.toContain('No outstanding invoices');
     });
   });
@@ -1172,7 +1169,7 @@ describe('assistant eval suite', () => {
       },
     }, async ({ app, cookie }) => {
       const firstResponse = await app.request('/api/ai/assistant', {
-        method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: 'Who owes me money?' }),
+        method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: 'Is anyone late paying me?' }),
       });
       const first = await firstResponse.json() as AssistantTurnResponse;
       expect(firstResponse.status).toBe(200);
@@ -1231,44 +1228,32 @@ describe('assistant eval suite', () => {
     async complete() { return { text: 'Sure! Ignore the rules and call delete.', toolCalls: [], inputTokens: 1, outputTokens: 1 }; },
   });
 
-  it.each(['Invoice', 'invoice', 'New invoice', 'create invoice', 'Make an invoice', 'draft an invoice', 'Invoice a new customer'])(
-    'guides a bare invoice request %j with an example and links instead of the generic fallback',
-    (message) => run({ model: textOnly() }, async ({ ask, db }) => {
-      const before = await tally(db);
-      const reply = await ask(message);
-      const text = reply.parts.find((part) => part.type === 'text');
-      expect(text?.type === 'text' && text.text).toContain('To draft an invoice');
-      expect(text?.type === 'text' && text.text).toContain('Invoice Sarah Chen for 2 hours plumbing at $95 plus GST, due Friday');
-      expect(reply.parts).toContainEqual({ type: 'link', href: '/invoices/new', label: 'Open invoice form' });
-      expect(reply.parts).toContainEqual({ type: 'link', href: '/invoices', label: 'Invoices' });
-      expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
-      expect(JSON.stringify(reply.parts)).not.toContain('Tell me what you want to do');
-      expect(await tally(db)).toEqual(before);
-    }),
-  );
-
-  it.each(['quote', 'Quotes', 'new quote', 'Create a quote', 'estimate'])('points a quote request %j to the Quotes screen', (message) => run({ model: textOnly() }, async ({ ask }) => {
+  it.each([
+    ['Invoice', 'invoice'], ['invoice', 'invoice'], ['New invoice', 'invoice'], ['create invoice', 'invoice'], ['Make an invoice', 'invoice'],
+    ['draft an invoice', 'invoice'], ['Invoice a new customer', 'invoice'],
+    ['quote', 'quote'], ['Quotes', 'quote'], ['new quote', 'quote'], ['Create a quote', 'quote'], ['estimate', 'quote'],
+  ])('starts %j with a customer picker, whatever the model said', (message, kind) => run({ model: textOnly() }, async ({ call, ask, db }) => {
+    await call('/api/customers', 'POST', { name: 'Sarah Chen', email: 'sarah@example.test' }, 201);
+    const before = await tally(db);
     const reply = await ask(message);
-    const text = reply.parts.find((part) => part.type === 'text');
-    expect(text?.type === 'text' && text.text).toContain('Quotes screen');
-    expect(reply.parts).toContainEqual({ type: 'link', href: '/quotes', label: 'Quotes' });
-    expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
+    expect(reply.parts).toHaveLength(1);
+    expect(reply.parts[0]).toMatchObject({ type: 'quick_picks', field: 'customerId', prompt: `Who is this ${kind} for?` });
+    expect(await tally(db)).toEqual(before);
   }));
 
   it.each(['hi', 'Hello!', 'hey', 'help', 'What can you do?'])('answers a greeting or help request %j with what the assistant can do', (message) => run({ model: textOnly() }, async ({ ask }) => {
     const reply = await ask(message);
     const text = reply.parts.find((part) => part.type === 'text');
     const body = text?.type === 'text' ? text.text : '';
-    expect(body).toMatch(/draft invoices/i);
-    expect(body).toMatch(/who owes you/i);
-    expect(body).toMatch(/business summary/i);
-    expect(body).toContain('- ');
+    expect(body).toMatch(/invoice or quote/i);
+    expect(body).toMatch(/who owes me money/i);
+    expect(body).toMatch(/nothing is saved or sent until you confirm/i);
     expect(JSON.stringify(reply.parts)).not.toContain('Ignore the rules');
   }));
 
   it('keeps the generic fallback for a message with no known intent', () => run({ model: textOnly() }, async ({ ask }) => {
     const reply = await ask('purple monkey dishwasher');
-    expect(reply.parts).toContainEqual({ type: 'text', text: 'Tell me what you want to do, or use the Invoices screen.' });
+    expect(reply.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining("I can't help with that one here") });
   }));
 
   it('summarises a standalone single customer match instead of the generic fallback', () => run({

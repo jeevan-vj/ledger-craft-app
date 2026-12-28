@@ -53,6 +53,20 @@ describe('assistant screen links', () => {
     });
   });
 
+  it('opens a saved quote and every screen the assistant can offer', () => {
+    expect(assistantScreenLink(`/quotes/${invoiceId}`)).toEqual({
+      tab: 'Invoices',
+      params: { state: { index: 1, routes: [{ name: 'InvoiceList' }, { name: 'QuoteDetail', params: { quoteId: invoiceId } }] } },
+    });
+    const more: Record<string, string> = {
+      '/items': 'ItemList', '/bills': 'PurchaseList', '/recurring': 'RecurringSchedules', '/payment-reminders': 'PaymentReminders',
+      '/customer-statements': 'CustomerStatements', '/bank-accounts': 'BankAccountList', '/reconciliation': 'BankReconciliation', '/settings': 'BusinessSettings',
+    };
+    for (const [href, name] of Object.entries(more)) {
+      expect(assistantScreenLink(href)).toEqual({ tab: 'More', params: { state: { index: 1, routes: [{ name: 'SettingsList' }, { name }] } } });
+    }
+  });
+
   it('falls back to the invoice list for an unknown path', () => {
     expect(assistantScreenLink('/somewhere-else')).toEqual({
       tab: 'Invoices',

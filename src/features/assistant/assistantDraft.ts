@@ -147,3 +147,70 @@ export function editsForSave(proposal: AssistantProposal, draft: ProposalDraft):
   }
   return Object.keys(edits).length > 0 ? edits : undefined;
 }
+
+/**
+ * A follow-up ("due Friday instead") comes back as a new proposal built from what the server knew,
+ * without the changes made on the card. This keeps those changes wherever the reply did not itself
+ * change the same field. Returns null when the new proposal is a different piece of work.
+ */
+export function carryEdits(before: AssistantProposal, edited: ProposalDraft, after: AssistantProposal): ProposalDraft | null {
+  if (before.kind !== after.kind || !proposalIsDirty(before, edited)) return null;
+  if (before.customerId && after.customerId && before.customerId !== after.customerId) return null;
+  const same = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+  if (!before.lines.some((line) => after.lines.some((next) => same(line.description, next.description)))) return null;
+  const old = draftFromProposal(before);
+  const next = draftFromProposal(after);
+  const keep = <T>(was: T, onScreen: T, now: T): T => (onScreen !== was && now === was ? onScreen : now);
+  const keepCustomer = edited.customerId !== old.customerId && next.customerId === old.customerId;
+  const used = new Set<number>();
+  // A line removed on the card stays removed; one added on the card is put back at the end.
+  const removed = edited.lines.length < old.lines.length
+    ? old.lines.filter((line) => !edited.lines.some((kept) => same(kept.description, line.description)))
+    : [];
+  const lines = next.lines.filter((line) => !removed.some((gone) => same(gone.description, line.description))).map((line) => {
+    const index = old.lines.findIndex((candidate, at) => !used.has(at) && same(candidate.description, line.description));
+    if (index < 0) return line;
+    used.add(index);
+    const was = old.lines[index];
+    const onScreen = edited.lines.length === old.lines.length || removed.length === 0
+      ? edited.lines[index]
+      : edited.lines.find((candidate) => same(candidate.description, was.description));
+    if (!was || !onScreen) return line;
+    return {
+      description: keep(was.description, onScreen.description, line.description),
+      quantity: keep(was.quantity, onScreen.quantity, line.quantity),
+      rate: keep(was.rate, onScreen.rate, line.rate),
+      unit: keep(was.unit, onScreen.unit, line.unit),
+      itemId: keep(was.itemId, onScreen.itemId, line.itemId),
+    };
+  });
+  const added = edited.lines.slice(old.lines.length).filter((line) => !lines.some((existing) => same(existing.description, line.description)));
+  return {
+    customerId: keepCustomer ? edited.customerId : next.customerId,
+    customerName: keepCustomer ? edited.customerName : next.customerName,
+    issueDate: keep(old.issueDate, edited.issueDate, next.issueDate),
+    dueDate: keep(old.dueDate, edited.dueDate, next.dueDate),
+    taxInclusive: keep(old.taxInclusive, edited.taxInclusive, next.taxInclusive),
+    taxRate: keep(old.taxRate, edited.taxRate, next.taxRate),
+    notes: keep(old.notes, edited.notes, next.notes),
+    lines: [...(lines.length > 0 ? lines : next.lines), ...added].slice(0, 20),
+  };
+}
+
+/** "3" + 1; keeps typed fractions such as 1.5 and never goes below one step. */
+export function stepQuantity(value: string, by: 1 | -1): string {
+  const now = money.test(value) ? Number(value) : 0;
+  const next = Math.round((now + by) * 10_000) / 10_000;
+  return next > 0 ? String(next) : money.test(value) && now > 0 ? value : '1';
+}
+
+/** "85" reads as "85.00" beside other prices. What was typed is kept as it is. */
+export function rateText(rate: string): string {
+  const match = /^(\d+)(?:\.(\d?))?$/.exec(rate.trim());
+  return match ? `${match[1]}.${(match[2] ?? '').padEnd(2, '0')}` : rate.trim();
+}
+
+/** A customer tapped on an unsaved card. The server only sees messages, so the next one has to carry it. */
+export function pickedCustomer(proposal: AssistantProposal | undefined, draft: ProposalDraft | undefined): { pickedCustomerId?: string } {
+  return proposal && draft?.customerId && draft.customerId !== proposal.customerId ? { pickedCustomerId: draft.customerId } : {};
+}

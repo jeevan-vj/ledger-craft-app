@@ -174,6 +174,35 @@ describe('assistant event stream', () => {
     });
   });
 
+  it('ends the turn straight away when something unexpected breaks, without the details', async () => {
+    const saved = { proposal: process.env.ASSISTANT_PROPOSAL_SECRET, auth: process.env.BETTER_AUTH_SECRET };
+    await withAssistantClient({ model: { async complete() { throw new Error('unused'); } } }, async ({ app, db, cookie }) => {
+      const headers = { Origin: 'http://localhost:8080', 'Content-Type': 'application/json', Cookie: cookie };
+      await app.request('/api/customers', { method: 'POST', headers, body: JSON.stringify({ name: 'Sarah Chen', email: 'sarah@example.test' }) });
+      await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify({ name: 'Plumbing', type: 'service', salePrice: '95' }) });
+      const ask = async (message: string, conversationId?: string) => parseSse(await (await app.request('/api/ai/assistant?parts=suggested_replies,action_cards', {
+        method: 'POST', headers: { ...headers, ...STREAM }, body: JSON.stringify({ message, ...(conversationId ? { conversationId } : {}) }),
+      })).text());
+      const first = (await ask('Draft an invoice')).at(-1);
+      expect(first?.type).toBe('turn.completed');
+      const conversationId = (first as { conversationId: string }).conversationId;
+      expect((await ask('Use customer Sarah Chen', conversationId)).at(-1)?.type).toBe('turn.completed');
+      // Signing the proposal fails after the tools have run.
+      delete process.env.ASSISTANT_PROPOSAL_SECRET;
+      Reflect.deleteProperty(process.env, 'BETTER_AUTH_SECRET');
+      try {
+        const failed = (await ask('Use item Plumbing', conversationId)).find((event) => event.type === 'turn.failed');
+        expect(failed).toMatchObject({ code: 'ASSISTANT_FAILED', message: expect.stringContaining('Nothing was saved'), conversationId });
+        expect(JSON.stringify(failed)).not.toContain('configured');
+      } finally {
+        if (saved.proposal !== undefined) process.env.ASSISTANT_PROPOSAL_SECRET = saved.proposal;
+        if (saved.auth !== undefined) process.env.BETTER_AUTH_SECRET = saved.auth;
+      }
+      const statuses = (await db.select().from(assistantTurns)).map((turn) => turn.status);
+      expect(statuses.sort()).toEqual(['completed', 'completed', 'failed']);
+    });
+  });
+
   it('finishes the turn after the client disconnects', async () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });

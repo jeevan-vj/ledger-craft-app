@@ -35,10 +35,11 @@ const legacyPartSchema = z.discriminatedUnion('type', [
 
 describe('assistant parts for older clients', () => {
   it('reads each newer part the client lists', () => {
-    expect(clientPartsFromQuery('new_customer')).toEqual({ newCustomer: true, suggestedReplies: false });
-    expect(clientPartsFromQuery('foo, new_customer')).toEqual({ newCustomer: true, suggestedReplies: false });
-    expect(clientPartsFromQuery('new_customer,suggested_replies')).toEqual({ newCustomer: true, suggestedReplies: true });
-    expect(clientPartsFromQuery(undefined)).toEqual({ newCustomer: false, suggestedReplies: false });
+    expect(clientPartsFromQuery('new_customer')).toEqual({ newCustomer: true, suggestedReplies: false, actionCards: false });
+    expect(clientPartsFromQuery('foo, new_customer')).toEqual({ newCustomer: true, suggestedReplies: false, actionCards: false });
+    expect(clientPartsFromQuery('new_customer,suggested_replies')).toEqual({ newCustomer: true, suggestedReplies: true, actionCards: false });
+    expect(clientPartsFromQuery('new_customer,suggested_replies,action_cards')).toEqual({ newCustomer: true, suggestedReplies: true, actionCards: true });
+    expect(clientPartsFromQuery(undefined)).toEqual({ newCustomer: false, suggestedReplies: false, actionCards: false });
   });
 
   it('rewrites parts on stream events and turn statuses, and leaves other bodies alone', () => {
@@ -50,7 +51,7 @@ describe('assistant parts for older clients', () => {
   });
 
   it('passes every part through untouched for a current client', () => {
-    const current = clientPartsFromQuery('new_customer,suggested_replies');
+    const current = clientPartsFromQuery('new_customer,suggested_replies,action_cards');
     const parts = [picks, replies, { type: 'new_customer' as const, name: '' }];
     expect(partsForClient(parts, current)).toBe(parts);
   });
@@ -80,5 +81,21 @@ describe('assistant parts for older clients', () => {
     expect(event.parts).toHaveLength(1);
     expect(assistantPartSchema.safeParse(event.parts[0]).success).toBe(true);
     expect(legacyPartSchema.safeParse(event.parts[0]).success).toBe(true);
+  });
+
+  it('gives a client without action cards one update note and a link for each card', () => {
+    const reminder = (invoiceId: string, invoiceNumber: string) => assistantPartSchema.parse({
+      type: 'card', id: crypto.randomUUID(), card: {
+        kind: 'reminder', invoiceId, invoiceNumber, customerName: 'Sarah Chen', balanceDue: '115.00', currency: 'NZD', customerEmail: null,
+        dueDate: '2026-10-20', daysOverdue: 20, subject: 'Reminder', message: 'Hi',
+      },
+    });
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    const out = partsForClient([reminder(a, 'INV-1'), reminder(b, 'INV-2')], clientPartsFromQuery('new_customer,suggested_replies'));
+    expect(out.map((part) => part.type)).toEqual(['text', 'link', 'link']);
+    expect(out.slice(1)).toEqual([
+      { type: 'link', href: `/invoices/${a}`, label: 'INV-1 · Sarah Chen' }, { type: 'link', href: `/invoices/${b}`, label: 'INV-2 · Sarah Chen' },
+    ]);
+    for (const part of out) expect(legacyPartSchema.safeParse(part).success).toBe(true);
   });
 });

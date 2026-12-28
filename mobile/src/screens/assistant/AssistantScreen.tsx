@@ -21,9 +21,12 @@ import { AppPressable, PillButton } from '@/components/ui';
 import { ProposalCard } from '@/components/assistant/ProposalCard';
 import { AiConsentSheet, ASSISTANT_CONSENT } from '@/components/ai/AiConsentSheet';
 import { hasAiConsent, recordAiConsent } from '@/features/ai/model/aiConsent';
-import { GuidedQuestionCard, NewCustomerCard, SavedInvoiceCard } from '@/components/assistant/ChatCards';
+import { GuidedQuestionCard, NewCustomerCard, SavedDocumentCard } from '@/components/assistant/ChatCards';
+import { ActionCard } from '@/components/assistant/ActionCards';
+import { repliesAfter, type CardKind } from '@/features/assistant/model/actionCard';
+import { readSavedDocuments, writeSavedDocuments } from '@/features/assistant/model/savedDocuments';
 import { RichText, isRichTextBlock } from '@/components/assistant/RichText';
-import { nextGuidedQuestion } from '@/features/assistant/model/guidedQuestion';
+import { earlierDraftLabel, nextGuidedQuestion, repeatsCardQuestion } from '@/features/assistant/model/guidedQuestion';
 import { getMe } from '@/features/auth/api/authApi';
 import { AuthApiError } from '@/features/auth/api/http';
 import {
@@ -32,6 +35,7 @@ import {
   cancelAssistantTurn,
   deleteAssistantConversation,
   getAssistantConversation,
+  getAssistantStarters,
   getAssistantTurn,
   listAssistantConversations,
   partsFromMetadata,
@@ -44,6 +48,8 @@ import { applyAssistantStreamEvent } from '@/features/assistant/model/assistantS
 import {
   applyCustomerPick,
   buildSaveBody,
+  carryEdits,
+  pickedCustomer,
   draftFromProposal,
   draftHasEdits,
   type ProposalDraft,
@@ -52,7 +58,7 @@ import { clearProposalEdits, PROPOSAL_EDITS_DEBOUNCE_MS, proposalLineSignature, 
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
 import { getServerCapabilities } from '@/services/capabilitiesService';
 import { elevatedShadow, groupedShadow, useTheme } from '@/theme';
-import { nextPromptChips, suggestedRepliesOf } from '@/features/assistant/model/nextPromptChips';
+import { suggestedRepliesOf } from '@/features/assistant/model/suggestedReplies';
 import { randomId } from '@/utils/id';
 
 type AssistantNavigation = CompositeNavigationProp<
@@ -60,13 +66,25 @@ type AssistantNavigation = CompositeNavigationProp<
   NativeBottomTabNavigationProp<MainTabParamList>
 >;
 
-/** Starters either send a complete question or fill the composer for the owner to finish. */
-const STARTERS = [
-  { label: 'Who owes me money?', text: 'Who owes me money?', send: true, icon: 'dollar-sign' },
-  { label: 'Business summary', text: 'Give me a business summary', send: true, icon: 'bar-chart-2' },
-  { label: 'Draft an invoice', text: 'Draft an invoice', send: true, icon: 'file-text' },
-  { label: 'Invoice a new customer', text: 'Invoice a new customer for ', send: false, icon: 'user-plus' },
-] as const;
+/** Shown until the server says what is open in this business, and when it cannot. */
+const STARTERS: AssistantSuggestedReply[] = [
+  { label: 'Draft an invoice', message: 'Draft an invoice' },
+  { label: 'Draft a quote', message: 'Draft a quote' },
+  { label: 'Add an expense', message: 'Add an expense' },
+  { label: 'Record a payment', message: 'Record a payment' },
+  { label: 'Who owes me money?', message: 'Who owes me money?' },
+  { label: 'Business summary', message: 'Give me a business summary' },
+];
+
+function starterIcon(message: string): React.ComponentProps<typeof Feather>['name'] {
+  if (/reminder/i.test(message)) return 'bell';
+  if (/quote/i.test(message)) return 'clipboard';
+  if (/expense/i.test(message)) return 'shopping-bag';
+  if (/payment/i.test(message)) return 'check-circle';
+  if (/owes/i.test(message)) return 'dollar-sign';
+  if (/summary/i.test(message)) return 'bar-chart-2';
+  return 'file-text';
+}
 
 /** A quiet time label shows above a turn when this much time has passed since the last one. */
 const TIME_GAP_MS = 5 * 60_000;
@@ -175,15 +193,17 @@ function AssistantHeader({ onClose, chats }: Readonly<{
 }
 
 type QuickPicksPart = Extract<AssistantPart, { type: 'quick_picks' }>;
-type PickOption = { id: string; label: string };
+/** `said` tells two rows with the same name apart when the pick is sent as a message. */
+type PickOption = { id: string; label: string; said?: string };
 
 /**
  * A tappable list: icon, name, an optional muted detail line, and a chevron. The optional
  * last row opens an add-customer form in the chat, or puts "For " in the composer for a
  * custom item. Neither saves anything on its own.
  */
-function QuickPicksCard({ part, onPick, onPrefill }: Readonly<{
+function QuickPicksCard({ part, purpose, onPick, onPrefill }: Readonly<{
   part: QuickPicksPart;
+  purpose: 'invoice' | 'quote';
   onPick: (field: QuickPicksPart['field'], option: PickOption) => void;
   onPrefill: (text: string) => void;
 }>) {
@@ -225,7 +245,8 @@ function QuickPicksCard({ part, onPick, onPrefill }: Readonly<{
                 accessibilityHint={option.subtitle ? `${option.subtitle}. ${part.prompt}` : part.prompt}
                 onPress={() => {
                   setSelectedId(option.id);
-                  onPick(part.field, { id: option.id, label: option.label });
+                  const shared = part.options.filter((other) => other.label.toLowerCase() === option.label.toLowerCase()).length > 1;
+                  onPick(part.field, { id: option.id, label: option.label, ...(shared && option.subtitle ? { said: `${option.label} (${option.subtitle})` } : {}) });
                 }}
                 style={({ pressed }) => [
                   styles.pickRow,
@@ -300,6 +321,7 @@ function QuickPicksCard({ part, onPick, onPrefill }: Readonly<{
       {adding ? (
         <NewCustomerCard
           name=""
+          purpose={purpose}
           onCancel={() => setAdding(false)}
           onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })}
         />
@@ -308,7 +330,7 @@ function QuickPicksCard({ part, onPick, onPrefill }: Readonly<{
   );
 }
 
-function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onPrefill, onDraft, onSave }: Readonly<{
+function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, savedInvoices, latestProposalId, onOpen, onPick, onPrefill, onDone, onDraft, onSave }: Readonly<{
   entry: StoredPart;
   siblings: AssistantPart[];
   drafts: Record<string, ProposalDraft>;
@@ -317,16 +339,25 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
   savedInvoices: Record<string, string>;
   latestProposalId: string | null;
   onOpen: (href: string) => void;
-  onPick: (field: 'customerId' | 'itemId', option: { id: string; label: string }) => void;
+  onPick: (field: 'customerId' | 'itemId', option: PickOption) => void;
   onPrefill: (text: string) => void;
+  /** Remembers what a card saved, so it stays finished when the chat is opened again. */
+  onDone: (cardId: string, savedId: string) => void;
   onDraft: (proposalId: string, next: ProposalDraft) => void;
   onSave: (proposal: AssistantProposal) => void;
 }>) {
   const theme = useTheme();
+  const [reopened, setReopened] = useState(false);
   const { part } = entry;
+  const besideProposal = siblings.find((candidate) => candidate.type === 'proposal');
+  const purpose = besideProposal?.type === 'proposal'
+    ? besideProposal.proposal.kind
+    : siblings.some((candidate) => candidate.type === 'quick_picks' && / quote /.test(candidate.prompt)) ? 'quote' : 'invoice';
+  if (part.type === 'card') return <ActionCard part={part} doneId={savedInvoices[part.id]} onDone={(savedId) => onDone(part.id, savedId)} onOpen={onOpen} />;
   // Shown above the composer instead, for the latest turn only.
   if (part.type === 'suggested_replies') return null;
   if (part.type === 'text') {
+    if (repeatsCardQuestion(siblings, part.text)) return null;
     return (
       <View
         testID="assistant-text-bubble"
@@ -354,15 +385,18 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
     );
   }
   if (part.type === 'new_customer') {
-    const proposal = siblings.find((candidate) => candidate.type === 'proposal');
+    const proposal = besideProposal;
     if (proposal?.type === 'proposal' && (proposal.proposal.customerId || savedInvoices[proposal.proposal.id])) return null;
     const picked = proposal?.type === 'proposal' && Boolean(drafts[proposal.proposal.id]?.customerId);
-    return <NewCustomerCard name={part.name} hidden={picked} onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })} />;
+    return <NewCustomerCard name={part.name} purpose={purpose} hidden={picked} onCreated={(customer) => onPick('customerId', { id: customer.id, label: customer.name })} />;
   }
-  if (part.type === 'quick_picks') return <QuickPicksCard part={part} onPick={onPick} onPrefill={onPrefill} />;
+  if (part.type === 'quick_picks') return <QuickPicksCard part={part} purpose={purpose} onPick={onPick} onPrefill={onPrefill} />;
   const savedId = savedInvoices[part.proposal.id];
-  if (savedId) return <SavedInvoiceCard invoiceId={savedId} onOpen={() => onOpen(`/invoices/${savedId.toLowerCase()}`)} />;
+  if (savedId) return <SavedDocumentCard kind={part.proposal.kind} id={savedId} onOpen={onOpen} />;
   const draft = drafts[part.proposal.id] ?? draftFromProposal(part.proposal);
+  if (latestProposalId !== null && part.proposal.id !== latestProposalId && !reopened) {
+    return <PillButton label={earlierDraftLabel(part.proposal.kind, draft, drafts[latestProposalId])} variant="ghost" onPress={() => setReopened(true)} />;
+  }
   const customerOffered = siblings.some((candidate) => candidate.type === 'new_customer' || (candidate.type === 'quick_picks' && candidate.field === 'customerId'));
   const question = part.proposal.id === latestProposalId ? nextGuidedQuestion(draft) : null;
   return (
@@ -376,7 +410,7 @@ function AssistantPartView({ entry, siblings, drafts, savingId, conversationId, 
         onSave={() => onSave(part.proposal)}
       />
       {question && !(question.kind === 'customer' && customerOffered)
-        ? <GuidedQuestionCard question={question} draft={draft} onAnswer={(next) => onDraft(part.proposal.id, next)} />
+        ? <GuidedQuestionCard question={question} kind={part.proposal.kind} draft={draft} onAnswer={(next) => onDraft(part.proposal.id, next)} />
         : null}
     </View>
   );
@@ -396,12 +430,21 @@ export default function AssistantScreen() {
   const [running, setRunning] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savedInvoices, setSavedInvoices] = useState<Record<string, string>>({});
+  const starters = useQuery({
+    queryKey: ['assistant-starters'],
+    queryFn: getAssistantStarters,
+    enabled: capabilities.data?.assistant === 'available' && (agreed || consent.data === true),
+    retry: false,
+    staleTime: 60_000,
+    gcTime: 0,
+  });
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   // Follow new content only while the owner is reading the end of the chat.
   const followEnd = useRef(true);
+  const lastOffset = useRef(0);
   const [failure, setFailure] = useState<AssistantFailure | null>(null);
   const [sessions, setSessions] = useState<AssistantConversationSummary[]>([]);
   const [sessionsOpen, setSessionsOpen] = useState(false);
@@ -426,6 +469,12 @@ export default function AssistantScreen() {
   const itemsRef = useRef(items);
   conversationIdRef.current = conversationId;
   itemsRef.current = items;
+
+  let latestProposalId: string | null = null;
+  for (const item of items) {
+    if (item.kind !== 'assistant') continue;
+    for (const entry of item.parts) if (entry.part.type === 'proposal') latestProposalId = entry.part.proposal.id;
+  }
 
   const draftFor = async (proposal: AssistantProposal): Promise<ProposalDraft> => {
     proposalsRef.current[proposal.id] = proposal;
@@ -485,6 +534,9 @@ export default function AssistantScreen() {
       const scope = { userId: me.user.id, organisationId: me.organisation.id };
       scopeRef.current = scope;
       setScope(scope);
+      const saved = await readSavedDocuments(scope.userId, scope.organisationId);
+      if (cancelled) return;
+      setSavedInvoices((current) => ({ ...saved, ...current }));
       const storedTurn = await readAssistantTurnId(scope.userId, scope.organisationId);
       if (!cancelled && storedTurn) void recoverTurn(scope, storedTurn);
       const stored = await readAssistantConversationId(scope.userId, scope.organisationId);
@@ -561,6 +613,7 @@ export default function AssistantScreen() {
     setRunning(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    const previousId = latestProposalId;
     const seedDrafts = async (parts: AssistantPart[]) => {
       const seeded: Record<string, ProposalDraft> = {};
       for (const part of parts) {
@@ -569,13 +622,21 @@ export default function AssistantScreen() {
       setDrafts((current) => {
         const next = { ...current };
         for (const [proposalId, draft] of Object.entries(seeded)) {
-          if (!next[proposalId]) next[proposalId] = draft;
+          if (next[proposalId]) continue;
+          const after = proposalsRef.current[proposalId];
+          const before = previousId && !savedInvoices[previousId] ? proposalsRef.current[previousId] : undefined;
+          const edited = previousId ? current[previousId] : undefined;
+          next[proposalId] = (before && edited && after && !draftHasEdits(after, draft) ? carryEdits(before, edited, after) : null) ?? draft;
         }
         return next;
       });
     };
     try {
-      const reply = await askAssistant(conversationId ? { conversationId, message } : { message }, controller.signal, idempotencyKey, (event) => {
+      const reply = await askAssistant({
+        ...(conversationId ? { conversationId } : {}),
+        message,
+        ...(latestProposalId && !savedInvoices[latestProposalId] ? pickedCustomer(proposalsRef.current[latestProposalId], draftsRef.current[latestProposalId]) : {}),
+      }, controller.signal, idempotencyKey, (event) => {
         if (event.type === 'turn.started') {
           setConversationId(event.conversationId);
           if (event.turnId) {
@@ -618,11 +679,15 @@ export default function AssistantScreen() {
         turnIdRef.current = error.turnId;
         if (scopeRef.current) void writeAssistantTurnId(scopeRef.current.userId, scopeRef.current.organisationId, error.turnId);
         setConversationId(error.conversationId);
+        // The row already on screen carries on as the recovered reply, so it never shows twice.
+        setItems((current) => current.map((item) => (item.id === liveId ? { ...item, id: error.turnId } : item)));
         void recoverTurn(scopeRef.current, error.turnId);
         return;
       }
       setItems((current) => current.filter((item) => item.id !== id && item.id !== liveId));
       setComposer(message);
+      // A turn the server ended is over. Asking again must be a new request, or it would only repeat the old failure.
+      if (error instanceof AuthApiError && error.code) askAttempt.current = null;
       if (error instanceof AuthApiError && error.conversationId && scopeRef.current) {
         void writeAssistantConversationId(scopeRef.current.userId, scopeRef.current.organisationId, error.conversationId);
         setConversationId((current) => current ?? error.conversationId);
@@ -633,6 +698,12 @@ export default function AssistantScreen() {
       abortRef.current = null;
     }
   };
+
+  /** A turn that will not finish keeps what it found and stops saying it is working. */
+  const endRecovery = (turnId: string) => setItems((current) => current.flatMap((item) => {
+    if (item.id !== turnId || item.kind !== 'assistant') return [item];
+    return item.parts.length ? [{ ...item, preview: '', status: undefined }] : [];
+  }));
 
   const recoverTurn = async (
     scope: { userId: string; organisationId: string } | null,
@@ -646,12 +717,14 @@ export default function AssistantScreen() {
     if (generation !== recoverGeneration.current) return;
     if (recoverTimer.current) clearTimeout(recoverTimer.current);
     if (!turn) {
+      endRecovery(turnId);
       if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
       setRunning(false);
       return;
     }
     if (turn.status === 'running' || turn.status === 'queued') {
       if (Date.now() - startedAt >= 40_000 || attempt >= 12) {
+        endRecovery(turnId);
         setRunning(false);
         turnIdRef.current = null;
         if (scope) void clearAssistantTurnId(scope.userId, scope.organisationId);
@@ -679,6 +752,8 @@ export default function AssistantScreen() {
       });
       return;
     }
+    endRecovery(turnId);
+    askAttempt.current = null;
     if (turn.status === 'cancelled') setNotice('This turn was cancelled. Nothing was saved.');
     if (turn.status === 'failed') {
       setFailure({
@@ -690,6 +765,7 @@ export default function AssistantScreen() {
 
   const cancel = () => {
     const id = turnIdRef.current;
+    askAttempt.current = null;
     if (id) {
       void cancelAssistantTurn(id);
       setNotice('This turn was cancelled. Nothing was saved.');
@@ -753,6 +829,15 @@ export default function AssistantScreen() {
     ]);
   };
 
+  const rememberSaved = (cardId: string, savedId: string) => {
+    setSavedInvoices((current) => {
+      const next = { ...current, [cardId]: savedId };
+      const scope = scopeRef.current;
+      if (scope) void writeSavedDocuments(scope.userId, scope.organisationId, next);
+      return next;
+    });
+  };
+
   const save = async (turnId: string, proposal: AssistantProposal) => {
     if (savingRef.current) return;
     const draft = drafts[proposal.id] ?? draftFromProposal(proposal);
@@ -768,7 +853,7 @@ export default function AssistantScreen() {
       savedProposalIds.current.add(proposal.id);
       if (persistTimer.current) clearTimeout(persistTimer.current);
       if (scopeRef.current) await clearProposalEdits({ ...scopeRef.current, proposalId: proposal.id });
-      setSavedInvoices((current) => ({ ...current, [proposal.id]: saved.id }));
+      rememberSaved(proposal.id, saved.id);
     } catch (error) {
       if (!savingRef.current) return;
       setFailure(readAssistantFailure(error));
@@ -778,7 +863,7 @@ export default function AssistantScreen() {
     }
   };
 
-  const pick = (turn: AssistantTurn, field: 'customerId' | 'itemId', option: { id: string; label: string }) => {
+  const pick = (turn: AssistantTurn, field: 'customerId' | 'itemId', option: PickOption) => {
     const proposal = turn.parts.find((entry) => entry.part.type === 'proposal')?.part;
     if (field === 'customerId' && proposal?.type === 'proposal') {
       setDrafts((current) => {
@@ -788,7 +873,7 @@ export default function AssistantScreen() {
       return;
     }
     // Same follow-up text as the web assistant, so the server reads it the same way.
-    void submit(field === 'customerId' ? `Use customer ${option.label}` : `Use item ${option.label}`);
+    void submit(field === 'customerId' ? `Use customer ${option.said ?? option.label}` : `Use item ${option.said ?? option.label}`);
   };
 
   useEffect(() => {
@@ -842,11 +927,6 @@ export default function AssistantScreen() {
   }
 
   const latest = items.at(-1);
-  let latestProposalId: string | null = null;
-  for (const item of items) {
-    if (item.kind !== 'assistant') continue;
-    for (const entry of item.parts) if (entry.part.type === 'proposal') latestProposalId = entry.part.proposal.id;
-  }
   const latestDraft = latestProposalId ? drafts[latestProposalId] : undefined;
   const guiding = Boolean(latestProposalId && !savedInvoices[latestProposalId] && latestDraft && nextGuidedQuestion(latestDraft));
   const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1_000)) : 0;
@@ -857,13 +937,18 @@ export default function AssistantScreen() {
   // Server replies continue the conversation from what the server last proposed. Once the owner
   // has edited that proposal on screen, the guided card carries on locally instead, so no edit is lost.
   const latestEdited = latestParts.some((part) => part.type === 'proposal' && Boolean(drafts[part.proposal.id]) && draftHasEdits(part.proposal, drafts[part.proposal.id]));
-  const latestSaved = latest?.kind === 'assistant' && latest.parts.some((entry) => entry.part.type === 'proposal' && savedInvoices[entry.part.proposal.id]);
-  const serverReplies = replyBarOpen && !latestEdited && !latestSaved
-    ? suggestedRepliesOf(latestParts)
-    : [];
-  const suggestedPrompts = replyBarOpen && !guiding && serverReplies.length === 0
-    ? nextPromptChips(latestParts, drafts)
-    : [];
+  let finished: CardKind | null = null;
+  if (latest?.kind === 'assistant') {
+    const cards = latest.parts.flatMap(({ part }): { id: string; kind: CardKind }[] => {
+      if (part.type === 'proposal') return [{ id: part.proposal.id, kind: part.proposal.kind }];
+      return part.type === 'card' && part.card.kind !== 'invoice' ? [{ id: part.id, kind: part.card.kind }] : [];
+    });
+    if (cards[0] && cards.every((card) => savedInvoices[card.id])) finished = cards[0].kind;
+  }
+  let serverReplies: AssistantSuggestedReply[] = [];
+  if (replyBarOpen && finished) serverReplies = repliesAfter(finished);
+  // The question card on screen already offers these answers.
+  else if (replyBarOpen && !latestEdited && !guiding) serverReplies = suggestedRepliesOf(latestParts);
 
   /** Puts text in the composer with the cursor ready, for the owner to finish. */
   const prefill = (text: string) => {
@@ -877,11 +962,7 @@ export default function AssistantScreen() {
     else void submit(reply.message);
   };
 
-  const chooseStarter = (starter: typeof STARTERS[number]) => {
-    setTrayOpen(false);
-    if (starter.send) void submit(starter.text);
-    else prefill(starter.text);
-  };
+  const workingOn = latest?.kind === 'assistant' && latest.status ? latest.status : 'Working on that';
 
   const jumpToEnd = () => {
     followEnd.current = true;
@@ -901,19 +982,19 @@ export default function AssistantScreen() {
 
   const starterChips = (label: string) => (
     <View accessibilityLabel={label} style={styles.starterGrid}>
-      {STARTERS.map((starter) => (
+      {(starters.data ?? STARTERS).map((starter) => (
         <AppPressable
           key={starter.label}
           accessibilityRole="button"
           accessibilityLabel={starter.label}
-          accessibilityHint={starter.send ? 'Sends this question' : 'Fills the message box for you to finish'}
-          onPress={() => chooseStarter(starter)}
+          accessibilityHint={starter.mode === 'prefill' ? 'Fills the message box for you to finish' : 'Sends this request'}
+          onPress={() => chooseReply(starter)}
           style={({ pressed }) => [
             styles.starter,
             { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, minHeight: theme.control.touchTarget, opacity: pressed ? 0.8 : 1 },
           ]}
         >
-          <Feather name={starter.icon} size={15} color={theme.colors.accentText} />
+          <Feather name={starterIcon(starter.message)} size={15} color={theme.colors.accentText} />
           <Text style={[theme.type.callout, styles.starterText]}>{starter.label}</Text>
         </AppPressable>
       ))}
@@ -946,7 +1027,10 @@ export default function AssistantScreen() {
           onScroll={({ nativeEvent }) => {
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
             const fromEnd = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-            followEnd.current = fromEnd < 120;
+            // Only scrolling up stops the follow, not the animated scroll down to a new reply.
+            if (fromEnd < 120) followEnd.current = true;
+            else if (contentOffset.y < lastOffset.current) followEnd.current = false;
+            lastOffset.current = contentOffset.y;
             setShowJump(fromEnd > 240);
           }}
           onContentSizeChange={() => {
@@ -958,8 +1042,8 @@ export default function AssistantScreen() {
               <View style={[styles.emptyMark, { backgroundColor: theme.colors.accentFill }]}>
                 <Feather name="zap" size={22} color={theme.colors.accentText} />
               </View>
-              <Text style={[theme.type.title, styles.emptyTitle]}>What are we invoicing today?</Text>
-              <Text style={[theme.type.subhead, styles.emptyBody]}>Try “Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday”. I’ll ask for anything missing, and add the customer if they’re new.</Text>
+              <Text style={[theme.type.title, styles.emptyTitle]}>What can I get done for you?</Text>
+              <Text style={[theme.type.subhead, styles.emptyBody]}>Tap one to start and I’ll ask for the rest. Or just say it: “Invoice Mike Ross for 2 hours labour at $95 plus GST, due Friday”.</Text>
               {starterChips('Suggested prompts')}
             </View>
           ) : null}
@@ -974,15 +1058,9 @@ export default function AssistantScreen() {
                 </View>
               ) : (
                 <View style={styles.reply}>
-                  {item.status ? (
-                    <View style={styles.statusRow}>
-                      <ActivityIndicator size="small" color={theme.colors.textTertiary} />
-                      <Text style={theme.type.footnote}>{item.status}</Text>
-                    </View>
-                  ) : null}
                   {item.preview ? (
                     <View style={[styles.bubble, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-                      <Text style={theme.type.body}>{item.preview}</Text>
+                      <RichText text={item.preview} />
                     </View>
                   ) : null}
                   {item.parts.map((entry) => (
@@ -998,6 +1076,7 @@ export default function AssistantScreen() {
                       onOpen={openForm}
                       onPick={(field, option) => pick(item, field, option)}
                       onPrefill={prefill}
+                      onDone={rememberSaved}
                       onDraft={(proposalId, next) => setDrafts((current) => ({ ...current, [proposalId]: next }))}
                       onSave={(proposal) => { void save(item.conversationId, proposal); }}
                     />
@@ -1013,7 +1092,7 @@ export default function AssistantScreen() {
               style={[styles.progress, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
             >
               <ActivityIndicator color={theme.colors.accent} />
-              <Text style={[theme.type.subhead, styles.progressText]}>Working on that{elapsed > 0 ? ` · ${elapsed}s` : ''}</Text>
+              <Text style={[theme.type.subhead, styles.progressText]}>{workingOn}{elapsed > 0 ? ` · ${elapsed}s` : ''}</Text>
               <PillButton label="Cancel" variant="secondary" onPress={cancel} />
             </View>
           ) : null}
@@ -1021,7 +1100,10 @@ export default function AssistantScreen() {
           {failure ? (
             <View accessibilityRole="alert" style={[styles.error, { backgroundColor: theme.colors.dangerFill }]}>
               <Text style={[theme.type.body, { color: theme.colors.danger }]}>{failure.message}</Text>
-              <PillButton label="Open the invoice form" variant="secondary" onPress={() => openForm('/invoices/new')} />
+              <View style={styles.errorActions}>
+                {composer.trim() ? <PillButton label="Try again" onPress={() => { void submit(composer); }} /> : null}
+                <PillButton label="Open the invoice form" variant="secondary" onPress={() => openForm('/invoices/new')} />
+              </View>
             </View>
           ) : null}
         </ScrollView>
@@ -1109,23 +1191,6 @@ export default function AssistantScreen() {
             </View>
           </ScrollView>
         ) : null}
-        {suggestedPrompts.length > 0 && !trayOpen ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.suggestRow}>
-            <View accessibilityLabel="Suggested next prompts" style={styles.suggestRow}>
-              {suggestedPrompts.map((chip) => (
-                <AppPressable
-                  key={chip.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={chip.text}
-                  onPress={() => setComposer(chip.text)}
-                  style={[styles.suggest, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, minHeight: theme.control.compact }]}
-                >
-                  <Text style={[theme.type.footnote, { color: theme.colors.text, fontWeight: '600' }]}>{chip.text}</Text>
-                </AppPressable>
-              ))}
-            </View>
-          </ScrollView>
-        ) : null}
         <View style={[styles.pill, groupedShadow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <AppPressable
             accessibilityRole="button"
@@ -1143,7 +1208,7 @@ export default function AssistantScreen() {
             value={composer}
             onChangeText={setComposer}
             editable={!running}
-            placeholder={items.length ? 'Reply, or ask for something else' : 'Describe the job you want to invoice'}
+            placeholder={items.length ? 'Reply, or ask for something else' : 'Ask, or describe the job'}
             placeholderTextColor={theme.colors.textTertiary}
             style={[styles.input, theme.type.body, { color: theme.colors.text }]}
             multiline
@@ -1203,7 +1268,6 @@ const styles = StyleSheet.create({
   user: { maxWidth: '82%', borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10 },
   userText: { lineHeight: 23 },
   stamp: { alignSelf: 'center', marginTop: 4, letterSpacing: 0.2 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   empty: { gap: 12, paddingTop: 28, alignItems: 'center' },
   emptyMark: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { textAlign: 'center', fontSize: 24 },
@@ -1228,10 +1292,10 @@ const styles = StyleSheet.create({
   progressText: { flexShrink: 1 },
   notice: { alignSelf: 'center', textAlign: 'center' },
   error: { borderRadius: 16, padding: 12, gap: 8 },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   jump: { position: 'absolute', right: 16, bottom: 12, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   composer: { gap: 8, paddingHorizontal: 12, paddingTop: 6 },
   suggestRow: { flexDirection: 'row', gap: 8 },
-  suggest: { borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, justifyContent: 'center' },
   pill: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, padding: 6 },
   plus: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, minHeight: 36, maxHeight: 140, paddingHorizontal: 6, paddingTop: 7, paddingBottom: 7 },

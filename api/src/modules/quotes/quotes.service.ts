@@ -165,31 +165,41 @@ export async function createQuoteForUser(
       }
     }
     await hooks.beforeCreate?.(tx, ctx.organisationId);
-    const customer = await customersRepo.getCustomer(tx, ctx.organisationId, input.customerId);
-    if (!customer) throw new HTTPException(400, { message: 'Customer not found' });
-    const { profile, quoteNumber } = await allocateQuoteNumber(tx, ctx, input.date);
-    const expiryDate = input.expiryDate ?? addCalendarDays(input.date, profile.quoteValidityDays ?? 30);
-    assertExpiry(input.date, expiryDate);
-    const { totals, taxRate } = priced(input, profile.defaultTaxRate ?? '0');
-    const quote = await quotesRepo.insertQuote(tx, ctx, {
-      customerId: input.customerId,
-      quoteNumber,
-      kind: input.kind ?? profile.defaultQuoteKind ?? 'quote',
-      revision: 1,
-      date: input.date,
-      expiryDate,
-      notes: input.notes ?? null,
-      terms: input.terms ?? null,
-      currency: input.currency ?? 'NZD',
-      templateName: input.templateName ?? null,
-      status: 'draft',
-      taxRate,
-      totals,
-    });
+    const quote = await createQuoteInTx(tx, ctx, input);
     await hooks.afterCreate?.(tx, ctx.organisationId, quote);
     if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, { status: 201, body: quote });
     return quote;
   });
+}
+
+/** Creates a draft quote inside the caller's transaction. The assistant saves a confirmed quote through this too. */
+export async function createQuoteInTx(
+  tx: Database,
+  ctx: { organisationId: string; userId: string },
+  input: CreateQuoteRequest,
+): Promise<QuoteDto> {
+  const customer = await customersRepo.getCustomer(tx, ctx.organisationId, input.customerId);
+  if (!customer) throw new HTTPException(400, { message: 'Customer not found' });
+  const { profile, quoteNumber } = await allocateQuoteNumber(tx, ctx, input.date);
+  const expiryDate = input.expiryDate ?? addCalendarDays(input.date, profile.quoteValidityDays ?? 30);
+  assertExpiry(input.date, expiryDate);
+  const { totals, taxRate } = priced(input, profile.defaultTaxRate ?? '0');
+  const quote = await quotesRepo.insertQuote(tx, ctx, {
+    customerId: input.customerId,
+    quoteNumber,
+    kind: input.kind ?? profile.defaultQuoteKind ?? 'quote',
+    revision: 1,
+    date: input.date,
+    expiryDate,
+    notes: input.notes ?? null,
+    terms: input.terms ?? null,
+    currency: input.currency ?? 'NZD',
+    templateName: input.templateName ?? null,
+    status: 'draft',
+    taxRate,
+    totals,
+  });
+  return quote;
 }
 
 export async function updateQuoteForUser(

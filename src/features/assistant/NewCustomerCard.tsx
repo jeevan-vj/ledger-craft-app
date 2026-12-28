@@ -8,13 +8,14 @@ import { customersApi } from '@/features/customers/api/customersApi';
 type NewCustomerCardProps = {
   name: string;
   intro?: string;
+  purpose?: 'invoice' | 'quote';
   /** The customer was chosen another way; hide the form unless this card added them. */
   hidden?: boolean;
   onCreated: (customer: { id: string; name: string }) => void;
 };
 
 /** Adds a customer from the chat. Nothing is created until the owner taps Add customer. */
-export function NewCustomerCard({ name, intro, hidden, onCreated }: NewCustomerCardProps) {
+export function NewCustomerCard({ name, intro, purpose = 'invoice', hidden, onCreated }: NewCustomerCardProps) {
   const [form, setForm] = useState({ name, email: '', phone: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,8 +61,8 @@ export function NewCustomerCard({ name, intro, hidden, onCreated }: NewCustomerC
           <UserPlus className="h-4 w-4" />
         </span>
         <div>
-          <p className="font-medium text-foreground">{intro ?? (name ? `${name} isn't a customer yet.` : 'Who is this invoice for?')}</p>
-          <p className="text-sm text-muted-foreground">Add their details. The email is where the invoice will be sent.</p>
+          <p className="font-medium text-foreground">{intro ?? (name ? `${name} isn't a customer yet.` : `Who is this ${purpose} for?`)}</p>
+          <p className="text-sm text-muted-foreground">Add their details. The email is where the {purpose} will be sent.</p>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">

@@ -1,4 +1,4 @@
-import { assistantTurnRequestSchema, assistantTurnStatusSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, scanReceiptRequestSchema, type AssistantStreamEvent } from '@ledgercraft/contracts';
+import { assistantTurnRequestSchema, assistantTurnStatusSchema, chatCompletionRequestSchema, previewAssistantProposalRequestSchema, saveAssistantDraftRequestSchema, saveAssistantExpenseRequestSchema, scanReceiptRequestSchema, type AssistantStreamEvent } from '@ledgercraft/contracts';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
@@ -176,6 +176,23 @@ export function aiRoutes() {
       return c.json(await assistantService.saveAssistantDraftForUser(
         db, user.id, input, c.get('capabilities'), idempotency, c.get('requestId'),
       ), 201);
+    });
+
+    routes.post(`${prefix}/ai/assistant/expenses`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const input = saveAssistantExpenseRequestSchema.parse(await c.req.json());
+      const key = parseIdempotencyKey(c.req.header('Idempotency-Key'));
+      const idempotency = key ? { key, method: 'POST', path: '/api/ai/assistant/expenses', requestHash: hashIdempotencyPayload(input) } : undefined;
+      return c.json(await assistantService.saveAssistantExpenseForUser(
+        db, user.id, input, c.get('capabilities'), idempotency, c.get('requestId'),
+      ), 201);
+    });
+
+    routes.get(`${prefix}/ai/assistant/starters`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await assistantService.assistantStartersForUser(
+        db, user.id, c.get('capabilities'), c.get('assistant')?.now ?? new Date(),
+      ));
     });
 
     routes.post(`${prefix}/ai/assistant/proposals/:id/preview`, async (c) => {

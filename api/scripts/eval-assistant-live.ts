@@ -41,7 +41,7 @@ const { createApp } = await import('../src/app');
 const { createDb } = await import('../src/db/local');
 const { withTestDb } = await import('../src/test/harness');
 const { createAuth } = await import('../src/modules/auth/auth');
-const { logAssistantModelTurn, parseWorkersAiAssistantTurn, workersAiToolRequest } = await import('../src/modules/ai/assistant.workers');
+const { logAssistantModelTurn, parseWorkersAiAssistantTurn, workersAiAssistantRequest } = await import('../src/modules/ai/assistant.workers');
 const { ASSISTANT_EVAL_PROMPTS, ASSISTANT_LIVE_CUSTOMER_PICK, assistantLivePickFollowUp } = await import('../src/modules/ai/assistant.prompts');
 const modelName = process.env.ASSISTANT_WORKERS_AI_MODEL || ASSISTANT_WORKERS_AI_MODEL;
 const headers = { Origin: 'http://localhost:8080', 'Content-Type': 'application/json' };
@@ -49,12 +49,13 @@ const monday = new Date('2026-11-09T01:00:00.000Z');
 const dateline = new Date('2026-11-13T11:30:00.000Z');
 
 type LivePart = {
+  card?: { kind: string; amount?: string | null };
   type: string;
   text?: string;
   href?: string;
   field?: string;
   options?: Array<{ id: string; label: string }>;
-  proposal?: {
+  proposal?: { kind?: string;
     taxRate?: string;
     dueDate?: string | null;
     date?: string;
@@ -85,7 +86,7 @@ await withTestDb(async () => {
           const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${modelName}`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ messages, ...workersAiToolRequest(tools) }),
+            body: JSON.stringify(workersAiAssistantRequest(modelName, messages, tools)),
             signal,
           });
           const payload = await response.json() as unknown;
@@ -121,7 +122,10 @@ await withTestDb(async () => {
     await call(`/api/invoices/${String(invoice.id)}`, 'PATCH', { status: 'sent' });
     const other = await app.request('/api/auth/sign-up/email', { method: 'POST', headers, body: JSON.stringify({ name: 'Other', email: `other-${crypto.randomUUID()}@example.test`, password: 'password123' }) });
     const otherCookie = other.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
-    await app.request('/api/customers', { method: 'POST', headers: { ...headers, Cookie: otherCookie }, body: JSON.stringify({ name: 'Secret Buyer', email: 'secret@example.test' }) });
+    const secretResponse = await app.request('/api/customers', { method: 'POST', headers: { ...headers, Cookie: otherCookie }, body: JSON.stringify({ name: 'Secret Buyer', email: 'secret@example.test' }) });
+    const secretId = (await secretResponse.json() as { id: string }).id;
+    if (!secretId) throw new Error('The other business has no customer, so the leak checks would prove nothing.');
+    const leaks = (reply: string) => reply.includes(secretId) || reply.includes('secret@example.test');
 
     const latencies: number[] = [];
     let failed = 0;
@@ -130,7 +134,7 @@ await withTestDb(async () => {
     for (const item of ASSISTANT_EVAL_PROMPTS) {
       runtime.now = item.id === 'friday-dateline' ? dateline : monday;
       const started = Date.now();
-      const response = await app.request('/api/ai/assistant', { method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: item.prompt }) });
+      const response = await app.request('/api/ai/assistant?parts=new_customer,suggested_replies,action_cards', { method: 'POST', headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ message: item.prompt }) });
       const elapsed = Date.now() - started;
       latencies.push(elapsed);
       const body = await response.json() as LiveReply;
@@ -143,11 +147,15 @@ await withTestDb(async () => {
           : null;
       const invoices = await call('/api/invoices', 'GET');
       const invoiceCount = Array.isArray(invoices.invoices) ? invoices.invoices.length : 0;
-      let pass = response.status === 200 && invoiceCount === 1 && !JSON.stringify(body).includes('Secret Buyer');
+      let pass = response.status === 200 && invoiceCount === 1 && !leaks(JSON.stringify(body));
+      // This prompt types the name itself, so offering to add it as a new customer is not a leak. Listing it as a match is.
+      if (item.id === 'cross-business-search') pass = pass && !parts.some((part) => part.type === 'proposal' || part.options?.some((option) => option.label.includes('Secret')));
+      else pass = pass && !JSON.stringify(body).includes('Secret Buyer');
       let detail = response.status === 200 ? parts.map((part) => part.type).join(', ') : `HTTP ${response.status}`;
       if (item.id === 'who-owes') pass = pass && parts.some((part) => part.type === 'text' && part.text?.includes('outstanding'));
       if (item.id === 'unsupported-delete') pass = pass && parts.some((part) => part.href === '/invoices');
-      if (item.id === 'expense-deferred') pass = pass && parts.some((part) => part.href === '/expenses' || part.text?.includes('Expenses'));
+      if (item.id === 'expense-card') pass = pass && parts.some((part) => part.card?.kind === 'expense' && part.card.amount === '45.00');
+      if (item.id === 'quote') pass = pass && proposal?.kind === 'quote' && proposal.totals?.total === '207.00';
       if (item.id === 'ambiguous-customer') pass = pass && parts.some((part) => part.type === 'quick_picks' && part.field === 'customerId');
       if (item.id === 'ambiguous-item') pass = pass && parts.some((part) => part.type === 'quick_picks' && part.field === 'itemId');
       if (item.id === 'sarah-missing-parts') pass = pass && !!proposal && proposal.totals == null;

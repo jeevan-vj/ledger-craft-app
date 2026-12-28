@@ -165,7 +165,7 @@ describe('assistant conversation titles', () => {
       expect(seen[0]?.input.messages?.map((message) => message.role)).toEqual(['system', 'user']);
       expect(seen[0]?.input.messages?.[1]?.content).toBe(PROMPT);
       expect(turns).toBe(1);
-      const second = await ask('Who owes me money?', first.conversationId);
+      const second = await ask('Is anyone late paying me?', first.conversationId);
       expect(second.conversationId).toBe(first.conversationId);
       expect(await waitForTitle(app, cookie, first.conversationId!, 'Invoice Sarah plumbing')).toBe('Invoice Sarah plumbing');
       expect(seen).toHaveLength(1);

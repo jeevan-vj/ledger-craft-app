@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AssistantProposal } from '@ledgercraft/contracts';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Minus, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,9 +11,13 @@ import {
   issueDateFormatError,
   proposalIsDirty,
   screenMatchesPricedPreview,
+  rateText,
+  stepQuantity,
   taxRateFormatError,
   type ProposalDraft,
 } from './assistantDraft';
+import { AddLine } from './AddLine';
+import { dayText } from './assistantFormat';
 import { nextGuidedQuestion } from './guidedQuestion';
 import { useProposalPreview, type ProposalPreviewState } from './useProposalPreview';
 
@@ -35,16 +39,15 @@ function fieldMessage(preview: ProposalPreviewState, field: string) {
   return preview.preview.errors.find((error) => error.field === field)?.message;
 }
 
-function dayText(value: string) {
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 function moneyText(amount: string, currency: string) {
   return `${amount} ${currency}`;
 }
 
 export function InvoiceProposalCard({ proposal, draft, conversationId, saving, onChange, onSave }: InvoiceProposalCardProps) {
+  const quote = proposal.kind === 'quote';
+  const noun = quote ? 'Quote' : 'Invoice';
+  const lower = noun.toLowerCase();
+  const dueLabel = quote ? 'Valid until' : 'Due date';
   const dirty = proposalIsDirty(proposal, draft);
   const preview = useProposalPreview(conversationId, proposal, draft);
   const priced = pricedTotals(preview, proposal, draft, dirty);
@@ -86,13 +89,15 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
     || taxRateFormatError(proposal.taxRate, draft.taxRate)
     || serverFieldError);
   const expanded = open || hasFieldError;
+  // Stays open once opened by a mistake, so correcting it does not close the form mid-typing.
+  useEffect(() => { if (hasFieldError) setOpen(true); }, [hasFieldError]);
   const detailsId = `proposal-details-${proposal.id}`;
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 text-card-foreground sm:p-5" aria-label="Invoice proposal">
+    <section className="rounded-2xl border border-border bg-card p-4 text-card-foreground sm:p-5" aria-label={`${noun} proposal`}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Invoice proposal</h2>
+          <h2 className="text-lg font-semibold text-foreground">{noun} proposal</h2>
           <p className="mt-1 text-sm text-muted-foreground">Nothing is saved until you tap Save draft.</p>
         </div>
         <p className="text-sm font-medium text-foreground">{priced ? 'Priced by the server' : proposal.totals == null && !dirty && preview.status === 'idle' ? 'Incomplete' : 'Unconfirmed'}</p>
@@ -107,11 +112,11 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
             ? 'Checking this edit with the server. Totals stay unconfirmed.'
             : preview.status === 'idle' && dirty
               ? 'Totals stay unconfirmed.'
-              : 'The server has not priced this invoice yet.'}
+              : 'The total shows once the details are complete.'}
         </p>
       )}
 
-      <dl className="mt-4 space-y-1.5 text-sm" aria-label="Invoice summary">
+      <dl className="mt-4 space-y-1.5 text-sm" aria-label={`${noun} summary`}>
         <div className="flex gap-2">
           <dt className="w-16 shrink-0 text-muted-foreground">For</dt>
           <dd className="font-medium text-foreground">{draft.customerName || 'Customer not chosen yet'}</dd>
@@ -120,7 +125,7 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
           <div key={`summary-${index}`} className="flex gap-2">
             <dt className="w-16 shrink-0 text-muted-foreground">{index === 0 ? 'Work' : <span className="sr-only">Line {index + 1}</span>}</dt>
             <dd className="text-foreground">
-              {line.quantity} × {line.description || 'line'}{line.rate.trim() ? ` @ ${line.rate}` : <span className="text-muted-foreground"> · price needed</span>}
+              {line.quantity} × {line.description || 'line'}{line.rate.trim() ? ` @ ${rateText(line.rate)}` : <span className="text-muted-foreground"> · price needed</span>}
             </dd>
           </div>
         ))}
@@ -129,10 +134,13 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
           <dd className="text-foreground">{draft.taxInclusive === null ? <span className="text-muted-foreground">Not set</span> : `${draft.taxRate}% ${draft.taxInclusive ? 'included' : 'added on top'}`}</dd>
         </div>
         <div className="flex gap-2">
-          <dt className="w-16 shrink-0 text-muted-foreground">Due</dt>
+          <dt className="w-16 shrink-0 text-muted-foreground">{quote ? 'Valid to' : 'Due'}</dt>
           <dd className="text-foreground">{draft.dueDate ? dayText(draft.dueDate) : <span className="text-muted-foreground">Not set</span>}</dd>
         </div>
       </dl>
+      {draft.lines.length < 20 ? (
+        <div className="mt-3"><AddLine onAdd={(line) => onChange({ ...draft, lines: [...draft.lines, line] })} /></div>
+      ) : null}
       {!hasFieldError && (
         <button
           type="button"
@@ -177,7 +185,7 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
           {issueError && <p id={`issue-error-${proposal.id}`} className="text-sm text-destructive">{issueError}</p>}
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`due-${proposal.id}`}>Due date</Label>
+          <Label htmlFor={`due-${proposal.id}`}>{dueLabel}</Label>
           <Input
             id={`due-${proposal.id}`}
             type="date"
@@ -250,14 +258,23 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`qty-${proposal.id}-${index}`}>{lineLabel(line.description, 'Quantity')}</Label>
-                <Input
-                  id={`qty-${proposal.id}-${index}`}
-                  inputMode="decimal"
-                  value={line.quantity}
-                  aria-invalid={Boolean(quantityError)}
-                  aria-describedby={quantityError ? `qty-error-${proposal.id}-${index}` : undefined}
-                  onChange={(event) => updateLine(index, { quantity: event.target.value })}
-                />
+                <div className="flex items-center gap-1">
+                  <Button type="button" variant="outline" size="icon" className="shrink-0" aria-label={`Less ${line.description || 'line'}`} onClick={() => updateLine(index, { quantity: stepQuantity(line.quantity, -1) })}>
+                    <Minus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  <Input
+                    id={`qty-${proposal.id}-${index}`}
+                    inputMode="decimal"
+                    className="min-w-0 text-center"
+                    value={line.quantity}
+                    aria-invalid={Boolean(quantityError)}
+                    aria-describedby={quantityError ? `qty-error-${proposal.id}-${index}` : undefined}
+                    onChange={(event) => updateLine(index, { quantity: event.target.value })}
+                  />
+                  <Button type="button" variant="outline" size="icon" className="shrink-0" aria-label={`More ${line.description || 'line'}`} onClick={() => updateLine(index, { quantity: stepQuantity(line.quantity, 1) })}>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
                 {quantityError && <p id={`qty-error-${proposal.id}-${index}`} className="text-sm text-destructive">{quantityError}</p>}
               </div>
               <div className="space-y-2">
@@ -276,6 +293,11 @@ export function InvoiceProposalCard({ proposal, draft, conversationId, saving, o
                 <p className="text-sm text-muted-foreground">{line.unit ? `Unit ${line.unit}` : 'No unit'}</p>
                 {priced && serverLine?.total ? <p className="text-sm font-medium tabular-nums text-foreground">Line total {moneyText(serverLine.total, proposal.currency)}</p> : null}
                 {itemError && <p className="text-sm text-destructive">{itemError}</p>}
+                {draft.lines.length > 1 ? (
+                  <Button type="button" variant="ghost" size="sm" className="-ml-3 text-muted-foreground" onClick={() => onChange({ ...draft, lines: draft.lines.filter((_, lineIndex) => lineIndex !== index) })}>
+                    <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" /> Remove<span className="sr-only"> {line.description || 'line'}</span>
+                  </Button>
+                ) : null}
               </div>
             </div>
           );

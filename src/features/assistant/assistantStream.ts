@@ -15,6 +15,15 @@ const TOOL_STATUS: Record<string, string> = {
   search_customers: 'Looking up customers',
   search_catalogue: 'Checking your items',
   prepare_invoice_proposal: 'Drafting the invoice',
+  prepare_quote_proposal: 'Drafting the quote',
+  repeat_last_invoice: 'Finding the last invoice',
+  prepare_expense: 'Preparing the expense',
+  prepare_payment: 'Finding the invoice to pay',
+  prepare_reminder: 'Writing the reminder',
+  find_invoices: 'Finding your invoices',
+  open_screen: 'Finding the right screen',
+  get_business_summary: 'Adding up your numbers',
+  get_financial_report: 'Building the report',
   list_outstanding: 'Checking who owes you',
 };
 

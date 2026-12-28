@@ -292,10 +292,11 @@ export const invoicesApi = {
     );
   },
 
-  async remind(id: string, input: RemindInvoiceRequest): Promise<Invoice> {
+  async remind(id: string, input: RemindInvoiceRequest, idempotencyKey?: string): Promise<Invoice> {
     return toInvoice(
       await request<InvoiceDto>(`/api/invoices/${id}/remind`, {
         method: 'POST',
+        ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
         body: JSON.stringify(input),
       }),
     );

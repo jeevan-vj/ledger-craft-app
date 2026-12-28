@@ -1,4 +1,5 @@
 import type { InvoiceMailer } from '../invoices/mailer';
+import { cleanMessage as cleanText, followUpOf, intentToolCalls, type FollowUp } from './assistant.shortcuts';
 import type { AssistantModel, AssistantModelMessage, AssistantRuntime, AssistantToolCall } from './assistant.config';
 
 /**
@@ -9,7 +10,7 @@ import type { AssistantModel, AssistantModelMessage, AssistantRuntime, Assistant
 
 type LocalEnv = Partial<Record<'NODE_ENV' | 'APP_ENV' | 'ASSISTANT_LOCAL_MODEL' | 'INVOICE_MAILER', string>>;
 
-const INVOICE = /^(?:please\s+)?(?:invoice|bill|charge)\s+(.+?)\s+for\s+(.+)$/i;
+const INVOICE = /^(?:please\s+)?(?:invoice|bill|charge|quote)\s+(.+?)\s+for\s+(.+)$/i;
 const USE_CUSTOMER = /^use customer\s+([^:]+?)\s*(?::\s*(.+))?$/i;
 const SUMMARY = /\b(?:overdue|summary|revenue|how(?:'s| is) (?:the )?business|business (?:doing|overview))\b/i;
 const DUE = /,?\s*\bdue\s+(.+?)\s*(?=,|$)/i;
@@ -39,17 +40,15 @@ type PendingProposal = {
   taxInclusive: boolean | null;
   lines: Array<{ description: string; quantity: string; rate: string | null }>;
 };
-type FollowUp = { taxInclusive?: boolean; dueDate?: string; rate?: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PENDING = /Pending proposal \S+\. status (\w+)\. customer (.+?)\. due (\S+)\. taxInclusive (\w+)\.(?: lines (.+?))?(?:\. missing \S+)?$/;
+const PENDING = /Pending proposal \S+\. (?:kind quote\. )?status (\w+)\. customer (.+?)\. due (\S+)\. taxInclusive (\w+)\.(?: lines (.+?))?(?:\. missing \S+)?$/;
 const PENDING_LINE = /^(.*) qty (\S*) rate (\S+)$/;
 const FOUND_CUSTOMER = /Found customer \*\*(.+?)\*\*/;
 const BARE_INVOICE = /^(?:please\s+)?(?:(?:draft|create|make|start|new|write|raise)\s+(?:(?:an?|new|another)\s+)*)?invoice(?:\s+please)?$|^pick (?:an )?existing customer$/i;
 const INVOICE_CUSTOMER = /^(?:please\s+)?(?:invoice|bill|charge)\s+(.+)$/i;
 const USE_ITEM = /^use item\s+(.+)$/i;
 const FOR_WORK = /^for\s+(.+)$/i;
-const RATE_REPLY = /(?:^|,\s*|\s)(?:at|@)\s*\$?\s*(\d+(?:\.\d+)?)(?:\s*(?:\/|per)\s*\w+)?/i;
 const ITEM_STEP = /Quick pick itemId:|What are you invoicing for\?/;
 
 function lastPendingProposal(history: readonly AssistantModelMessage[]): PendingProposal | null {
@@ -112,31 +111,6 @@ function itemIdFromHistory(history: readonly AssistantModelMessage[], label: str
   return null;
 }
 
-/** "Plus GST", "Due in 7 days", "At $95" and combinations of them; null for anything else. */
-function followUpOf(text: string): FollowUp | null {
-  let rest = text;
-  const found: FollowUp = {};
-  const due = DUE.exec(rest);
-  if (due) {
-    found.dueDate = due[1].trim();
-    rest = rest.replace(due[0], ' ');
-  }
-  if (INCLUSIVE.test(rest)) found.taxInclusive = true;
-  else if (EXCLUSIVE.test(rest)) found.taxInclusive = false;
-  rest = rest.replace(INCLUSIVE, ' ').replace(EXCLUSIVE, ' ');
-  const rate = RATE_REPLY.exec(rest);
-  if (rate) {
-    found.rate = rate[1];
-    rest = rest.replace(rate[0], ' ');
-  }
-  if (rest.replace(/[,\s]+/g, '').length > 0 || Object.keys(found).length === 0) return null;
-  return found;
-}
-
-function cleanText(message: string): string {
-  return message.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
-}
-
 function prepareCall(input: {
   customer: string | null;
   lines: ScriptedLine[];
@@ -195,7 +169,10 @@ export function scriptedToolCalls(message: string, history: readonly AssistantMo
     return [search, { id: 'local-2', name: 'search_catalogue', arguments: { query: '' } }];
   }
   const invoice = INVOICE.exec(text);
-  if (invoice) return invoiceCalls(invoice[1].trim(), invoice[2]);
+  if (invoice) {
+    const calls = invoiceCalls(invoice[1].trim(), invoice[2]);
+    return /^(?:please\s+)?quote/i.test(text) ? asQuote(calls) : calls;
+  }
   const item = USE_ITEM.exec(text);
   if (item) {
     const pending = lastPendingProposal(history);
@@ -218,8 +195,14 @@ export function scriptedToolCalls(message: string, history: readonly AssistantMo
     if (customer) return invoiceCalls(customer, work).slice(1);
   }
   const named = INVOICE_CUSTOMER.exec(text);
-  if (named) return [{ id: 'local-1', name: 'search_customers', arguments: { query: named[1].trim() } }];
-  return [];
+  if (named && !intentToolCalls(text)?.some((call) => call.name === 'repeat_last_invoice')) {
+    return [{ id: 'local-1', name: 'search_customers', arguments: { query: named[1].trim() } }];
+  }
+  return intentToolCalls(text) ?? [];
+}
+
+function asQuote(calls: AssistantToolCall[]): AssistantToolCall[] {
+  return calls.map((call) => (call.name === 'prepare_invoice_proposal' ? { ...call, name: 'prepare_quote_proposal' } : call));
 }
 
 function invoiceCalls(customer: string, details: string): AssistantToolCall[] {

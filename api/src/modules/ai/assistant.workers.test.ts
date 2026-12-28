@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSISTANT_TOOL_DEFINITIONS } from './assistant.tools';
-import { createWorkersAiAssistantModel, logAssistantModelTurn, parseWorkersAiAssistantTurn, workersAiToolRequest } from './assistant.workers';
+import { createWorkersAiAssistantModel, workersAiAssistantRequest, logAssistantModelTurn, parseWorkersAiAssistantTurn, workersAiToolRequest } from './assistant.workers';
 
 describe('Workers AI assistant parser', () => {
   it('reads tool calls from a Workers AI result envelope', () => {
@@ -14,6 +14,16 @@ describe('Workers AI assistant parser', () => {
     expect(turn.toolCalls).toEqual([{ id: 'call_1', name: 'search_customers', arguments: { query: 'Sarah' } }]);
     expect(turn.inputTokens).toBe(12);
     expect(turn.outputTokens).toBe(4);
+  });
+
+  it('splits calls the provider joined together, and refuses broken ones', () => {
+    const parse = (args: string) => parseWorkersAiAssistantTurn({ choices: [{ message: { tool_calls: [{ id: 'a', function: { name: 'search_catalogue', arguments: args } }] } }] }).toolCalls;
+    expect(parse('{"query": "plumbing", "x": {"y": "}"}}{"query": "callout"}')).toEqual([
+      { id: 'a', name: 'search_catalogue', arguments: { query: 'plumbing', x: { y: '}' } } },
+      { id: 'a_2', name: 'search_catalogue', arguments: { query: 'callout' } },
+    ]);
+    expect(parse('{"query": "a} {b"}')).toEqual([{ id: 'a', name: 'search_catalogue', arguments: { query: 'a} {b' } }]);
+    expect(() => parse('{"query": "a"}{"query": ')).toThrow();
   });
 
   it('reads OpenAI-style tool calls and string arguments', () => {
@@ -87,6 +97,18 @@ describe('Workers AI assistant parser', () => {
       choices: [{ message: { content: [{ type: 'text', text: '<|tool_call>call:search_catalogue{query:<|"|>filter<|"|>}<tool_call|>' }] } }],
     });
     expect(turn.toolCalls).toEqual([{ id: 'call_1', name: 'search_catalogue', arguments: { query: 'filter' } }]);
+  });
+
+  it('links a tool result to its call, and asks Gemma 4 not to think first', () => {
+    const request = workersAiAssistantRequest('@cf/google/gemma-4-26b-a4b-it', [
+      { role: 'user', content: 'Find Sarah' },
+      { role: 'assistant', content: '', toolCalls: [{ id: 'call_1_1', name: 'search_customers', arguments: { query: 'Sarah' } }] },
+      { role: 'tool', name: 'search_customers', toolCallId: 'call_1_1', content: '{}' },
+    ], []);
+    expect(request.messages[1]).toEqual({ role: 'assistant', content: '', tool_calls: [{ id: 'call_1_1', type: 'function', function: { name: 'search_customers', arguments: '{"query":"Sarah"}' } }] });
+    expect(request.messages[2]).toEqual({ role: 'tool', name: 'search_customers', tool_call_id: 'call_1_1', content: '{}' });
+    expect(request).toMatchObject({ chat_template_kwargs: { enable_thinking: false } });
+    expect(workersAiAssistantRequest('@cf/other/model', [], [])).not.toHaveProperty('chat_template_kwargs');
   });
 
   it('sends Gemma an OpenAI function tool list and tool_choice auto', async () => {

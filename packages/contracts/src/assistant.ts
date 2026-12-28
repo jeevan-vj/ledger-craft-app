@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { invoiceLineTaxSchema } from './invoice';
+import { positiveAmountAtMostTwoDecimals } from './positive-amount';
 import { salesTaxCodeSchema } from './sales-tax-code';
 
 const money = z.string().regex(/^\d+(\.\d+)?$/);
@@ -80,7 +81,8 @@ export const assistantProposalLineSchema = z.object({
 
 export const assistantProposalSchema = z.object({
   id: z.string().uuid(),
-  kind: z.literal('invoice'),
+  /** For a quote, `dueDate` is the day the quote is valid until. */
+  kind: z.enum(['invoice', 'quote']),
   status: z.enum(['ready', 'needs_input']),
   customerId: z.string().uuid().nullable(),
   customerName: z.string().min(1).max(200).nullable(),
@@ -108,6 +110,91 @@ export const assistantProposalPartSchema = z.object({
   proposal: assistantProposalSchema,
 }).strict();
 
+const cardName = z.string().min(1).max(200);
+const currencyCode = z.string().regex(/^[A-Z]{3}$/);
+
+const assistantExpenseCardSchema = z.object({
+  kind: z.literal('expense'),
+  description: cardName.nullable(),
+  /** What was paid, including any GST. */
+  amount: positiveAmountAtMostTwoDecimals.nullable(),
+  date: calendarDay,
+  vendorName: cardName.nullable(),
+  currency: currencyCode,
+  /** Null until the owner chooses. Never guessed. */
+  gst: z.enum(['included', 'none']).nullable(),
+  gstRate: z.string().regex(/^\d+(\.\d+)?$/),
+  categoryId: z.string().uuid().nullable(),
+  categories: z.array(z.object({ id: z.string().uuid(), name: cardName }).strict()).max(12),
+}).strict();
+
+const invoiceCardFields = {
+  invoiceId: z.string().uuid(),
+  invoiceNumber: z.string().min(1).max(100),
+  customerName: cardName,
+  balanceDue: money,
+  currency: currencyCode,
+};
+
+const assistantPaymentCardSchema = z.object({
+  kind: z.literal('payment'),
+  ...invoiceCardFields,
+  amount: positiveAmountAtMostTwoDecimals,
+  date: calendarDay,
+}).strict();
+
+const assistantReminderCardSchema = z.object({
+  kind: z.literal('reminder'),
+  ...invoiceCardFields,
+  customerEmail: z.string().max(320).nullable(),
+  dueDate: day,
+  daysOverdue: z.number().int().min(0),
+  subject: z.string().min(1).max(200),
+  /** Plain text. The client escapes it with `assistantReminderHtml` before sending. */
+  message: z.string().min(1).max(1_000),
+}).strict();
+
+const assistantInvoiceCardSchema = z.object({
+  kind: z.literal('invoice'),
+  invoiceId: z.string().uuid(),
+}).strict();
+
+/**
+ * Something the owner can finish with a tap. A card never acts on its own: the client calls the
+ * normal endpoint after the tap, using `id` in the Idempotency-Key so a repeat cannot act twice.
+ */
+export const assistantCardPartSchema = z.object({
+  type: z.literal('card'),
+  id: z.string().uuid(),
+  card: z.discriminatedUnion('kind', [
+    assistantExpenseCardSchema,
+    assistantPaymentCardSchema,
+    assistantReminderCardSchema,
+    assistantInvoiceCardSchema,
+  ]),
+}).strict();
+
+export function assistantCardKey(cardId: string): string {
+  return `assistant-card-${cardId}`;
+}
+
+/** Turns the reviewed plain-text reminder into the HTML body the reminder endpoint takes. */
+export function assistantReminderHtml(message: string): string {
+  const escaped = message.trim()
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return escaped.split(/\n{2,}/).map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`).join('');
+}
+
+export const saveAssistantExpenseRequestSchema = z.object({
+  description: z.string().trim().min(1).max(200),
+  amount: positiveAmountAtMostTwoDecimals,
+  date: calendarDay,
+  vendorName: z.string().trim().min(1).max(200).nullable(),
+  categoryId: z.string().uuid().nullable(),
+  /** `included`: the server works the GST out of the amount at the business rate. */
+  gst: z.enum(['included', 'none']),
+}).strict();
+
 export const assistantPartSchema = z.discriminatedUnion('type', [
   assistantTextSchema,
   assistantQuickPickSchema,
@@ -115,11 +202,19 @@ export const assistantPartSchema = z.discriminatedUnion('type', [
   assistantLinkSchema,
   assistantProposalPartSchema,
   assistantSuggestedRepliesSchema,
+  assistantCardPartSchema,
 ]);
+
+/** First things to tap in an empty chat, chosen from what the business has open right now. */
+export const assistantStartersResponseSchema = z.object({
+  replies: assistantSuggestedRepliesSchema.shape.replies,
+}).strict();
 
 export const assistantTurnRequestSchema = z.object({
   conversationId: z.string().uuid().optional(),
   message: z.string().trim().min(1).max(2_000),
+  /** The customer tapped on the unsaved card this message continues. The server cannot see that tap otherwise. */
+  pickedCustomerId: z.string().uuid().optional(),
 }).strict();
 
 export const assistantTurnResponseSchema = z.object({
@@ -242,8 +337,13 @@ export const previewAssistantProposalResponseSchema = z.object({
 
 export type AssistantPart = z.infer<typeof assistantPartSchema>;
 export type AssistantQuickPick = z.infer<typeof assistantQuickPickSchema>;
-export type AssistantSuggestedReply =z.infer<typeof assistantSuggestedRepliesSchema>['replies'][number];
+export type AssistantSuggestedReply = z.infer<typeof assistantSuggestedRepliesSchema>['replies'][number];
 export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
+export type AssistantCardPart = z.infer<typeof assistantCardPartSchema>;
+export type AssistantCard = AssistantCardPart['card'];
+export type AssistantCardOf<K extends AssistantCard['kind']> = Extract<AssistantCard, { kind?: K }>;
+export type SaveAssistantExpenseRequest = z.infer<typeof saveAssistantExpenseRequestSchema>;
+export type AssistantStartersResponse = z.infer<typeof assistantStartersResponseSchema>;
 export type AssistantTurnRequest = z.infer<typeof assistantTurnRequestSchema>;
 export type AssistantTurnResponse = z.infer<typeof assistantTurnResponseSchema>;
 export type AssistantTurnStatus = z.infer<typeof assistantTurnStatusSchema>;
