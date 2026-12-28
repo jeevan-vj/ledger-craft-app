@@ -61,7 +61,7 @@ const createStyles = ({ colors: palette, type, control: controlTokens }: ReturnT
     borderRadius: radius.pill,
   },
   selected: {
-    backgroundColor: palette.surface,
+    backgroundColor: palette.accentFill,
   },
   pressed: {
     opacity: 0.7,
@@ -71,7 +71,7 @@ const createStyles = ({ colors: palette, type, control: controlTokens }: ReturnT
     color: palette.textSecondary,
   },
   selectedLabel: {
-    color: palette.text,
+    color: palette.accentText,
     fontWeight: '700',
   },
 });

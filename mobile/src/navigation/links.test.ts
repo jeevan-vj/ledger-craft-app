@@ -30,6 +30,8 @@ describe('mobile navigation links', () => {
       'AccountingTools',
       'CustomerStatements',
       'ItemList',
+      'ExpenseList',
+      'PurchaseList',
       'BankAccountList',
       'BankReconciliation',
       'PaymentReminders',
@@ -38,8 +40,6 @@ describe('mobile navigation links', () => {
       'RecurringSchedules',
       'AccountSecurity',
       'AccountDeletion',
-      'ExpenseList',
-      'PurchaseList',
     ]);
     expect(screens).not.toContain('CustomerList');
   });

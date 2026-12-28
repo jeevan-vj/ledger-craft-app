@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useMemo, useState } from 'react';
+import { formatShortDate } from '@/utils/shortDate';
 import {
   ActivityIndicator,
   FlatList,
@@ -17,7 +18,7 @@ import { SalesDocumentSwitch } from '@/components/quotes/SalesDocumentSwitch';
 import { AppPressable } from '@/components/ui/AppPressable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterPills } from '@/components/ui/FilterPills';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
+import { HeaderActionButton } from '@/components/ui/HeaderActions';
 import { quotesApi } from '@/features/quotes/api/quotesApi';
 import { quoteKindLabel, quoteStatusLabel } from '@/features/quotes/quoteModel';
 import type { InvoiceStackParamList } from '@/navigation/types';
@@ -52,9 +53,9 @@ export default function QuoteListScreen() {
         onChangeText: (event) => setSearch(event.nativeEvent.text),
       } : undefined,
       headerRight: () => (
-        <NativeHeaderButton
+        <HeaderActionButton
           label="New"
-          primary
+          tone="primary"
           accessibilityHint="Creates a quote or estimate"
           onPress={() => navigation.navigate('QuoteCreate')}
         />
@@ -78,58 +79,10 @@ export default function QuoteListScreen() {
     ? (offline ? 'You are offline. Pull to retry when you are back online.' : quotes.error.message)
     : null;
 
-  if (quotes.isLoading && quotes.data === undefined) {
-    return (
-      <View style={styles.container}>
-        <SalesDocumentSwitch value="quotes" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="Loading quotes" />
-        </View>
-      </View>
-    );
-  }
+  const loading = quotes.isLoading && quotes.data === undefined;
 
   return (
     <View style={styles.container}>
-      <SalesDocumentSwitch value="quotes" />
-      {Platform.OS === 'android' ? (
-        <View style={styles.search}>
-          <Feather name="search" size={18} color={palette.textTertiary} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search quotes"
-            placeholderTextColor={palette.textTertiary}
-            style={styles.searchInput}
-            accessibilityLabel="Search quotes"
-          />
-        </View>
-      ) : null}
-      <FilterPills
-        options={FILTERS}
-        value={filter}
-        onChange={setFilter}
-        labels={{
-          all: `All ${quotes.data?.quotes.length ?? 0}`,
-          draft: `Draft ${counts.draft}`,
-          sent: `Sent ${counts.sent}`,
-          viewed: `Viewed ${counts.viewed}`,
-          accepted: `Accepted ${counts.accepted}`,
-          declined: `Declined ${counts.declined}`,
-          expired: `Expired ${counts.expired}`,
-          converted: `Converted ${counts.converted}`,
-        }}
-      />
-      {errorText && quotes.data ? (
-        <AppPressable
-          onPress={() => quotes.refetch()}
-          accessibilityRole="button"
-          accessibilityLabel="Retry loading quotes"
-          style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
-        >
-          <Text style={styles.bannerText}>{errorText} Tap to retry.</Text>
-        </AppPressable>
-      ) : null}
       <FlatList
         data={rows}
         keyExtractor={(item) => item.id}
@@ -144,14 +97,59 @@ export default function QuoteListScreen() {
             onPress={() => navigation.navigate('QuoteDetail', { quoteId: item.id })}
           />
         )}
-        ListEmptyComponent={
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            <SalesDocumentSwitch value="quotes" />
+            {Platform.OS === 'android' ? (
+              <View style={styles.search}>
+                <Feather name="search" size={18} color={palette.textTertiary} />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search quotes"
+                  placeholderTextColor={palette.textTertiary}
+                  style={styles.searchInput}
+                  accessibilityLabel="Search quotes"
+                />
+              </View>
+            ) : null}
+            {loading ? null : <FilterPills
+              options={FILTERS}
+              value={filter}
+              onChange={setFilter}
+              labels={{
+                all: `All ${quotes.data?.quotes.length ?? 0}`,
+                draft: `Draft ${counts.draft}`,
+                sent: `Sent ${counts.sent}`,
+                viewed: `Viewed ${counts.viewed}`,
+                accepted: `Accepted ${counts.accepted}`,
+                declined: `Declined ${counts.declined}`,
+                expired: `Expired ${counts.expired}`,
+                converted: `Converted ${counts.converted}`,
+              }}
+            />}
+            {errorText && quotes.data ? (
+              <AppPressable
+                onPress={() => quotes.refetch()}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading quotes"
+                style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
+              >
+                <Text style={styles.bannerText}>{errorText} Tap to retry.</Text>
+              </AppPressable>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={loading ? (
+          <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="Loading quotes" style={styles.loading} />
+        ) : (
           <EmptyState
             title={errorText ? 'Couldn’t load quotes' : search || filter !== 'all' ? 'No matching quotes' : 'No quotes yet'}
             description={errorText ?? (search || filter !== 'all' ? 'Try a different search or status.' : 'Create a quote or estimate, then share it with your customer.')}
             actionLabel={errorText ? 'Try again' : search || filter !== 'all' ? 'Show all' : 'New quote'}
             onAction={errorText ? () => quotes.refetch() : search || filter !== 'all' ? () => { setSearch(''); setFilter('all'); } : () => navigation.navigate('QuoteCreate')}
           />
-        }
+        )}
       />
     </View>
   );
@@ -175,13 +173,12 @@ function QuoteRow({ quote, first, last, onPress }: { quote: Quote; first: boolea
       </View>
       <View style={styles.copy}>
         <Text style={type.callout} numberOfLines={1}>{quote.customerName || 'No customer'}</Text>
-        <Text style={styles.subtitle} numberOfLines={1}>{quote.quoteNumber} · {quoteKindLabel(quote.kind)} · valid {quote.expiryDate}</Text>
+        <Text style={styles.subtitle} numberOfLines={1}>{quote.quoteNumber} · {quote.kind === 'estimate' ? 'Estimate · ' : ''}Exp {formatShortDate(quote.expiryDate)}</Text>
       </View>
       <View style={styles.amountCopy}>
         <Text style={styles.amount}>{formatMoney(quote.total, quote.currency)}</Text>
         <Text style={[styles.status, { color }]}>{quoteStatusLabel(quote.status)}</Text>
       </View>
-      <Feather name="chevron-right" size={18} color={palette.textTertiary} />
     </AppPressable>
   );
 }
@@ -204,7 +201,8 @@ function statusColor(status: QuoteStatus, palette: ReturnType<typeof useTheme>['
 
 const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) => StyleSheet.create({
   container: { flex: 1, backgroundColor: palette.background },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  listHeader: { marginHorizontal: -space.screen },
+  loading: { marginTop: space.xxl },
   search: {
     flexDirection: 'row',
     alignItems: 'center',

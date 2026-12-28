@@ -11,10 +11,12 @@ interface PillButtonProps {
   icon?: React.ReactNode;
   disabled?: boolean;
   loading?: boolean;
+  selected?: boolean;
+  accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 }
 
-export function PillButton({ label, onPress, variant = 'primary', icon, disabled, loading, style }: PillButtonProps) {
+export function PillButton({ label, onPress, variant = 'primary', icon, disabled, loading, selected, accessibilityHint, style }: PillButtonProps) {
   const theme = useTheme();
   const colors = theme.colors;
   const backgroundColor = variant === 'primary' ? colors.accent : variant === 'secondary' ? colors.accentFill : 'transparent';
@@ -23,7 +25,8 @@ export function PillButton({ label, onPress, variant = 'primary', icon, disabled
     <AppPressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading, ...(selected === undefined ? null : { selected }) }}
       disabled={disabled || loading}
       onPress={() => { lightImpactHaptic(); onPress?.(); }}
       style={({ pressed }) => [{

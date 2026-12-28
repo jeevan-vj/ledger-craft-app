@@ -45,7 +45,6 @@ import { radius, space } from '@/theme/tokens';
 import { formatLineQuantity } from '@/utils/invoiceLineDisplay';
 import { formatMoney } from '@/utils/money';
 import { formatInvoiceDate, invoiceAmountDue } from '@/utils/invoiceTemplates';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { useTheme } from '@/theme';
 import InvoiceShareActions from '@/components/invoice/InvoiceShareActions';
 import { FinishDraftCard } from '@/components/invoice/FinishDraftCard';
@@ -112,20 +111,10 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
   }, [invoiceId]);
 
   useLayoutEffect(() => {
-    const createdDraft = entry === 'create' && invoice?.status === 'draft';
     navigation.setOptions({
       title: invoice?.invoiceNumber || 'Invoice',
-      headerRight: invoice && !createdDraft
-        ? () => (
-            <NativeHeaderButton
-              label="Preview"
-              primary
-              onPress={() => setShowPreview(true)}
-            />
-          )
-        : undefined,
     });
-  }, [navigation, invoice, entry]);
+  }, [navigation, invoice?.invoiceNumber]);
 
   const loadData = async () => {
     try {
@@ -398,30 +387,6 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
         </View> : null}
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Invoice lifecycle</Text>
-          <AppPressable accessibilityRole="button" accessibilityLabel="Duplicate invoice" onPress={handleDuplicate} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
-            <Text style={styles.lifecycleLabel}>Duplicate as new draft</Text><Feather name="copy" size={18} color={palette.accentText} />
-          </AppPressable>
-          {invoice.status === 'cancelled' ? (
-            <AppPressable accessibilityRole="button" accessibilityLabel="Restore invoice" onPress={handleRestore} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
-              <Text style={styles.lifecycleLabel}>Restore invoice</Text><Feather name="rotate-ccw" size={18} color={palette.accentText} />
-            </AppPressable>
-          ) : (
-            <AppPressable accessibilityRole="button" accessibilityLabel="Cancel invoice" onPress={() => handleStatusChange('cancelled')} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
-              <Text style={styles.lifecycleLabel}>Cancel invoice</Text><Feather name="x-circle" size={18} color={palette.danger} />
-            </AppPressable>
-          )}
-          <AppPressable accessibilityRole="button" accessibilityLabel="Archive invoice" onPress={handleArchive} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
-            <Text style={styles.lifecycleLabel}>Archive invoice</Text><Feather name="archive" size={18} color={palette.textSecondary} />
-          </AppPressable>
-          <AppPressable accessibilityRole="button" accessibilityLabel="Attach invoice image" onPress={handleAttachImage} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
-            <Text style={styles.lifecycleLabel}>Attach image</Text><Feather name="paperclip" size={18} color={palette.accentText} />
-          </AppPressable>
-          {attachments.length ? <Text style={styles.lifecycleMeta}>{attachments.length} private attachment{attachments.length === 1 ? '' : 's'} · {attachments.map((file) => file.filename).join(', ')}</Text> : null}
-          {history.length ? <Text style={styles.lifecycleMeta}>Latest: {history[0]!.action.replace('_', ' ')}</Text> : null}
-        </View>
-
-        <View style={styles.card}>
           <Text style={styles.sectionTitle}>Status</Text>
           <Pressable
             style={styles.statusButton}
@@ -603,6 +568,30 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
           />
         )}
 
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>More actions</Text>
+          <AppPressable accessibilityRole="button" accessibilityLabel="Duplicate invoice" onPress={handleDuplicate} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.lifecycleLabel}>Duplicate as new draft</Text><Feather name="copy" size={18} color={palette.accentText} />
+          </AppPressable>
+          {invoice.status === 'cancelled' ? (
+            <AppPressable accessibilityRole="button" accessibilityLabel="Restore invoice" onPress={handleRestore} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
+              <Text style={styles.lifecycleLabel}>Restore invoice</Text><Feather name="rotate-ccw" size={18} color={palette.accentText} />
+            </AppPressable>
+          ) : (
+            <AppPressable accessibilityRole="button" accessibilityLabel="Cancel invoice" onPress={() => handleStatusChange('cancelled')} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
+              <Text style={styles.lifecycleLabel}>Cancel invoice</Text><Feather name="x-circle" size={18} color={palette.danger} />
+            </AppPressable>
+          )}
+          <AppPressable accessibilityRole="button" accessibilityLabel="Archive invoice" onPress={handleArchive} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.lifecycleLabel}>Archive invoice</Text><Feather name="archive" size={18} color={palette.textSecondary} />
+          </AppPressable>
+          <AppPressable accessibilityRole="button" accessibilityLabel="Attach invoice image" onPress={handleAttachImage} style={({ pressed }) => [styles.lifecycleAction, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.lifecycleLabel}>Attach image</Text><Feather name="paperclip" size={18} color={palette.accentText} />
+          </AppPressable>
+          {attachments.length ? <Text style={styles.lifecycleMeta}>{attachments.length} private attachment{attachments.length === 1 ? '' : 's'} · {attachments.map((file) => file.filename).join(', ')}</Text> : null}
+          {history.length ? <Text style={styles.lifecycleMeta}>Latest: {history[0]!.action.replace('_', ' ')}</Text> : null}
+        </View>
+
         {hideProfilePrompt ? null : (
           <View style={{ paddingBottom: 8 }}>
             <ProfileCompletenessBanner
@@ -619,6 +608,7 @@ export default function InvoiceDetailScreen() { // NOSONAR -- legacy screen orch
         <InvoiceDetailActions
           isPaid={invoice.status === 'paid'}
           isDraft={invoice.status === 'draft'}
+          isCancelled={invoice.status === 'cancelled'}
           bottomInset={tabBarClearance}
           onPreview={() => setShowPreview(true)}
           onRecordPayment={handleMarkAsPaid}

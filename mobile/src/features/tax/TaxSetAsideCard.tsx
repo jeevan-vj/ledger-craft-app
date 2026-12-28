@@ -26,7 +26,7 @@ export function TaxSetAsideCard({ onOpen }: Readonly<{ onOpen: () => void }>) {
       {data.gst.amount !== null && data.gst.status !== 'not_registered' ? <View style={styles.row}><Text style={theme.type.footnote}>GST</Text><Text style={[theme.type.callout, styles.tabular]}>{formatMoney(data.gst.amount)}</Text></View> : null}
       {data.incomeTax.amount !== null ? <View style={styles.row}><Text style={theme.type.footnote}>Income tax</Text><Text style={[theme.type.callout, styles.tabular]}>{formatMoney(data.incomeTax.amount)}</Text></View> : null}
       <Text style={[theme.type.footnote, styles.label]}>{TAX_SET_ASIDE_LABEL}</Text>
-      <PillButton label={setupNeeded ? 'Finish setup' : 'See how it is worked out'} variant={setupNeeded ? 'primary' : 'secondary'} onPress={onOpen} style={styles.button} />
+      <PillButton label={setupNeeded ? 'Finish setup' : 'See how it is worked out'} variant="secondary" onPress={onOpen} style={styles.button} />
     </Card>
   );
 }

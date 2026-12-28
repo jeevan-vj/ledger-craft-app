@@ -1,11 +1,12 @@
 import React, { useCallback, useLayoutEffect, useState } from 'react';
+import { ScreenRoot } from '@/components/ui/ScreenRoot';
 import { ActivityIndicator, FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CompositeNavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { NativeBottomTabNavigationProp } from '@bottom-tabs/react-navigation';
 import { customerService, type Customer } from '@/services/customerService';
 import { EmptyState, ListRow } from '@/components/ui';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
+import { HeaderActionButton } from '@/components/ui/HeaderActions';
 import type { CustomerStackParamList, MainTabParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { Feather } from '@expo/vector-icons';
@@ -44,9 +45,9 @@ export default function CustomerListScreen() {
         onCancelButtonPress: () => setSearchQuery(''),
       } : undefined,
       headerRight: () => (
-        <NativeHeaderButton
+        <HeaderActionButton
           label="New"
-          primary
+          tone="primary"
           accessibilityHint="Creates a customer"
           onPress={openCustomer}
         />
@@ -54,69 +55,68 @@ export default function CustomerListScreen() {
     });
   }, [navigation, openCustomer, customers.length]);
 
-  if (loading) {
-    return (
-      <View style={[styles.center, { backgroundColor: theme.colors.background }]}>
-        <ActivityIndicator color={theme.colors.accent} accessibilityLabel="Loading customers" />
-      </View>
-    );
-  }
-  return <FlatList
-    style={{ backgroundColor: theme.colors.background }}
-    contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-    contentInsetAdjustmentBehavior="automatic"
-    keyboardDismissMode="on-drag"
-    keyboardShouldPersistTaps="handled"
-    data={filteredCustomers}
-    keyExtractor={(item) => item.id}
-    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={theme.colors.accent} />}
-    renderItem={({ item, index }) => (
-      <View
-        style={[styles.row, index === 0 && styles.first, index === filteredCustomers.length - 1 && styles.last, { borderBottomWidth: index === filteredCustomers.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: theme.colors.separator }]}
-      >
-        <ListRow label={item.name} subtitle={[item.email, item.phone].filter(Boolean).join(' · ') || 'No contact details'} icon={<Text style={{ color: theme.colors.accentText, fontWeight: '800' }}>{item.name.slice(0, 1).toUpperCase()}</Text>} accessibilityHint="Opens customer details" onPress={() => navigation.navigate('CustomerDetail', { customerId: item.id })} />
-      </View>
-    )}
-    ListHeaderComponent={
-      <>
-        {Platform.OS !== 'ios' && customers.length > 0 && (
-          <View style={[styles.search, { backgroundColor: theme.colors.fill }]}>
-            <Feather name="search" size={18} color={theme.colors.textSecondary} />
-            <TextInput
-              style={[theme.type.body, styles.searchInput]}
-              placeholder="Search customers"
-              placeholderTextColor={theme.colors.textTertiary}
-              accessibilityLabel="Search customers"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-            />
+  return (
+    <ScreenRoot>
+      <FlatList
+        style={{ backgroundColor: theme.colors.background }}
+        contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        data={filteredCustomers}
+        keyExtractor={(item) => item.id}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={theme.colors.accent} />}
+        renderItem={({ item, index }) => (
+          <View
+            style={[styles.row, index === 0 && styles.first, index === filteredCustomers.length - 1 && styles.last, { borderBottomWidth: index === filteredCustomers.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: theme.colors.separator }]}
+          >
+            <ListRow label={item.name} subtitle={[item.email, item.phone].filter(Boolean).join(' · ') || 'No contact details'} icon={<Text style={{ color: theme.colors.accentText, fontWeight: '800' }}>{item.name.slice(0, 1).toUpperCase()}</Text>} accessibilityHint="Opens customer details" onPress={() => navigation.navigate('CustomerDetail', { customerId: item.id })} />
           </View>
         )}
-        {error && customers.length > 0 && (
-          <Pressable onPress={() => { setRefreshing(true); load(); }} accessibilityRole="button" accessibilityLabel="Try again" style={styles.retry}>
-            <Text style={[theme.type.subhead, { color: theme.colors.danger, fontWeight: '700' }]}>{error} Tap to retry.</Text>
-          </Pressable>
+        ListHeaderComponent={
+          <>
+            {Platform.OS !== 'ios' && customers.length > 0 && (
+              <View style={[styles.search, { backgroundColor: theme.colors.fill }]}>
+                <Feather name="search" size={18} color={theme.colors.textSecondary} />
+                <TextInput
+                  style={[theme.type.body, styles.searchInput]}
+                  placeholder="Search customers"
+                  placeholderTextColor={theme.colors.textTertiary}
+                  accessibilityLabel="Search customers"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                />
+              </View>
+            )}
+            {error && customers.length > 0 && (
+              <Pressable onPress={() => { setRefreshing(true); load(); }} accessibilityRole="button" accessibilityLabel="Try again" style={styles.retry}>
+                <Text style={[theme.type.subhead, { color: theme.colors.danger, fontWeight: '700' }]}>{error} Tap to retry.</Text>
+              </Pressable>
+            )}
+          </>
+        }
+        ListEmptyComponent={loading ? (
+          <ActivityIndicator color={theme.colors.accent} accessibilityLabel="Loading customers" style={styles.loading} />
+        ) : customers.length > 0 ? (
+          <EmptyState title="No customers match" description="Try a different name, email, or phone number." />
+        ) : (
+          <EmptyState
+            title={error ? 'Unable to load customers' : 'No customers yet'}
+            description={error || 'Add a customer, then create their first invoice.'}
+            actionLabel={error ? 'Try again' : 'Add customer'}
+            onAction={error ? () => { setRefreshing(true); load(); } : openCustomer}
+          />
         )}
-      </>
-    }
-    ListEmptyComponent={customers.length > 0 ? (
-      <EmptyState title="No customers match" description="Try a different name, email, or phone number." />
-    ) : (
-      <EmptyState
-        title={error ? 'Unable to load customers' : 'No customers yet'}
-        description={error || 'Add a customer, then create their first invoice.'}
-        actionLabel={error ? 'Try again' : 'Add customer'}
-        onAction={error ? () => { setRefreshing(true); load(); } : openCustomer}
       />
-    )}
-  />;
+    </ScreenRoot>
+  );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  loading: { marginTop: space.xxl },
   content: { paddingHorizontal: space.screen, paddingTop: space.sm, flexGrow: 1 },
   row: { overflow: 'hidden' },
   first: { borderTopLeftRadius: radius.group, borderTopRightRadius: radius.group },

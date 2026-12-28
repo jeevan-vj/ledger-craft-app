@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { StatusBarBackdrop } from '@/components/ui/StatusBarBackdrop';
 import { ActivityIndicator, LayoutAnimation, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
@@ -14,8 +15,8 @@ import type { Quote } from '@/types/quote';
 import type { Invoice } from '@/types/invoice';
 import type { DashboardResponse, ReportFilters, SavedReportDefinitionDto } from '@ledgercraft/contracts';
 import type { HomeStackParamList, MainTabParamList } from '@/navigation/types';
-import { homeQuickActionLink, invoiceTabParams, moreTabParams, type HomeQuickActionId } from '@/navigation/links';
-import { Card, AppPressable, CircleIconButton, DashedSetupCard, EmptyState, PillButton, QuickAction } from '@/components/ui';
+import { homeQuickActionLink, invoiceTabParams, moreTabParams, stackAbove, type HomeQuickActionId } from '@/navigation/links';
+import { Card, AppPressable, CircleIconButton, DashedSetupCard, EmptyState, PillButton } from '@/components/ui';
 import { formatMoney } from '@/utils/money';
 import { getStatusIcon, getStatusLabel } from '@/utils/statusUtils';
 import { useTheme, type AppTheme } from '@/theme';
@@ -36,7 +37,7 @@ type HomeQuickActionTile = {
   id: HomeQuickActionId;
   label: string;
   hint: string;
-  icon: React.ComponentProps<typeof Feather>['name'];
+  icon?: React.ComponentProps<typeof Feather>['name'];
   primary?: boolean;
 };
 
@@ -47,10 +48,16 @@ const emptyQuotes: Quote[] = [];
 
 const quickActions: readonly HomeQuickActionTile[] = [
   { id: 'newInvoice', label: 'New invoice', hint: 'Creates a new invoice', icon: 'plus', primary: true },
-  { id: 'newQuote', label: 'New quote', hint: 'Creates a quote or estimate', icon: 'file-text' },
-  { id: 'recordPayment', label: 'Record payment', hint: 'Opens invoices to record a payment', icon: 'check' },
-  { id: 'addExpense', label: 'Add expense', hint: 'Creates a new expense', icon: 'file-plus' },
-  { id: 'addCustomer', label: 'Add customer', hint: 'Creates a new customer', icon: 'user-plus' },
+  { id: 'newQuote', label: 'New quote', hint: 'Creates a quote or estimate' },
+  { id: 'recordPayment', label: 'Record payment', hint: 'Opens invoices to record a payment' },
+  { id: 'addExpense', label: 'Add expense', hint: 'Creates a new expense' },
+  { id: 'addCustomer', label: 'Add customer', hint: 'Creates a new customer' },
+];
+
+const periodOptions: readonly { label: string; days?: number }[] = [
+  { label: '30 days', days: 30 },
+  { label: '90 days', days: 90 },
+  { label: 'Year' },
 ];
 
 async function loadDashboardHome(filters?: ReportFilters) {
@@ -95,12 +102,12 @@ function greetingFrom(user: { user_metadata?: { full_name?: string }; email?: st
   return { name: 'there', first: 'there' };
 }
 
-function closingBalance(dashboard: DashboardResponse | null, outstanding: number, paid: number) {
+/** The label always names the number shown. Without a cash report this is money owed, not cash. */
+function headlineBalance(dashboard: DashboardResponse | null, outstanding: number) {
   const cash = dashboard?.reports.find((report) => report.type === 'cash')?.metrics.find((metric) => metric.label === 'Closing cash')?.value;
-  if (cash) return cash;
+  if (cash) return { label: 'Closing cash', value: cash };
   const receivables = dashboard?.reports.find((report) => report.type === 'receivables')?.metrics[0]?.value;
-  if (receivables) return receivables;
-  return String(outstanding || paid);
+  return { label: 'Owed to you', value: receivables ?? String(outstanding) };
 }
 
 function visibleReports(dashboard: DashboardResponse | null): ReportWidgetData[] {
@@ -135,6 +142,22 @@ function shortDate(value: string) {
   return date.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' });
 }
 
+function reportWindow(from: string, to: string) {
+  const format = (value: string, year: boolean) => {
+    const date = new Date(`${value}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+  };
+  return `${format(from, from.slice(0, 4) !== to.slice(0, 4))} – ${format(to, true)}`;
+}
+
+function setupIncomplete(profile: { address?: string | null; city?: string | null; bankInfo?: string | null; bankAccountNumber?: string | null } | null | undefined) {
+  if (!profile) return false;
+  const hasAddress = Boolean(profile.address?.trim() || profile.city?.trim());
+  const hasBank = Boolean(profile.bankInfo?.trim() || profile.bankAccountNumber?.trim());
+  return !hasAddress || !hasBank;
+}
+
 function taskPress(action: string, onReview: () => void, onCreate: () => void, onContinue: () => void) {
   if (action === 'Review') return onReview;
   if (action === 'Create invoice') return onCreate;
@@ -149,7 +172,7 @@ function taskCopy(overdueCount: number, firstInvoice: boolean) {
   if (firstInvoice) {
     return { title: 'Create your first invoice', body: 'Add a customer and one line item, then send it when you are ready.', action: 'Create invoice', icon: 'zap' as const };
   }
-  return { title: 'Finish setting up', body: 'Add your business details before sending an invoice.', action: 'Continue', icon: 'zap' as const };
+  return { title: 'Finish setting up', body: 'Add your address and bank details so customers can pay you.', action: 'Continue', icon: 'zap' as const };
 }
 
 async function applyDashboardPeriod(days: number | undefined, onFilters: (filters: ReportFilters) => void, setPeriodError: (value: string | null) => void) {
@@ -171,14 +194,15 @@ function metricValue(report: ReportWidgetData, value: string, currency?: string)
 }
 
 function sourceRecordLabel(count: number) {
-  if (count === 0) return 'No source activity in this period.';
-  if (count === 1) return '1 source record';
-  return `${count} source records`;
+  if (count === 0) return 'nothing in this period';
+  if (count === 1) return '1 record';
+  return `${count} records`;
 }
 
-function HomeTasks({ dismissed, firstInvoice, overdueCount, onReview, onCreate, onContinue, onDismiss }: Readonly<{
+function HomeTasks({ dismissed, firstInvoice, needsSetup, overdueCount, onReview, onCreate, onContinue, onDismiss }: Readonly<{
   dismissed: boolean | null;
   firstInvoice: boolean;
+  needsSetup: boolean;
   overdueCount: number;
   onReview: () => void;
   onCreate: () => void;
@@ -187,6 +211,9 @@ function HomeTasks({ dismissed, firstInvoice, overdueCount, onReview, onCreate, 
 }>) {
   const theme = useTheme();
   if (dismissed === null) return null;
+  // Overdue invoices already lead the Needs action list, so never claim "caught up" above them.
+  if (dismissed && overdueCount > 0) return null;
+  if (!firstInvoice && !needsSetup && overdueCount === 0) return null;
   if (dismissed) return <DashedSetupCard title="You're all caught up" description="New tasks and overdue invoices will show here." icon="check" />;
   const copy = taskCopy(overdueCount, firstInvoice);
   const onPress = taskPress(copy.action, onReview, onCreate, onContinue);
@@ -217,18 +244,19 @@ function HomeActions({ onQuickAction }: Readonly<{ onQuickAction: (action: HomeQ
   const available = capabilities.data?.assistant === 'available';
   return (
     <>
-      <View style={[styles.actions, available ? null : styles.actionsClosed]}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.actions} contentContainerStyle={styles.actionsContent}>
         {quickActions.map((action) => (
-          <QuickAction
+          <PillButton
             key={action.id}
-            primary={action.primary}
+            variant={action.primary ? 'primary' : 'secondary'}
             label={action.label}
             accessibilityHint={action.hint}
             onPress={() => onQuickAction(action.id)}
-            icon={<Feather name={action.icon} size={22} color={action.primary ? theme.colors.accentForeground : theme.colors.accentText} />}
+            icon={action.primary ? <Feather name={action.icon} size={18} color={theme.colors.accentForeground} /> : undefined}
+            style={styles.action}
           />
         ))}
-      </View>
+      </ScrollView>
       {available ? (
         <AppPressable
           onPress={() => navigation.navigate('Assistant')}
@@ -255,18 +283,17 @@ function reportWidgets(reports: ReportWidgetData[], reportError: string | null) 
 
 function ReportWidget({ report }: Readonly<{ report: ReportWidgetData }>) {
   const theme = useTheme();
-  const authority = report.authority.status === 'authoritative' ? 'Server-authoritative · Posted ledger' : 'Operational activity';
+  const source = report.authority.status === 'authoritative' ? 'From your posted accounts' : 'From recent activity';
   return (
-    <Card elevated>
-      <Text style={[theme.type.subhead, { color: theme.colors.textSecondary, textTransform: 'capitalize' }]}>{report.type}</Text>
+    <Card>
+      <Text style={[theme.type.callout, { textTransform: 'capitalize' }]}>{report.type}</Text>
       {report.metrics.map((metric) => (
         <View key={metric.key} style={styles.reportMetric}>
           <Text selectable style={theme.type.footnote}>{metric.label}</Text>
           <Text selectable style={[theme.type.headline, styles.tabular]}>{metricValue(report, metric.value, metric.currency)}</Text>
         </View>
       ))}
-      <Text style={[theme.type.footnote, { marginTop: 12 }]}>{sourceRecordLabel(report.rows.length)}</Text>
-      <Text style={[theme.type.footnote, { marginTop: 12 }]}>{authority}</Text>
+      <Text style={[theme.type.footnote, { marginTop: 12 }]}>{source} · {sourceRecordLabel(report.rows.length)}</Text>
     </Card>
   );
 }
@@ -280,6 +307,10 @@ function HomeReports({ dashboard, savedReports, reportError, onFilters, onRetry 
 }>) {
   const theme = useTheme();
   const [periodError, setPeriodError] = useState<string | null>(null);
+  const [period, setPeriod] = useState<string | null>(null);
+  const applyPeriod = (label: string, days: number | undefined) => {
+    void applyDashboardPeriod(days, (filters) => { setPeriod(label); onFilters(filters); }, setPeriodError);
+  };
   const reports = useMemo(() => visibleReports(dashboard), [dashboard]);
   return (
     <>
@@ -287,16 +318,22 @@ function HomeReports({ dashboard, savedReports, reportError, onFilters, onRetry 
         <Text style={theme.type.headline}>Business reports</Text>
         <Text selectable style={theme.type.footnote}>Posted ledger</Text>
       </View>
-      {dashboard ? <Text style={theme.type.footnote}>{dashboard.layout.filters.from} – {dashboard.layout.filters.to}</Text> : null}
+      {dashboard ? <Text style={theme.type.footnote}>{reportWindow(dashboard.layout.filters.from, dashboard.layout.filters.to)}</Text> : null}
       <View style={styles.periods}>
-        <PillButton label="30 days" variant="secondary" onPress={() => { void applyDashboardPeriod(30, onFilters, setPeriodError); }} />
-        <PillButton label="90 days" variant="secondary" onPress={() => { void applyDashboardPeriod(90, onFilters, setPeriodError); }} />
-        <PillButton label="Year" variant="secondary" onPress={() => { void applyDashboardPeriod(undefined, onFilters, setPeriodError); }} />
+        {periodOptions.map((option) => (
+          <PillButton
+            key={option.label}
+            label={option.label}
+            selected={period === option.label}
+            variant={period === option.label ? 'primary' : 'secondary'}
+            onPress={() => applyPeriod(option.label, option.days)}
+          />
+        ))}
       </View>
       {periodError ? <Text accessibilityRole="alert" style={[theme.type.footnote, { color: theme.colors.danger }]}>{periodError}</Text> : null}
       {savedReports.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.savedReports} accessibilityLabel="Saved report filters">
-          {savedReports.map((report) => <PillButton key={report.id} label={report.name} variant={report.isPinned ? 'primary' : 'ghost'} onPress={() => onFilters(report.filters)} />)}
+          {savedReports.map((report) => <PillButton key={report.id} label={report.name} variant={report.isPinned ? 'primary' : 'ghost'} onPress={() => { setPeriod(null); onFilters(report.filters); }} />)}
         </ScrollView>
       ) : null}
       {reportError ? (
@@ -318,11 +355,11 @@ function HomeQuotes({ quotes, quoteError, onOpen }: Readonly<{ quotes: Quote[]; 
       <AppPressable onPress={onOpen} accessibilityRole="button" accessibilityLabel="Open quotes" style={({ pressed }) => [pressed && { opacity: 0.7 }]}>
         <Card>
           <Text style={[theme.type.subhead, { color: theme.colors.textSecondary }]}>Open quotes</Text>
-          <Text style={[theme.type.display, { marginTop: 8 }]}>{summary.openCount}</Text>
+          <Text style={[theme.type.display, { marginTop: 4 }]}>{summary.openCount}</Text>
           <Text style={[theme.type.footnote, { marginTop: 4 }]}>{formatMoney(summary.openValue, summary.currency)} still open</Text>
           <View style={styles.summaryFooter}>
             <Text style={theme.type.footnote}>{summary.acceptedCount} accepted, not invoiced</Text>
-            <Feather name="file-text" size={20} color={theme.colors.accent} />
+            <Feather name="chevron-right" size={20} color={theme.colors.accentText} />
           </View>
           {quoteError ? <Text style={[theme.type.footnote, { color: theme.colors.danger, marginTop: 8 }]}>{quoteError}</Text> : null}
         </Card>
@@ -407,12 +444,10 @@ export default function DashboardScreen() {
       .catch(() => { if (active) setTasksDismissed(false); });
     return () => { active = false; };
   }, []);
-  const paid = useMemo(() => invoices.filter((item) => item.status === 'paid'), [invoices]);
   const outstanding = useMemo(() => invoices.filter((item) => item.status === 'sent' || item.status === 'overdue'), [invoices]);
-  const totalPaid = paid.reduce((sum, item) => sum + item.total, 0);
-  const totalOutstanding = outstanding.reduce((sum, item) => sum + item.total, 0);
+  const totalOutstanding = outstanding.reduce((sum, item) => sum + (item.balanceDue ?? item.total), 0);
   const overdueCount = invoices.filter((item) => item.status === 'overdue').length;
-  const balance = closingBalance(dashboard, totalOutstanding, totalPaid);
+  const balance = headlineBalance(dashboard, totalOutstanding);
   const greeting = greetingFrom(user);
   const profile = useQuery({ queryKey: ['business-profile'], queryFn: () => businessProfileApi.get() });
   const openQuickAction = (action: HomeQuickActionId) => {
@@ -422,6 +457,8 @@ export default function DashboardScreen() {
   const openInvoices = () => navigation.navigate('Invoices', invoiceTabParams({ name: 'InvoiceList' }));
   const openQuotes = () => navigation.navigate('Invoices', invoiceTabParams({ name: 'QuoteList' }));
   const openBusiness = () => navigation.navigate('More', moreTabParams({ name: 'BusinessSettings' }));
+  const openReports = () => navigation.navigate('More', moreTabParams({ name: 'Reports' }));
+  const openAccount = () => navigation.navigate('More', { state: stackAbove('SettingsList', { name: 'SettingsList' }) });
   const openGstSettings = () => navigation.navigate('More', moreTabParams({ name: 'Reports' }));
   const openFirstInvoice = useCallback(() => {
     navigation.navigate('Invoices', invoiceTabParams({ name: 'InvoiceCreate' }));
@@ -441,6 +478,7 @@ export default function DashboardScreen() {
     <HomeTasks
       dismissed={tasksDismissed}
       firstInvoice={firstInvoice}
+      needsSetup={setupIncomplete(profile.data)}
       overdueCount={overdueCount}
       onReview={openInvoices}
       onCreate={openFirstInvoice}
@@ -465,57 +503,65 @@ export default function DashboardScreen() {
     );
   }
 
-  const balanceLabel = balanceVisible ? `Closing cash ${formatMoney(balance, 'NZD')}` : 'Closing cash hidden';
+  const balanceLabel = balanceVisible ? `${balance.label} ${formatMoney(balance.value, 'NZD')}` : `${balance.label} hidden`;
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.colors.background }}
-      contentContainerStyle={[styles.content, { paddingTop: 20 + insets.top, paddingBottom: bottomPadding }]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={theme.colors.accent} />}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.topRow}>
-        <View><Text style={theme.type.subhead}>Good to see you</Text><Text style={[theme.type.title, { marginTop: 2 }]}>{greeting.first}</Text></View>
-        <View style={[styles.avatar, { backgroundColor: theme.colors.accent }]}><Text style={[styles.avatarText, { color: theme.colors.accentForeground }]}>{greeting.name.slice(0, 1).toUpperCase()}</Text></View>
-      </View>
-      {needsGstFilingSettings(profile.data) ? <GstFilingSettingsBanner onOpen={openGstSettings} /> : null}
-      {firstInvoice ? tasks : null}
-      <View style={styles.balanceRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={theme.type.subhead}>Closing cash</Text>
-          <Text selectable style={[theme.type.money, styles.money]} accessibilityLabel={balanceLabel}>{balanceVisible ? formatMoney(balance, 'NZD') : '••••••'}</Text>
+    <View style={styles.root}>
+      <ScrollView
+        style={{ backgroundColor: theme.colors.background }}
+        contentContainerStyle={[styles.content, { paddingTop: 20 + insets.top, paddingBottom: bottomPadding }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={theme.colors.accent} />}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.topRow}>
+          <AppPressable onPress={openAccount} accessibilityRole="button" accessibilityLabel="Account and settings" style={({ pressed }) => [styles.avatar, { backgroundColor: theme.colors.accent, opacity: pressed ? 0.75 : 1 }]}>
+            <Text style={[styles.avatarText, { color: theme.colors.accentForeground }]}>{greeting.name.slice(0, 1).toUpperCase()}</Text>
+          </AppPressable>
+          <View style={styles.greeting}><Text style={theme.type.footnote}>Good to see you</Text><Text style={theme.type.headline} numberOfLines={1}>{greeting.first}</Text></View>
         </View>
-        <View style={styles.balanceActions}>
-          <CircleIconButton icon={balanceVisible ? 'eye-off' : 'eye'} label={balanceVisible ? 'Hide balance' : 'Show balance'} onPress={() => setBalanceVisible((visible) => !visible)} />
-          <CircleIconButton icon="bar-chart-2" label="View invoices" onPress={openInvoices} />
+        {needsGstFilingSettings(profile.data) ? <GstFilingSettingsBanner onOpen={openGstSettings} /> : null}
+        {firstInvoice ? tasks : null}
+        <View style={styles.balanceRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={theme.type.subhead}>{balance.label}</Text>
+            <Text selectable numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={[theme.type.money, styles.money]} accessibilityLabel={balanceLabel}>{balanceVisible ? formatMoney(balance.value, 'NZD') : '••••••'}</Text>
+          </View>
+          <View style={styles.balanceActions}>
+            <CircleIconButton icon={balanceVisible ? 'eye-off' : 'eye'} label={balanceVisible ? 'Hide balance' : 'Show balance'} onPress={() => setBalanceVisible((visible) => !visible)} />
+            <CircleIconButton icon="bar-chart-2" label="View reports" onPress={openReports} />
+          </View>
         </View>
-      </View>
-      <TaxSetAsideCard onOpen={openTaxSetAside} />
-      <HomeActions onQuickAction={openQuickAction} />
-      {error ? (
-        <AppPressable onPress={retry} accessibilityRole="button" accessibilityLabel="Retry loading invoices" style={[styles.errorBanner, { backgroundColor: theme.colors.dangerFill }]}>
-          <Text style={[theme.type.subhead, { color: theme.colors.danger }]}>{error} Tap to retry.</Text>
-        </AppPressable>
-      ) : null}
-      <HomeReports dashboard={dashboard} savedReports={home.data?.savedReports ?? []} reportError={home.data?.reportError ?? null} onFilters={setDashboardFilters} onRetry={retry} />
-      <HomeQuotes quotes={quotes} quoteError={home.data?.quoteError ?? null} onOpen={openQuotes} />
-      {firstInvoice ? null : tasks}
-      <HomeWorkList invoices={invoices} onSeeAll={openInvoices} />
-    </ScrollView>
+        <HomeActions onQuickAction={openQuickAction} />
+        {error ? (
+          <AppPressable onPress={retry} accessibilityRole="button" accessibilityLabel="Retry loading invoices" style={[styles.errorBanner, { backgroundColor: theme.colors.dangerFill }]}>
+            <Text style={[theme.type.subhead, { color: theme.colors.danger }]}>{error} Tap to retry.</Text>
+          </AppPressable>
+        ) : null}
+        {firstInvoice ? null : tasks}
+        <HomeWorkList invoices={invoices} onSeeAll={openInvoices} />
+        <View style={styles.section}><TaxSetAsideCard onOpen={openTaxSetAside} /></View>
+        <HomeQuotes quotes={quotes} quoteError={home.data?.quoteError ?? null} onOpen={openQuotes} />
+        <HomeReports dashboard={dashboard} savedReports={home.data?.savedReports ?? []} reportError={home.data?.reportError ?? null} onFilters={setDashboardFilters} onRetry={retry} />
+      </ScrollView>
+      <StatusBarBackdrop height={insets.top} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 48 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 36 },
-  avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 19, fontWeight: '900' },
-  balanceRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 24 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 24 },
+  greeting: { flex: 1, minWidth: 0 }, section: { marginTop: 24 },
+  avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 17, fontWeight: '900' },
+  balanceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
   balanceActions: { flexDirection: 'row', gap: 8 }, money: { marginTop: 2, fontVariant: ['tabular-nums'] },
-  actions: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'flex-start', marginBottom: 16 },
-  actionsClosed: { marginBottom: 34 }, sectionTitle: { marginBottom: 14, marginTop: 4 },
-  assistantEntry: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 34, gap: 4, minHeight: 48, justifyContent: 'center' },
-  summaryFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26 },
+  // Bleeds through the 20pt screen padding so pills scroll edge to edge.
+  actions: { marginHorizontal: -20, marginBottom: 24, flexGrow: 0 }, actionsContent: { paddingHorizontal: 20, gap: 8 }, action: { paddingHorizontal: 16 },
+  sectionTitle: { marginBottom: 14, marginTop: 4 },
+  assistantEntry: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 24, gap: 4, minHeight: 48, justifyContent: 'center' },
+  summaryFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 },
   periods: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   savedReports: { gap: 8, paddingBottom: 16 },
   reportList: { gap: 12, marginBottom: 28 },

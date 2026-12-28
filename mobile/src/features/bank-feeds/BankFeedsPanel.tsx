@@ -13,7 +13,7 @@ export function BankFeedsPanel(){
   {data?<><Text style={theme.type.body}>Connection: {data.status.replace(/_/g,' ')}</Text>{data.warnings.map(w=><Text key={w} style={theme.type.subhead}>{w}</Text>)}
    {!data.accounts.length?<Text style={theme.type.body}>No connected accounts.</Text>:null}
    {data.accounts.map(a=><View key={a.id} style={{gap:space.xs}}><Text style={theme.type.callout}>{a.name}</Text><Text style={theme.type.body}>{a.institution} · {a.currency} · {a.status==='INACTIVE'?'Inactive — review in Akahu':'Active'}</Text>{a.lastSyncedAt?<Text style={theme.type.caption}>Last sync {a.lastSyncedAt}</Text>:null}</View>)}
-   <Text style={theme.type.subhead}>Full App connection management requires approved provider setup and native app-lock verification. Manage the internal Personal App from the web workspace.</Text>
+   <Text style={theme.type.subhead}>Manage bank connections on the web.</Text>
   </>:null}
  </View>;
 }

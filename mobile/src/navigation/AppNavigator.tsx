@@ -136,7 +136,7 @@ export default function AppNavigator() {
   const { enabled: quickSaleEnabled } = useQuickSaleEnabled();
   return <Tab.Navigator
     labeled hapticFeedbackEnabled
-    tabBarActiveTintColor={theme.colors.accent}
+    tabBarActiveTintColor={theme.colors.accentText}
     tabBarInactiveTintColor={theme.colors.textSecondary}
     activeIndicatorColor={theme.colors.accentFill}
   >

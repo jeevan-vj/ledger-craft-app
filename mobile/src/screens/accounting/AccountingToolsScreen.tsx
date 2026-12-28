@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ScreenRoot } from '@/components/ui/ScreenRoot';
 import { ActivityIndicator, ScrollView, Switch, Text, View } from 'react-native';
 import { AuthApiError } from '@/features/auth/api/http';
 import { pendingMutation, type PendingMutation } from '@/features/accounting/pendingMutation';
@@ -58,8 +59,7 @@ export default function AccountingToolsScreen() {
     finally { setBusy(false); }
   }
   const choose = (id: string) => { if (picker === 'debit') setDebit(id); else if (picker === 'credit') setCredit(id); else if (picker?.startsWith('extra:')) { const index = Number(picker.slice(6)); setExtraLines((rows) => rows.map((row, position) => position === index ? { ...row, accountId: id } : row)); } setPicker(undefined); setReviewed(false); };
-  return <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" style={{ backgroundColor: theme.colors.background }} contentContainerStyle={{ padding: space.screen, paddingBottom: bottomPadding, gap: space.lg }}>
-    <Text style={theme.type.title}>Accounting tools</Text>
+  return <ScreenRoot><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" style={{ backgroundColor: theme.colors.background }} contentContainerStyle={{ padding: space.screen, paddingBottom: bottomPadding, gap: space.lg }}>
     <Text style={theme.type.subhead}>Opening balances and manual journals post to your ledger. Account opening metadata alone does not create a journal. Review account classification before posting; ask your accountant when unsure.</Text>
     <ModernButton variant="secondary" onPress={() => setChartOpen(!chartOpen)}>{chartOpen ? 'Hide chart accounts' : 'Manage chart accounts'}</ModernButton>
     {chartOpen ? <ChartAccountsPanel onChanged={() => void load()} /> : null}
@@ -95,5 +95,5 @@ export default function AccountingToolsScreen() {
     <SelectionSheet visible={Boolean(picker)} title={picker === 'debit' ? 'Debit account' : picker === 'credit' ? 'Credit account' : 'Opening account'} searchQuery={search} searchPlaceholder="Search ledger accounts" onSearchChange={setSearch} onClose={() => setPicker(undefined)} loading={false} empty={!accounts.length} emptyTitle="No accounts">
       {accounts.filter((account) => `${account.name} ${account.accountNumber ?? ''}`.toLowerCase().includes(search.toLowerCase())).map((account) => <SelectionRow key={account.id} title={account.name} selected={account.id === (picker === 'debit' ? debit : credit)} subtitle={`${account.accountNumber ?? ''} · ${account.accountClass ?? account.type}`} onPress={() => choose(account.id)} />)}
     </SelectionSheet>
-  </ScrollView>;
+  </ScrollView></ScreenRoot>;
 }

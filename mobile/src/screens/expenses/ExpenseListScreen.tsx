@@ -15,7 +15,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Feather } from '@expo/vector-icons';
 import { ExpenseStackParamList } from '@/navigation/types';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
+import { HeaderActionButton } from '@/components/ui/HeaderActions';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterPills } from '@/components/ui/FilterPills';
 import { expenseService } from '@/services/expenseService';
@@ -111,9 +111,9 @@ export default function ExpenseListScreen() {
             }
           : undefined,
       headerRight: () => (
-        <NativeHeaderButton
+        <HeaderActionButton
           label="New"
-          primary
+          tone="primary"
           onPress={() => navigation.navigate('ExpenseCreate')}
         />
       ),
@@ -199,25 +199,6 @@ export default function ExpenseListScreen() {
 
   return (
     <View style={styles.container}>
-      {Platform.OS === 'android' && expenses.length > 0 && (
-        <View style={styles.androidSearch}>
-          <Feather name="search" size={18} color={palette.textSecondary} />
-          <TextInput
-            style={styles.androidSearchInput}
-            placeholder="Search expenses"
-            value={searchQuery}
-            onChangeText={handleSearch}
-            placeholderTextColor={palette.textTertiary}
-            accessibilityLabel="Search expenses"
-          />
-        </View>
-      )}
-      {loadError && expenses.length > 0 ? (
-        <Pressable onPress={onRefresh} accessibilityRole="button" accessibilityLabel="Retry loading expenses" style={styles.errorBanner}>
-          <Text style={styles.errorBannerText}>{loadError} Tap to retry.</Text>
-        </Pressable>
-      ) : null}
-      {renderFilterButtons()}
       <FlatList
         data={filteredExpenses}
         keyExtractor={(item) => item.id}
@@ -226,6 +207,29 @@ export default function ExpenseListScreen() {
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.accent} />
+        }
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            {Platform.OS === 'android' && expenses.length > 0 && (
+              <View style={styles.androidSearch}>
+                <Feather name="search" size={18} color={palette.textSecondary} />
+                <TextInput
+                  style={styles.androidSearchInput}
+                  placeholder="Search expenses"
+                  value={searchQuery}
+                  onChangeText={handleSearch}
+                  placeholderTextColor={palette.textTertiary}
+                  accessibilityLabel="Search expenses"
+                />
+              </View>
+            )}
+            {loadError && expenses.length > 0 ? (
+              <Pressable onPress={onRefresh} accessibilityRole="button" accessibilityLabel="Retry loading expenses" style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{loadError} Tap to retry.</Text>
+              </Pressable>
+            ) : null}
+            {renderFilterButtons()}
+          </View>
         }
         ListEmptyComponent={
           loadError ? (
@@ -292,6 +296,9 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     flex: 1,
     fontSize: 16,
     color: palette.text,
+  },
+  listHeader: {
+    marginHorizontal: -space.screen,
   },
   listContent: {
     paddingHorizontal: space.screen,

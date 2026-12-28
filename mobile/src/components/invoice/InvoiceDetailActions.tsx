@@ -8,6 +8,7 @@ import { useTheme } from '@/theme';
 interface InvoiceDetailActionsProps {
   isPaid: boolean;
   isDraft?: boolean;
+  isCancelled?: boolean;
   bottomInset: number;
   onPreview: () => void;
   onRecordPayment: () => void;
@@ -19,6 +20,7 @@ interface InvoiceDetailActionsProps {
 export function InvoiceDetailActions({
   isPaid,
   isDraft = false,
+  isCancelled = false,
   bottomInset,
   onPreview,
   onRecordPayment,
@@ -29,6 +31,8 @@ export function InvoiceDetailActions({
   const theme = useTheme();
   const palette = theme.colors;
   const styles = createStyles(theme);
+  // One lime action: collect money when it is owed, otherwise look at the document.
+  const collectable = !isPaid && !isDraft && !isCancelled;
 
   return (
     <View
@@ -36,21 +40,33 @@ export function InvoiceDetailActions({
       onLayout={(event) => onHeightChange?.(event.nativeEvent.layout.height)}
       style={[styles.container, { paddingBottom: bottomInset + space.xl }]}
     >
-      <ModernButton
-        onPress={onPreview}
-        variant="primary"
-        size="lg"
-        fullWidth
-        icon={<Feather name="eye" size={19} color={palette.accentForeground} />}
-      >
-        Preview invoice
-      </ModernButton>
-      {!isPaid && !isDraft ? (
-        <ModernButton onPress={onRecordPayment} variant="secondary" size="lg" fullWidth>
+      {collectable ? (
+        <ModernButton onPress={onRecordPayment} variant="primary" size="lg" fullWidth>
           Record payment
         </ModernButton>
-      ) : null}
+      ) : (
+        <ModernButton
+          onPress={onPreview}
+          variant="primary"
+          size="lg"
+          fullWidth
+          icon={<Feather name="eye" size={19} color={palette.accentForeground} />}
+        >
+          Preview invoice
+        </ModernButton>
+      )}
       <View style={styles.secondaryRow}>
+        {collectable ? (
+          <Pressable
+            onPress={onPreview}
+            accessibilityRole="button"
+            accessibilityLabel="Preview invoice"
+            style={styles.secondaryAction}
+          >
+            <Feather name="eye" size={18} color={palette.accentText} />
+            <Text style={styles.secondaryLabel}>Preview</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={onShare}
           accessibilityRole="button"
@@ -96,9 +112,9 @@ const createStyles = ({ colors: palette }: ReturnType<typeof useTheme>) => Style
     justifyContent: 'center',
     alignItems: 'center',
     gap: space.sm,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.sm,
     borderRadius: radius.pill,
-    backgroundColor: palette.fill,
+    backgroundColor: palette.accentFill,
   },
   secondaryLabel: {
     fontSize: 16,

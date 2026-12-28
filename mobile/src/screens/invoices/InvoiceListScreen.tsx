@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useLayoutEffect, useMemo } from 'react';
+import { formatShortDate } from '@/utils/shortDate';
 import {
   View,
   Text,
@@ -17,7 +18,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Feather } from '@expo/vector-icons';
 import { InvoiceStackParamList, type RootStackParamList } from '@/navigation/types';
 import { HeaderActionButton, HeaderActions } from '@/components/ui/HeaderActions';
-import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { invoiceService } from '@/services/invoiceService';
 import { invoiceStatusActions } from '@/utils/statusUtils';
 import { customersApi } from '@/features/customers/api/customersApi';
@@ -35,6 +35,7 @@ import { useTabScreenInsets } from '@/hooks/useTabScreenInsets';
 import { SalesDocumentSwitch } from '@/components/quotes/SalesDocumentSwitch';
 import { canImportInvoices } from '@/features/auth/invoiceAccess';
 import { useStore } from '@/store';
+import { useQuickSaleEnabled } from '@/features/sales/quickSalePreference';
 
 type InvoiceListNavigationProp = NativeStackNavigationProp<InvoiceStackParamList, 'InvoiceList'>;
 
@@ -47,6 +48,7 @@ export default function InvoiceListScreen() {
   const canImport = useStore((state) => canImportInvoices(state.permissions));
   const paymentOwnerId = useStore((state) => state.user?.id ?? '');
   const queryClient = useQueryClient();
+  const { enabled: quickSaleEnabled } = useQuickSaleEnabled();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -136,7 +138,7 @@ export default function InvoiceListScreen() {
           />
         </HeaderActions>
       ) : (
-        <NativeHeaderButton label="New" primary onPress={() => navigation.navigate('InvoiceCreate')} />
+        <HeaderActionButton label="New" tone="primary" onPress={() => navigation.navigate('InvoiceCreate')} />
       ),
     });
   }, [canImport, filter, invoices, navigation]);
@@ -183,16 +185,6 @@ export default function InvoiceListScreen() {
 
   const formatCurrency = (amount: number, currency: string) => formatMoney(amount, currency);
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-NZ', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  };
-
-
   const renderInvoiceCard = ({ item, index }: { item: Invoice; index: number }) => (
     <SwipeableInvoiceCard
       invoice={item}
@@ -202,7 +194,7 @@ export default function InvoiceListScreen() {
       onStatusChange={handleStatusChange}
       disabled={updatingStatus[item.id]}
       formatCurrency={formatCurrency}
-      formatDate={formatDate}
+      formatDate={formatShortDate}
       isFirst={index === 0}
       isLast={index === filteredInvoices.length - 1}
     />
@@ -219,48 +211,9 @@ export default function InvoiceListScreen() {
     );
   };
 
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <SalesDocumentSwitch value="invoices" />
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="Loading invoices" />
-        </View>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
-      <SalesDocumentSwitch value="invoices" />
-      {Platform.OS === 'android' && invoices.length > 0 && (
-        <View style={styles.androidSearch}>
-          <Feather name="search" size={18} color={palette.textSecondary} />
-          <TextInput
-            style={styles.androidSearchInput}
-            placeholder="Search invoices"
-            value={searchQuery}
-            onChangeText={handleSearch}
-            placeholderTextColor={palette.textTertiary}
-            accessibilityLabel="Search invoices"
-          />
-        </View>
-      )}
-      {loadError && invoices.length > 0 ? (
-        <Pressable onPress={onRefresh} accessibilityRole="button" accessibilityLabel="Retry loading invoices" style={styles.errorBanner}>
-          <Text style={styles.errorBannerText}>{loadError} Tap to retry.</Text>
-        </Pressable>
-      ) : null}
-      {invoices.length > 0 ? (
-        <FilterPills
-          options={['all', 'sales', 'invoices'] as const}
-          value={documentFilter}
-          onChange={setDocumentFilter}
-          labels={{ all: 'All documents', sales: 'Sales', invoices: 'Regular invoices' }}
-        />
-      ) : null}
-      {renderFilterButtons()}
-      {documentFilter !== 'all' ? <Text style={styles.filterNote}>Sales are invoices for customers tagged walk-in.</Text> : null}
+      {/* The controls live inside the list: iOS lays the translucent header over anything above it. */}
       <FlatList
         data={filteredInvoices}
         keyExtractor={(item) => item.id}
@@ -270,8 +223,44 @@ export default function InvoiceListScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.accent} colors={[palette.accent]} />
         }
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            <SalesDocumentSwitch value="invoices" />
+            {Platform.OS === 'android' && invoices.length > 0 && (
+              <View style={styles.androidSearch}>
+                <Feather name="search" size={18} color={palette.textSecondary} />
+                <TextInput
+                  style={styles.androidSearchInput}
+                  placeholder="Search invoices"
+                  value={searchQuery}
+                  onChangeText={handleSearch}
+                  placeholderTextColor={palette.textTertiary}
+                  accessibilityLabel="Search invoices"
+                />
+              </View>
+            )}
+            {loadError && invoices.length > 0 ? (
+              <Pressable onPress={onRefresh} accessibilityRole="button" accessibilityLabel="Retry loading invoices" style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{loadError} Tap to retry.</Text>
+              </Pressable>
+            ) : null}
+            {renderFilterButtons()}
+            {/* Walk-in sales only exist for businesses using Quick sale. */}
+            {invoices.length > 0 && (quickSaleEnabled || documentFilter !== 'all') ? (
+              <FilterPills
+                options={['all', 'sales', 'invoices'] as const}
+                value={documentFilter}
+                onChange={setDocumentFilter}
+                labels={{ all: 'All documents', sales: 'Sales', invoices: 'Regular invoices' }}
+              />
+            ) : null}
+            {documentFilter !== 'all' ? <Text style={styles.filterNote}>Sales are invoices for customers tagged walk-in.</Text> : null}
+          </View>
+        }
         ListEmptyComponent={
-          filterUnavailable ? (
+          loading ? (
+            <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="Loading invoices" style={styles.loading} />
+          ) : filterUnavailable ? (
             customersQuery.isError ? (
               <EmptyState
                 title="Couldn't load sale filters"
@@ -329,11 +318,11 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     backgroundColor: palette.background,
   },
   filterNote: { ...type.footnote, color: palette.textSecondary, marginHorizontal: space.screen, marginBottom: space.sm },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: palette.background,
+  listHeader: {
+    marginHorizontal: -space.screen,
+  },
+  loading: {
+    marginTop: space.xxl,
   },
   androidSearch: {
     flexDirection: 'row',
