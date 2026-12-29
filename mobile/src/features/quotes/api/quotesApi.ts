@@ -58,7 +58,7 @@ function quotePath(id: string): string {
   return `/api/quotes/${encodeURIComponent(id)}`;
 }
 
-function toBody(input: QuoteWriteInput): Record<string, unknown> {
+export function toQuoteBody(input: QuoteWriteInput): Record<string, unknown> {
   return {
     customerId: input.customerId,
     date: input.date,
@@ -108,14 +108,14 @@ export const quotesApi = {
     return apiRequest<Quote>('/api/quotes', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: JSON.stringify(toBody(input)),
+      body: JSON.stringify(toQuoteBody(input)),
     });
   },
 
   async update(id: string, input: QuoteWriteInput): Promise<Quote> {
     return apiRequest<Quote>(quotePath(id), {
       method: 'PATCH',
-      body: JSON.stringify(toBody(input)),
+      body: JSON.stringify(toQuoteBody(input)),
     });
   },
 

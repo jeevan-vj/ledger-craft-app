@@ -26,6 +26,9 @@ import { HeaderActionButton, HeaderActions, ScreenHeaderBar } from '@/components
 import { NativeHeaderButton } from '@/components/ui/NativeHeaderButton';
 import { SmartDatePicker } from '@/components/ui/SmartDatePicker';
 import { customersApi } from '@/features/customers/api/customersApi';
+import { quoteRequestsApi } from '@/features/quote-requests/quoteRequestsApi';
+import { useQuoteRequest } from '@/features/quote-requests/useQuoteRequests';
+import { QuoteRequestDetails } from '@/components/quotes/QuoteRequestDetails';
 import { quotesApi, type QuoteWriteInput } from '@/features/quotes/api/quotesApi';
 import {
   addCalendarDays,
@@ -70,9 +73,11 @@ export default function QuoteFormScreen() {
   const navigation = useNavigation<Navigation>();
   const route = useRoute<FormRoute>();
   const queryClient = useQueryClient();
-  const params = route.params as { quoteId?: string; customerId?: string } | undefined;
+  const params = route.params as { quoteId?: string; customerId?: string; customerName?: string; requestId?: string } | undefined;
   const quoteId = route.name === 'QuoteEdit' ? params?.quoteId : undefined;
   const requestedCustomerId = route.name === 'QuoteCreate' ? params?.customerId : undefined;
+  const requestedCustomerName = route.name === 'QuoteCreate' ? params?.customerName : undefined;
+  const requestId = route.name === 'QuoteCreate' ? params?.requestId : undefined;
   const saveFlight = useRef(createSingleFlight());
   const hydrated = useRef(false);
   const [kind, setKind] = useState<QuoteKind>('quote');
@@ -98,6 +103,7 @@ export default function QuoteFormScreen() {
   const [lineIndex, setLineIndex] = useState<number | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [requestReady, setRequestReady] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: ['business-profile'],
@@ -114,6 +120,9 @@ export default function QuoteFormScreen() {
     queryFn: () => quotesApi.nextNumber(),
     enabled: !quoteId,
   });
+
+  const requestQuery = useQuoteRequest(requestId);
+  const request = requestQuery.data;
 
   useEffect(() => {
     if (hydrated.current) return;
@@ -150,6 +159,8 @@ export default function QuoteFormScreen() {
     }
     if (!profileQuery.isFetched || !customersQuery.isFetched || !numberQuery.isFetched) return;
     const profile = profileQuery.data;
+    // Without the profile, a request's quote would silently get default GST and terms.
+    if (requestId && (!profile || !request || request.status === 'quoted')) return;
     const start = todayIsoDate();
     setDate(start);
     setExpiryDate(addCalendarDays(start, profile?.quoteValidityDays ?? 30));
@@ -160,13 +171,28 @@ export default function QuoteFormScreen() {
     setNotes(profile?.defaultNotes ?? '');
     setTerms(profile?.defaultTerms ?? '');
     setQuoteNumber(numberQuery.data ?? '');
+    if (requestId && request) {
+      setCustomerId(requestedCustomerId ?? '');
+      setCustomerName(requestedCustomerName ?? '');
+      // Quotes save two decimal places, so show the quantity that will be saved. Prices stay at zero.
+      if (request.items.length > 0) {
+        setLineItems(request.items.map((item) => ({
+          ...blankLine(),
+          description: item.description,
+          quantity: Number(decimalText(Number(item.quantity))),
+        })));
+      }
+      hydrated.current = true;
+      setRequestReady(true);
+      return;
+    }
     const match = customersQuery.data?.find((customer) => customer.id === requestedCustomerId) ?? customersQuery.data?.[0];
     if (match) {
       setCustomerId(match.id);
       setCustomerName(match.name);
     }
     hydrated.current = true;
-  }, [customersQuery.data, customersQuery.isFetched, numberQuery.data, numberQuery.isFetched, profileQuery.data, profileQuery.isFetched, quoteId, quoteQuery.data, requestedCustomerId]);
+  }, [customersQuery.data, customersQuery.isFetched, numberQuery.data, numberQuery.isFetched, profileQuery.data, profileQuery.isFetched, quoteId, quoteQuery.data, request, requestId, requestedCustomerId, requestedCustomerName]);
 
   const preview = useMemo(() => previewQuoteTotals({
     items: lineItems,
@@ -225,7 +251,9 @@ export default function QuoteFormScreen() {
     try {
       const saved = quoteId
         ? await quotesApi.update(quoteId, buildInput())
-        : await quotesApi.create(buildInput(), key);
+        : requestId
+          ? await quoteRequestsApi.createQuote(requestId, buildInput(), key)
+          : await quotesApi.create(buildInput(), key);
       await queryClient.invalidateQueries({ queryKey: ['quotes'] });
       navigation.replace('QuoteDetail', { quoteId: saved.id });
     } catch (saveError) {
@@ -325,6 +353,50 @@ export default function QuoteFormScreen() {
     });
   })()), [currency, customerId, customerName, date, discountType, discountValue, expiryDate, kind, lineItems, notes, preview, quoteId, quoteNumber, taxEnabled, taxRate, templateName, terms]);
 
+  if (requestId && !requestReady) {
+    const quotedId = request?.status === 'quoted' ? request.quoteId : null;
+    if (quotedId) {
+      return (
+        <View style={styles.center}>
+          <EmptyState
+            title="This request already has a quote"
+            actionLabel={`View ${request?.quoteNumber ?? 'quote'}`}
+            onAction={() => navigation.replace('QuoteDetail', { quoteId: quotedId })}
+          />
+        </View>
+      );
+    }
+    if (requestQuery.isError) {
+      return (
+        <View style={styles.center}>
+          <EmptyState
+            title="Couldn’t load the request"
+            description={mutationFailureMessage(requestQuery.error, onlineManager.isOnline())}
+            actionLabel="Try again"
+            onAction={() => requestQuery.refetch()}
+          />
+        </View>
+      );
+    }
+    if (profileQuery.isFetched && !profileQuery.data && !profileQuery.isFetching) {
+      return (
+        <View style={styles.center}>
+          <EmptyState
+            title="Couldn’t load your business details"
+            description="They set the GST on this quote."
+            actionLabel="Try again"
+            onAction={() => profileQuery.refetch()}
+          />
+        </View>
+      );
+    }
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="Loading quote request" />
+      </View>
+    );
+  }
+
   if ((quoteId && quoteQuery.isLoading) || (!quoteId && customersQuery.isLoading && !customersQuery.data)) {
     return (
       <View style={styles.center}>
@@ -362,6 +434,13 @@ export default function QuoteFormScreen() {
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {request ? (
+          <View style={styles.request}>
+            <Text style={styles.requestTitle}>Request from {request.name}</Text>
+            <Text style={styles.helper}>Only you see this. Add your prices below.</Text>
+            <QuoteRequestDetails request={request} />
+          </View>
+        ) : null}
         <Text style={styles.section}>Quote or estimate</Text>
         <View style={styles.kindRow}>
           {(['quote', 'estimate'] as const).map((option) => {
@@ -546,6 +625,8 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
   container: { flex: 1, backgroundColor: palette.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.background, padding: space.screen },
   content: { padding: space.screen, paddingBottom: 48 },
+  request: { padding: space.lg, borderRadius: 20, backgroundColor: palette.surface },
+  requestTitle: { ...type.headline, marginBottom: 2 },
   section: { ...type.section, marginBottom: space.sm, marginTop: space.md },
   kindRow: { flexDirection: 'row', gap: space.sm, marginBottom: space.sm },
   kind: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: palette.fill },

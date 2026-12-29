@@ -40,7 +40,9 @@ export type InvoiceStackParamList = {
   InvoiceEdit: { invoiceId: string };
   InvoiceDetail: { invoiceId: string; entry?: 'create' };
   QuoteList: undefined;
-  QuoteCreate: { customerId?: string } | undefined;
+  /** With `requestId`, the form starts from that website request and saves the quote against it. */
+  QuoteCreate: { customerId?: string; customerName?: string; requestId?: string } | undefined;
+  QuoteRequests: undefined;
   QuoteEdit: { quoteId: string };
   QuoteDetail: { quoteId: string };
   /** Contextual detour so Back returns to the invoice instead of the More tab. */

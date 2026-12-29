@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterPills } from '@/components/ui/FilterPills';
 import { HeaderActionButton } from '@/components/ui/HeaderActions';
 import { quotesApi } from '@/features/quotes/api/quotesApi';
+import { useQuoteRequests } from '@/features/quote-requests/useQuoteRequests';
 import { quoteKindLabel, quoteStatusLabel } from '@/features/quotes/quoteModel';
 import type { InvoiceStackParamList } from '@/navigation/types';
 import type { Quote, QuoteStatus } from '@/types/quote';
@@ -43,6 +44,8 @@ export default function QuoteListScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const quotes = useQuery({ queryKey: ['quotes', 'list'], queryFn: () => quotesApi.list() });
+  const requests = useQuoteRequests('new');
+  const newRequests = requests.data?.pages[0]?.counts.new ?? 0;
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -88,7 +91,7 @@ export default function QuoteListScreen() {
         keyExtractor={(item) => item.id}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
-        refreshControl={<RefreshControl refreshing={quotes.isRefetching} onRefresh={() => { void quotes.refetch(); }} tintColor={palette.accent} colors={[palette.accent]} />}
+        refreshControl={<RefreshControl refreshing={quotes.isRefetching} onRefresh={() => { void quotes.refetch(); void requests.refetch(); }} tintColor={palette.accent} colors={[palette.accent]} />}
         renderItem={({ item, index }) => (
           <QuoteRow
             quote={item}
@@ -100,6 +103,18 @@ export default function QuoteListScreen() {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <SalesDocumentSwitch value="quotes" />
+            <AppPressable
+              accessibilityRole="button"
+              accessibilityLabel={newRequests > 0 ? `Quote requests, ${newRequests} new` : 'Quote requests'}
+              accessibilityHint="Opens requests sent from your website"
+              onPress={() => navigation.navigate('QuoteRequests')}
+              style={({ pressed }) => [styles.requests, pressed && styles.pressed]}
+            >
+              <Feather name="inbox" size={18} color={palette.accentText} />
+              <Text style={styles.requestsLabel}>Quote requests</Text>
+              {newRequests > 0 ? <Text style={styles.requestsCount}>{newRequests} new</Text> : null}
+              <Feather name="chevron-right" size={18} color={palette.textTertiary} />
+            </AppPressable>
             {Platform.OS === 'android' ? (
               <View style={styles.search}>
                 <Feather name="search" size={18} color={palette.textTertiary} />
@@ -203,6 +218,19 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
   container: { flex: 1, backgroundColor: palette.background },
   listHeader: { marginHorizontal: -space.screen },
   loading: { marginTop: space.xxl },
+  requests: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: space.screen,
+    marginBottom: space.sm,
+    paddingHorizontal: space.lg,
+    borderRadius: 16,
+    backgroundColor: palette.surface,
+  },
+  requestsLabel: { ...type.callout, flex: 1 },
+  requestsCount: { ...type.footnote, color: palette.accentText, fontWeight: '700' },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
