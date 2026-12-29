@@ -5,7 +5,7 @@ import { decimal, moneyToCents, roundMoney } from '../invoices/money';
 import * as bankRepo from '../bank/bank.repository';
 import { assertSupportedStatementBank } from '../currency/currency.service';
 import * as repo from './reconciliation.repository';
-import { bankLedgerBalance } from './existing-posting.repository';
+import { bankLedgerBalance, openStatementLines } from './existing-posting.repository';
 
 /** Single source for the read-only preview and the completion transaction. */
 export async function reconciliationSummaryInTx(tx: Database, organisationId: string, session: ReconciliationSessionDto): Promise<ReconciliationSummaryDto> {
@@ -33,6 +33,11 @@ export async function reconciliationSummaryInTx(tx: Database, organisationId: st
     .reduce((sum, row) => sum.add(row.amount), decimal(0));
   const warnings = supported.length !== adjustments.length
     ? ['Unposted book adjustments and invalid statement declarations are excluded. Record the actual bank transaction or posted journal before completing this statement; historical declarations remain available for review.'] : [];
+  const lines = await openStatementLines(tx, organisationId, account.id, session.statementStartDate, session.statementEndDate);
+  // Importing already posts the bank side, so a zero difference alone does not
+  // show that anyone reviewed the lines.
+  if (lines.open) warnings.push(lines.open === 1 ? '1 bank line in this statement still needs to be matched or coded.' : `${lines.open} bank lines in this statement still need to be matched or coded.`);
+  if (lines.allocated) warnings.push(`${lines.allocated} bank ${lines.allocated === 1 ? 'line was' : 'lines were'} split or linked in transaction details and not posted to accounts. Review with a journal.`);
   // Metadata opening is only a fallback without ledger history; never add it
   // again to opening capital which has already been posted to this bank.
   const bookBalance = closing.hasEntries ? closing.balance : account.openingBalance;
@@ -45,6 +50,6 @@ export async function reconciliationSummaryInTx(tx: Database, organisationId: st
     bookBalance: roundMoney(bookBalance), adjustedBookBalance,
     outstandingDeposits, outstandingChecks, otherAdjustments,
     totalOutstandingDeposits: roundMoney(deposits), totalOutstandingChecks: roundMoney(checks), totalOtherAdjustments: roundMoney(other),
-    finalDifference, isReconciled: moneyToCents(finalDifference) === 0n, warnings,
+    finalDifference, isReconciled: moneyToCents(finalDifference) === 0n && lines.open === 0, warnings,
   });
 }

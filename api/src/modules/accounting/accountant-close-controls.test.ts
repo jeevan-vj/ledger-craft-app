@@ -36,7 +36,8 @@ describe('accountant month-close controls', () => {
   it('rejects posting a backdated manual bank journal after statement completion', async () => withTestDb(async () => {
     const f = await settlementFixture();
     try {
-      await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      const opening = await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      await f.request(`/api/bank-transactions/${opening.id}/personal`, 'POST', {}, 201);
       const session = await f.request('/api/reconciliation-sessions', 'POST', { bankAccountId: f.bank.id, statementStartDate: '2026-10-01', statementEndDate: '2026-10-31', statementOpeningBalance: '0', statementClosingBalance: '1' }, 201);
       await f.request(`/api/reconciliation-sessions/${session.id}/complete`, 'POST', {});
       const chart = await f.request<{ accounts: Array<{ id: string; accountNumber: string | null }> }>('/api/accounts', 'GET');
@@ -93,7 +94,8 @@ describe('accountant month-close controls', () => {
   it('protects the chart identity and classification of a completed bank ledger', async () => withTestDb(async () => {
     const f = await settlementFixture();
     try {
-      await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      const opening = await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      await f.request(`/api/bank-transactions/${opening.id}/personal`, 'POST', {}, 201);
       const session = await f.request('/api/reconciliation-sessions', 'POST', { bankAccountId: f.bank.id, statementStartDate: '2026-10-01', statementEndDate: '2026-10-31', statementOpeningBalance: '0', statementClosingBalance: '1' }, 201);
       await f.request(`/api/reconciliation-sessions/${session.id}/complete`, 'POST', {});
       const chart = await f.request<{ accounts: Array<{ id: string; accountNumber: string | null }> }>('/api/accounts', 'GET');
@@ -113,7 +115,8 @@ describe('accountant month-close controls', () => {
   it('rejects non-canonical manual dates instead of bypassing the cutoff lexical comparison', async () => withTestDb(async () => {
     const f = await settlementFixture();
     try {
-      await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      const opening = await f.request('/api/bank-transactions', 'POST', { bankAccountId: f.bank.id, transactionDate: '2026-10-01', amount: '1', type: 'credit', description: 'Posted opening cash' }, 201);
+      await f.request(`/api/bank-transactions/${opening.id}/personal`, 'POST', {}, 201);
       const session = await f.request('/api/reconciliation-sessions', 'POST', { bankAccountId: f.bank.id, statementStartDate: '2026-10-01', statementEndDate: '2026-10-31', statementOpeningBalance: '0', statementClosingBalance: '1' }, 201);
       await f.request(`/api/reconciliation-sessions/${session.id}/complete`, 'POST', {});
       const chart = await f.request<{ accounts: Array<{ id: string; accountNumber: string | null }> }>('/api/accounts', 'GET');

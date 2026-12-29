@@ -8,7 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { Database } from '../../db/client';
 import { accounts } from '../../db/schema/accounts';
 import { and, eq } from 'drizzle-orm';
-import { postBalancedEntry, reversePosting, systemAccount, type PostingLine } from '../accounting/posting';
+import { BANK_HOLDING_ACCOUNT, postBalancedEntry, reversePosting, systemAccount, type PostingLine } from '../accounting/posting';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as detailsRepo from '../bank/bank-details.repository';
 import * as bankRepo from '../bank/bank.repository';
@@ -17,11 +17,12 @@ import * as paymentsService from '../payments/payments.service';
 import * as purchasesService from '../purchases/purchases.service';
 import * as actionRepo from './reconciliation-actions.repository';
 import { assertSupportedStatementBank } from '../currency/currency.service';
-import { hasCompletedStatement, rejectTransactionMatches } from './existing-posting.repository';
+import { bankLineContraAccount, hasCompletedStatement, rejectTransactionMatches } from './existing-posting.repository';
 
 async function requireTargetAccount(tx: Database, organisationId: string, id: string) {
   const [account] = await tx.select().from(accounts).where(and(eq(accounts.organisationId, organisationId), eq(accounts.id, id)));
   if (!account) throw new HTTPException(400, { message: 'Split account not found' });
+  if (account.accountNumber === BANK_HOLDING_ACCOUNT) throw new HTTPException(400, { message: 'Choose the account this transaction belongs to, not Bank Items to Reconcile' });
   return account;
 }
 
@@ -113,7 +114,7 @@ export async function acceptSuggestionForUser(
       const feeAccount = await systemAccount(tx, ctx, '5100');
       targetLines.push({ accountId: feeAccount, description: 'Bank fee', debit: input.bankFee, credit: '0' });
     }
-    const genericAccount = await systemAccount(tx, ctx, transaction.type === 'credit' ? '4900' : '5000');
+    const genericAccount = await bankLineContraAccount(tx, ctx, transaction);
     const genericLine: PostingLine = transaction.type === 'credit'
       ? { accountId: genericAccount, description: `Reclassify ${transaction.description}`, debit: transaction.amount, credit: '0' }
       : { accountId: genericAccount, description: `Reclassify ${transaction.description}`, debit: '0', credit: transaction.amount };
@@ -159,7 +160,7 @@ export async function markPersonalForUser(
     const bank = await bankRepo.getAccount(tx, ctx.organisationId, transaction.bankAccountId);
     if (!bank) throw new HTTPException(409, { message: 'Bank account not found' });
     await assertSupportedStatementBank(tx, ctx.organisationId, bank.currency);
-    const generic = await systemAccount(tx, ctx, transaction.type === 'credit' ? '4900' : '5000');
+    const generic = await bankLineContraAccount(tx, ctx, transaction);
     const drawings = await systemAccount(tx, ctx, '3100');
     const actionId = crypto.randomUUID();
     const journalEntryId = await postBalancedEntry(tx, ctx, {

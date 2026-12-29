@@ -42,7 +42,7 @@ export async function closePackForUser(db: Database, userId: string, period: Clo
   const relevant = context.bankStatements.filter(statement => intersects(period.from,period.to,statement.statementStartDate,statement.statementEndDate));
   const completed = relevant.filter(statement => ['completed','locked'].includes(statement.status));
   const completedStatements = await Promise.all(completed.map(statement => reconciliationSummaryInTx(tx,ctx.organisationId,statement)));
-  for (const summary of completedStatements) { warnings.push(...(summary.warnings ?? [])); if (!summary.isReconciled) warnings.push(`Completed bank statement for ${summary.bankAccountName} no longer reconciles; inspect its recorded difference.`); }
+  for (const summary of completedStatements) { warnings.push(...(summary.warnings ?? [])); if (summary.finalDifference !== '0.00') warnings.push(`Completed bank statement for ${summary.bankAccountName} no longer reconciles; inspect its recorded difference.`); }
   for (const bank of context.bankAccounts.filter(bank => bank.isActive || relevant.some(statement => statement.bankAccountId === bank.id))) {
    if (!covers(period.from,period.to,completed.filter(statement => statement.bankAccountId === bank.id))) warnings.push(`No completed bank statement covers the full reporting period for ${bank.accountName}.`);
   }

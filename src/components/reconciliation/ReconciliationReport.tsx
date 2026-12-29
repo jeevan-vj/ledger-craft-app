@@ -261,14 +261,16 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
                 <p className="text-sm text-muted-foreground">
                   {summary.isReconciled 
                     ? 'Bank and book balances are in agreement' 
-                    : 'There is still a difference between bank and book balances'}
+                    : summary.finalDifference === 0
+                      ? 'Some bank lines still need to be matched or coded'
+                      : 'There is still a difference between bank and book balances'}
                 </p>
               </div>
             </div>
             <div className="text-right">
               <p className="text-sm text-muted-foreground">Difference</p>
               <p className={`text-2xl font-bold ${
-                summary.isReconciled ? 'text-green-600' : 'text-red-600'
+                summary.finalDifference === 0 ? 'text-green-600' : 'text-red-600'
               }`}>
                 {formatCurrency(summary.finalDifference)}
               </p>

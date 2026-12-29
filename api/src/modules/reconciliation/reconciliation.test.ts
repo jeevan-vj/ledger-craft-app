@@ -171,6 +171,21 @@ describe('reconciliation routes', () => {
         });
         expect(foreignMatch.status).toBe(400);
 
+        // A proposed match is not a reviewed line, even with no difference left.
+        const unreviewed = await app.request(`/api/reconciliation-sessions/${session.id}/complete`, {
+          method: 'POST',
+          headers: { ...originHeaders, Cookie: ownerA.cookie },
+        });
+        expect(unreviewed.status).toBe(400);
+        expect(errorEnvelopeSchema.parse(await unreviewed.json()).error.code).toBe('BANK_LINES_UNRECONCILED');
+
+        const reviewed = await app.request(`/api/bank-transactions/${bankTx!.id}/personal`, {
+          method: 'POST',
+          headers: { ...originHeaders, Cookie: ownerA.cookie },
+          body: JSON.stringify({}),
+        });
+        expect(reviewed.status, await reviewed.clone().text()).toBe(201);
+
         const balanced = await app.request(`/api/reconciliation-sessions/${session.id}/complete`, {
           method: 'POST',
           headers: { ...originHeaders, Cookie: ownerA.cookie },

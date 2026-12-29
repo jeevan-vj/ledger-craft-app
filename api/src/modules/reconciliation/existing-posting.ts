@@ -3,10 +3,10 @@ import { HTTPException } from 'hono/http-exception';
 import type { Database } from '../../db/client';
 import type { OrganisationContext } from '../auth/bind-organisation';
 import { decimal } from '../invoices/money';
-import { postBalancedEntry, systemAccount } from '../accounting/posting';
+import { postBalancedEntry } from '../accounting/posting';
 import { getActiveAction, insertAction } from './reconciliation-actions.repository';
 import { creditRefundBookEntry } from './reconciliation.repository';
-import { confirmedMatches, postedCashLines } from './existing-posting.repository';
+import { bankLineContraAccount, confirmedMatches, postedCashLines } from './existing-posting.repository';
 
 export async function existingPostingRetry(tx: Database, organisationId: string, input: CreateReconciliationMatchRequest) {
   if (!['payment', 'bill_payment', 'expense', 'credit_refund'].includes(input.bookItemType) || input.status !== 'confirmed') return;
@@ -19,7 +19,7 @@ export async function existingPostingRetry(tx: Database, organisationId: string,
   if (matches.length) throw new HTTPException(409, { message: 'Statement row or book entry is already matched' });
 }
 
-/** Remove the imported generic P&L duplicate and move the original cash leg to
+/** Clear the imported line from its holding (or legacy P&L) account and move the original cash leg to
  * the statement bank. Source payment/expense and its GST remain immutable. */
 export async function matchExistingPosting(tx: Database, ctx: OrganisationContext, transaction: BankTransactionDto, input: CreateReconciliationMatchRequest, bookAmount: string) {
   if (input.status !== 'confirmed') return;
@@ -36,7 +36,7 @@ export async function matchExistingPosting(tx: Database, ctx: OrganisationContex
   const cashLines = await postedCashLines(tx, ctx.organisationId, input.bookItemType, input.bookItemId);
   const cash = cashLines.find((line) => decimal(input.bookItemType === 'payment' ? line.debit : line.credit).compare(bookAmount) === 0);
   if (cashLines.length !== 1 || !cash) throw new HTTPException(409, { message: 'Book entry has no supported posted cash journal' });
-  const generic = await systemAccount(tx, ctx, transaction.type === 'credit' ? '4900' : '5000');
+  const generic = await bankLineContraAccount(tx, ctx, transaction);
   const id = crypto.randomUUID();
   const journalEntryId = await postBalancedEntry(tx, ctx, {
     date: transaction.transactionDate, description: `Match existing ${input.bookItemType}: ${transaction.description}`,
