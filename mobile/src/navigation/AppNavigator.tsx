@@ -47,6 +47,7 @@ import BankReconciliationScreen from '@/screens/banking/BankReconciliationScreen
 import BankReconciliationMatchScreen from '@/screens/banking/BankReconciliationMatchScreen';
 import BankMatchingRulesScreen from '@/screens/banking/BankMatchingRulesScreen';
 import QuoteListScreen from '@/screens/quotes/QuoteListScreen';
+import QuoteRequestsScreen from '@/screens/quotes/QuoteRequestsScreen';
 import QuoteFormScreen from '@/screens/quotes/QuoteFormScreen';
 import QuoteDetailScreen from '@/screens/quotes/QuoteDetailScreen';
 import AccountingToolsScreen from '@/screens/accounting/AccountingToolsScreen';
@@ -81,6 +82,7 @@ function InvoiceNavigator() {
     <InvoiceStack.Screen name="InvoiceEdit" component={InvoiceCreateScreen} options={{ ...form, title: 'Edit invoice' }} />
     <InvoiceStack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} options={{ ...detail, title: 'Invoice' }} />
     <InvoiceStack.Screen name="QuoteList" component={QuoteListScreen} options={{ title: 'Quotes' }} />
+    <InvoiceStack.Screen name="QuoteRequests" component={QuoteRequestsScreen} options={{ title: 'Quote requests' }} />
     <InvoiceStack.Screen name="QuoteCreate" component={QuoteFormScreen} options={{ ...form, title: 'New quote' }} />
     <InvoiceStack.Screen name="QuoteEdit" component={QuoteFormScreen} options={{ ...form, title: 'Edit quote' }} />
     <InvoiceStack.Screen name="QuoteDetail" component={QuoteDetailScreen} options={{ ...detail, title: 'Quote' }} />
