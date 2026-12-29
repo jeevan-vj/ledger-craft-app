@@ -12,6 +12,7 @@ import type {
   CreateBankMatchingRuleRequest,
   InvoiceDto,
   MarkBankTransactionPersonalRequest,
+  TransferBankLineResponse,
   UndoBankTransactionReconciliationRequest,
   UpdateBankMatchingRuleRequest,
 } from '@ledgercraft/contracts';
@@ -73,6 +74,13 @@ export const bankReconciliationApi = {
       body: JSON.stringify({ transactionIds }),
     });
     return new Map(body.items.map((item) => [item.transactionId, item]));
+  },
+
+  transfer(transactionId: string, otherAccountId: string): Promise<TransferBankLineResponse> {
+    return request<TransferBankLineResponse>(`/api/bank-transactions/${transactionId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify({ otherAccountId }),
+    });
   },
 
   accept(transactionId: string, input: AcceptBankTransactionSuggestionRequest): Promise<BankReconciliationActionDto> {

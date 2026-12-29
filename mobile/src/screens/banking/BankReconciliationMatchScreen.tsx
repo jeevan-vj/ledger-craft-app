@@ -5,6 +5,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StatementSummaryPanel } from '@/components/banking/StatementSummaryPanel';
+import { TransferLinePanel } from '@/components/banking/TransferLinePanel';
 import { ExistingSettlementPanel } from '@/components/banking/ExistingSettlementPanel';
 import { AppPressable, EmptyState, GroupedSection, ListRow, ModernButton, ModernInput } from '@/components/ui';
 import { bankingApi, type AcceptReconciliationRequest, type BankTransactionSuggestion, type ReconciliationAllocation, type ReconciliationSplit } from '@/features/banking/api/bankingApi';
@@ -73,7 +74,8 @@ export default function BankReconciliationMatchScreen() {
       {splits.map((split, index) => <ListRow key={`${split.accountId}-${index}`} label={ledgerAccounts.data?.find((account) => account.id === split.accountId)?.name ?? 'Ledger account'} value={`$${split.amount}`} showChevron={false} onPress={() => setSplits((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} />)}
       {bankFee ? <ListRow label="Bank fee adjustment" value={`$${bankFee}`} showChevron={false} onPress={() => setBankFee('')} /> : null}
     </GroupedSection>
-    <GroupedSection title="Other actions"><ListRow label="Mark as personal" subtitle="Reconcile without a business allocation" icon={<Feather name="user" size={18} color={theme.colors.accentText} />} onPress={() => Alert.alert('Mark as personal?', 'This records an audited personal reconciliation.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark personal', onPress: () => personal.mutate() }])} /><ListRow label="Transfer" subtitle="Use the existing bank transfer flow" icon={<Feather name="repeat" size={18} color={theme.colors.accentText} />} onPress={() => navigation.navigate('BankTransferCreate', { sourceAccountId: item.bankAccountId })} /></GroupedSection>
+    <GroupedSection title="Other actions"><ListRow label="Mark as personal" subtitle="Reconcile without a business allocation" icon={<Feather name="user" size={18} color={theme.colors.accentText} />} onPress={() => Alert.alert('Mark as personal?', 'This records an audited personal reconciliation.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark personal', onPress: () => personal.mutate() }])} /></GroupedSection>
+    <TransferLinePanel transaction={item} onTransferred={async () => { await queryClient.invalidateQueries({ queryKey: ['banking'] }); navigation.goBack(); }} />
     <View style={[styles.total, { backgroundColor: amountState.overflow ? theme.colors.dangerFill : amountState.complete ? theme.colors.successFill : theme.colors.fillMuted }]}><View><Text style={theme.type.caption}>AMOUNT LEFT</Text><Text style={theme.type.footnote}>${amountState.allocated} allocated</Text></View><Text accessibilityLabel={`Amount left ${amountState.amountLeft}`} style={[theme.type.title, { color: amountState.overflow ? theme.colors.danger : theme.colors.text, fontVariant: ['tabular-nums'] }]}>${amountState.amountLeft}</Text></View>
     {amountState.overflow ? <Text accessibilityLiveRegion="polite" style={[theme.type.footnote, { color: theme.colors.danger }]}>Allocations exceed the bank amount. Reduce an allocation before saving.</Text> : null}
     {error ? <Text accessibilityLiveRegion="polite" style={[theme.type.footnote, { color: theme.colors.danger }]}>{error.message}</Text> : null}
