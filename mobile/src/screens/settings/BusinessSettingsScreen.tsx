@@ -45,7 +45,7 @@ function emptyToNull(value: string): string | null {
 export default function BusinessSettingsScreen() {
   const { tabBarClearance } = useTabScreenInsets();
   const headerHeight = useHeaderHeight();
-  const saveBarPadding = tabBarClearance;
+  const saveBarPadding = Math.max(tabBarClearance, space.lg);
   const theme = useTheme();
   const { colors: palette, type } = theme;
   const styles = createStyles(theme);
