@@ -54,7 +54,8 @@ describe('cash P&L source carrying allocations and dated history',()=>{
   await f.request(`/api/bank-transactions/${transaction.id}/accept`,'POST',{allocations:[{documentType:'invoice',documentId:one.id,amount:'115'},{documentType:'invoice',documentId:two.id,amount:'230'}]},201);
   const october=await report(f,'2026-10-01','2026-10-31');expect(october.profitLoss.revenue).toBe('300.00');expect(october.cashFlow.closingCash).toBe('345.00');
   await f.request(`/api/bank-transactions/${transaction.id}/undo`,'POST',{reversalDate:'2026-11-01',reason:'Undo combined customer settlement'});
-  const undone=await report(f,'2026-11-01','2026-11-30');expect(undone.profitLoss.revenue).toBe('45.00');expect(undone.cashFlow.netCashFlow).toBe('0.00');expect((await report(f,'2026-10-01','2026-11-30')).profitLoss.revenue).toBe('345.00');expect((await report(f,'2026-10-01','2026-10-31')).profitLoss).toEqual(october.profitLoss);
+  // The undone receipt waits in the holding account; it is not income again.
+  const undone=await report(f,'2026-11-01','2026-11-30');expect(undone.profitLoss.revenue).toBe('-300.00');expect(undone.cashFlow.netCashFlow).toBe('0.00');expect((await report(f,'2026-10-01','2026-11-30')).profitLoss.revenue).toBe('0.00');expect((await report(f,'2026-10-01','2026-10-31')).profitLoss).toEqual(october.profitLoss);
  }finally{await f.sql.end();}}));
  it('conserves source cents and dates credit rounding changes without rewriting prior cash recognition',async()=>withTestDb(async()=>{const f=await settlementFixture();try{
   const inv=await f.request('/api/invoices','POST',{customerId:f.customer.id,date:'2026-10-03',dueDate:'2026-10-31',currency:'NZD',taxInclusive:true,taxRate:'15',items:[{description:'Small supply',quantity:'1',rate:'0.10'}]},201);

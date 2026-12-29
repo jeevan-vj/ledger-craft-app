@@ -232,6 +232,7 @@ export async function completeSessionForUser(
     if (session.status === 'completed') return session;
     if (session.status === 'locked') throw new HTTPException(409, { message: 'Reconciliation is locked' });
     const summary = await reconciliationSummaryInTx(tx, ctx.organisationId, session);
+    if (!summary.isReconciled && decimal(summary.finalDifference).compare(0) === 0) throw apiError(400, 'BANK_LINES_UNRECONCILED', 'Match or code every bank line in this statement before completing it');
     if (!summary.isReconciled) throw apiError(400, 'RECONCILIATION_UNBALANCED', 'Reconciliation still has a difference');
     const completed = await repo.completeSession(tx, ctx.organisationId, sessionId, {
       bookClosingBalance: summary.adjustedBookBalance,

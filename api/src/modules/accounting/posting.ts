@@ -22,9 +22,13 @@ export async function assertOpenBankPostingDate(tx: Database, organisationId: st
   }
 }
 
+/** Holds imported and manual bank lines until they are matched or coded. */
+export const BANK_HOLDING_ACCOUNT = 'SUSPENSE';
+
 const SYSTEM_ACCOUNTS: Record<string, { name: string; type: string; accountClass: string; normalBalance: string }> = {
   '1110': { name: 'Bank Account - Current', type: 'bank', accountClass: 'asset', normalBalance: 'debit' },
   '1130': { name: 'Stripe Clearing', type: 'bank', accountClass: 'asset', normalBalance: 'debit' },
+  [BANK_HOLDING_ACCOUNT]: { name: 'Bank Items to Reconcile', type: 'asset', accountClass: 'asset', normalBalance: 'debit' },
   '1200': { name: 'Accounts Receivable', type: 'asset', accountClass: 'asset', normalBalance: 'debit' },
   '2100': { name: 'Accounts Payable', type: 'liability', accountClass: 'liability', normalBalance: 'credit' },
   '2150': { name: 'GST Paid on Purchases', type: 'asset', accountClass: 'asset', normalBalance: 'debit' },

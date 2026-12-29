@@ -57,7 +57,7 @@ export function StatementSummaryPanel({ bankAccountId, canWrite = true }: { bank
       <Text style={theme.type.headline}>Final statement difference: {formatMoney(summary.finalDifference)}</Text>
       <Text style={theme.type.caption}>Deposits in transit: {formatMoney(summary.totalOutstandingDeposits)} · Outstanding checks: {formatMoney(summary.totalOutstandingChecks)} · Other adjustments: {formatMoney(summary.totalOtherAdjustments)}</Text>
       {summary.session.status === 'completed' ? <Text style={theme.type.headline}>Statement completed</Text> : summary.session.status === 'locked' ? <Text style={theme.type.body}>Statement locked</Text> : !canWrite ? <Text style={theme.type.body}>Read-only statement review</Text> : <>
-        {!summary.isReconciled ? <Text style={{ color: theme.colors.warning }}>Resolve the statement difference before completing.</Text> : null}
+        {!summary.isReconciled ? <Text style={{ color: theme.colors.warning }}>{summary.finalDifference === '0.00' ? 'Match or code every bank line before completing.' : 'Resolve the statement difference before completing.'}</Text> : null}
         <Text style={theme.type.body}>I have reviewed this bank statement, ledger balance and adjustments</Text>
         <Switch accessibilityLabel="Confirm bank statement review" value={reviewed} disabled={busy || !summary.isReconciled} onValueChange={setReviewed} />
         <ModernButton disabled={busy || !reviewed || !summary.isReconciled} onPress={() => void complete()}>Complete reviewed statement</ModernButton>

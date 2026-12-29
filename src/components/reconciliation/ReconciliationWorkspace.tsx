@@ -348,7 +348,7 @@ export function ReconciliationWorkspace({
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Difference</div>
               <div className={`text-2xl font-bold ${
-                summary?.isReconciled ? 'text-green-600' : 'text-red-600'
+                summary?.finalDifference === 0 ? 'text-green-600' : 'text-red-600'
               }`}>
                 {formatCurrency(summary?.finalDifference || 0)}
               </div>

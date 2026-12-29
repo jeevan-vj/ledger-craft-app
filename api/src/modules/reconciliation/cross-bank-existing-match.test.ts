@@ -70,16 +70,17 @@ describe('reconciling imported statement lines against settlements booked to ano
       expect(sum('1110')).toBe(0);
 
       // The posting is correct double entry: every journal balances, and the
-      // generic import income/cost is removed so only the real expense stays.
+      // imported lines only ever touch the holding account, which matching clears.
       expectBalanced(rows);
-      expect(balances(before)).toMatchObject({ '1110': -5000, [smokeNumber]: -28000, '4900': -5000 });
+      expect(balances(before)).toMatchObject({ '1110': -5000, [smokeNumber]: -28000, SUSPENSE: 16500 });
       const importLines = rows.filter(r => r.reference_type === 'bank_transaction');
       const matchLines = rows.filter(r => r.reference_type === 'bank_reconciliation_accept');
-      for (const [generic, imported] of [['4900', -5000], ['5000', 21500]] as const) {
-        expect(net(importLines.filter(r => r.account_number === generic))).toBe(imported);
-        expect(net(matchLines.filter(r => r.account_number === generic))).toBe(-imported);
+      expect(net(importLines.filter(r => r.account_number === 'SUSPENSE'))).toBe(16500);
+      expect(net(matchLines.filter(r => r.account_number === 'SUSPENSE'))).toBe(-16500);
+      for (const generic of ['4900', '5000']) {
+        expect([...importLines, ...matchLines].filter(r => r.account_number === generic)).toEqual([]);
       }
-      expect(sum('4900')).toBe(0);
+      expect(sum('SUSPENSE')).toBe(0);
       expect(sum('5000')).toBe(net(rows.filter(r => r.reference_type === 'expense' && r.account_number === '5000')));
       // Matching adds journals; it never rewrites the ones already posted.
       const originals = new Set(before.map(r => r.journal));
@@ -101,7 +102,7 @@ describe('reconciling imported statement lines against settlements booked to ano
 
       // Undoing the cross-bank matches restores the ledger and the suggestion.
       const beforeUndo = balances(await journalRows());
-      const repeatEffect: Record<string, number> = { [smokeNumber]: -16500, '4900': -5000, '5000': 21500 };
+      const repeatEffect: Record<string, number> = { [smokeNumber]: -16500, SUSPENSE: 16500 };
       for (const id of [txInv.id, txExp.id, txBill.id]) await request(`/api/bank-transactions/${id}/undo`, 'POST', { reason: 'Matched in error', reversalDate: '2026-12-23' });
       const undone = await journalRows();
       expectBalanced(undone);

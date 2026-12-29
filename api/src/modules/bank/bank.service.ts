@@ -37,7 +37,7 @@ import {
 } from '../invoices/idempotency';
 import { assertKeyOwned } from '../storage/keys';
 import { assertSupportedStatementBank, currencyRepository } from '../currency/currency.service';
-import { bankLedgerAccount, postBalancedEntry, reversePosting, systemAccount } from '../accounting/posting';
+import { BANK_HOLDING_ACCOUNT, bankLedgerAccount, postBalancedEntry, reversePosting, systemAccount } from '../accounting/posting';
 import { suggestionsForTransactionInTx } from '../reconciliation/suggestions.service';
 
 async function postBankTransaction(
@@ -50,7 +50,7 @@ async function postBankTransaction(
 ) {
   await assertSupportedStatementBank(tx, ctx.organisationId, account.currency);
   const bankId = await bankLedgerAccount(tx, ctx, account);
-  const otherId = await systemAccount(tx, ctx, transaction.type === 'credit' ? '4900' : '5000');
+  const otherId = await systemAccount(tx, ctx, BANK_HOLDING_ACCOUNT);
   await postBalancedEntry(tx, ctx, {
     date: transaction.transactionDate, description: transaction.description, referenceType, referenceId,
     lines: transaction.type === 'credit'

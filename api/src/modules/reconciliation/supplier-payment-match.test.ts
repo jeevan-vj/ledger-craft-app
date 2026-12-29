@@ -45,7 +45,7 @@ describe('matching an already recorded supplier instalment', () => {
       expect(after.profitLoss.revenue).toBe(before.profitLoss.revenue);
       expect(after.profitLoss.expenses).toBe(before.profitLoss.expenses);
       expect(after.profitLoss.netIncome).toBe(before.profitLoss.netIncome);
-      expect(after.profitLoss.rows.find((row) => row.accountNumber === '5000')?.balance).toBe('0.00');
+      expect(after.profitLoss.rows).toEqual(before.profitLoss.rows);
       expect(after.taxSummary.outputGst).toBe(before.taxSummary.outputGst);
       expect(after.taxSummary.inputGst).toBe(before.taxSummary.inputGst);
       expect(after.taxSummary.netGst).toBe(before.taxSummary.netGst);
