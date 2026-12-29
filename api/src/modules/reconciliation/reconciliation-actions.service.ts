@@ -16,6 +16,7 @@ import { decimal } from '../invoices/money';
 import * as paymentsService from '../payments/payments.service';
 import * as purchasesService from '../purchases/purchases.service';
 import * as actionRepo from './reconciliation-actions.repository';
+import { codeSplitWithGst, undoCodedExpenses } from './bank-line-gst';
 import { assertSupportedStatementBank } from '../currency/currency.service';
 import { bankLineContraAccount, hasCompletedStatement, rejectTransactionMatches } from './existing-posting.repository';
 
@@ -104,8 +105,16 @@ export async function acceptSuggestionForUser(
       connections.push(allocation);
     }
 
+    const splitCategories: string[] = [];
     for (const split of input.splits) {
-      await requireTargetAccount(tx, ctx.organisationId, split.accountId);
+      const target = await requireTargetAccount(tx, ctx.organisationId, split.accountId);
+      if (split.gst === 'included') {
+        const coded = await codeSplitWithGst(tx, ctx, { line: transaction, bank: account, account: target, amount: split.amount, description: split.description, date: paymentDate });
+        targetLines.push(coded.target);
+        splitCategories.push(coded.category);
+        continue;
+      }
+      splitCategories.push(`Account:${split.accountId}`);
       targetLines.push(transaction.type === 'credit'
         ? { accountId: split.accountId, description: split.description ?? transaction.description, debit: '0', credit: split.amount }
         : { accountId: split.accountId, description: split.description ?? transaction.description, debit: split.amount, credit: '0' });
@@ -132,7 +141,7 @@ export async function acceptSuggestionForUser(
     await detailsRepo.insertDetails(tx, ctx.organisationId, transactionId, {
       documentConnections: connections,
       splits: [
-        ...input.splits.map((split) => ({ category: `Account:${split.accountId}`, description: split.description ?? null, amount: split.amount })),
+        ...input.splits.map((split, index) => ({ category: splitCategories[index], description: split.description ?? null, amount: split.amount })),
         ...(input.bankFee ? [{ category: 'Bank fee', description: 'Bank fee adjustment', amount: input.bankFee }] : []),
       ],
       attachments: [],
@@ -207,6 +216,7 @@ export async function undoReconciliationForUser(
       date: input.reversalDate,
       description: `Undo bank reconciliation: ${input.reason}`,
     });
+    await undoCodedExpenses(tx, ctx, transactionId, input.reversalDate);
     if (action.actionType === 'accept') await detailsRepo.removeAllocations(tx, ctx.organisationId, transactionId);
     await bankRepo.markTransactionReconciled(tx, ctx.organisationId, transactionId, false);
     await rejectTransactionMatches(tx, ctx.organisationId, transactionId);

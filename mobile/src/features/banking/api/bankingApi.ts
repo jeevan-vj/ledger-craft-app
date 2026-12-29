@@ -145,7 +145,7 @@ export interface BankTransactionSuggestionResponse {
 }
 
 export interface ReconciliationAllocation { documentType: 'invoice' | 'bill'; documentId: string; amount: string }
-export interface ReconciliationSplit { accountId: string; amount: string; description?: string }
+export interface ReconciliationSplit { accountId: string; amount: string; description?: string; gst?: 'included' | 'none' }
 export interface AcceptReconciliationRequest {
   allocations: ReconciliationAllocation[];
   splits: ReconciliationSplit[];
@@ -200,7 +200,7 @@ export interface ReconciliationDocumentDto {
   documentType: 'invoice' | 'bill';
 }
 
-export interface LedgerAccountDto { id: string; name: string; currency: string; isActive: boolean }
+export interface LedgerAccountDto { id: string; name: string; currency: string; isActive: boolean; accountNumber?: string | null; type?: string; accountClass?: string }
 
 export function bankTransactionQuery(filters: BankTransactionFilters): string {
   const pairs: [string, string][] = [];

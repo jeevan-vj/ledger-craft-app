@@ -8,6 +8,7 @@ import { payments } from '../../db/schema/payments';
 import { billPayments, bills, vendors } from '../../db/schema/purchases';
 import { reconciliationMatches, reconciliationSupplierPaymentLinks } from '../../db/schema/reconciliation';
 import { decimal, roundMoney } from '../invoices/money';
+import { codedExpenseIds } from './bank-line-gst';
 
 export type SuggestionCandidate = {
   id: string;
@@ -60,6 +61,7 @@ export async function listCandidates(
   direction: 'debit' | 'credit',
 ): Promise<SuggestionCandidate[]> {
   const confirmed = await confirmedSettlementIds(tx, organisationId);
+  const coded = await codedExpenseIds(tx, organisationId);
   if (direction === 'credit') {
     const [rows, paymentRows, posted] = await Promise.all([
       tx.select({ invoice: invoices, customerName: customers.name })
@@ -136,7 +138,7 @@ export async function listCandidates(
         amount: roundMoney(bill.balanceDue),
       })),
     ...expenseRows
-      .filter((expense) => expense.status === 'approved' && !confirmed.has(expense.id))
+      .filter((expense) => expense.status === 'approved' && !confirmed.has(expense.id) && !coded.has(expense.id))
       .map((expense) => ({
         id: expense.id,
         type: 'expense' as const,
