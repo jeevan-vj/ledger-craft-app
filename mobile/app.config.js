@@ -36,7 +36,7 @@ module.exports = {
         backgroundColor: '#1B262C',
       },
       package: 'com.easybizinvoice.app',
-      versionCode: 1,
+      versionCode: appJson.expo.android.versionCode,
       intentFilters: [
         {
           action: 'VIEW',
@@ -58,8 +58,13 @@ module.exports = {
       ],
       permissions: [
         'CAMERA',
-        'READ_MEDIA_IMAGES',
         'READ_EXTERNAL_STORAGE',
+      ],
+      // Google Play limits READ_MEDIA_IMAGES to apps that need constant photo access; the photo
+      // picker works without it. The Expo template adds SYSTEM_ALERT_WINDOW for debug overlays.
+      blockedPermissions: [
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.SYSTEM_ALERT_WINDOW',
       ],
       predictiveBackGestureEnabled: false,
     },
