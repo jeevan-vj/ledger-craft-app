@@ -441,7 +441,7 @@ export function ImportConfiguration({
                 {previewData.duplicates?.length ?? 0}
               </div>
               <div className="text-sm text-blue-700">
-                Duplicate groups
+                Groups of identical rows
               </div>
             </div>
             

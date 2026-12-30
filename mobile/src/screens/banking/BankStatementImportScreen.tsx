@@ -32,7 +32,8 @@ export default function BankStatementImportScreen() {
     return { transactions: all, complete };
   } });
   const headers = useMemo(() => csv ? statementCsvColumns(csv) : [], [csv]);
-  const preview = useMemo(() => { try { return csv ? { ...previewMappedStatement(csv, mapping, existing.data?.transactions), mappingError: '' } : undefined; } catch (caught) { return { valid: [], errors: [], duplicates: [], mappingError: caught instanceof Error ? caught.message : 'Review the mapping.' }; } }, [csv, mapping, existing.data]);
+  const preview = useMemo(() => { try { return csv ? { ...previewMappedStatement(csv, mapping, existing.data?.transactions), mappingError: '' } : undefined; } catch (caught) { return { valid: [], errors: [], duplicates: [], skipped: [], mappingError: caught instanceof Error ? caught.message : 'Review the mapping.' }; } }, [csv, mapping, existing.data]);
+  const newRows = preview ? preview.valid.length - preview.duplicates.length : 0;
   async function choose() {
     setError('');
     try {
@@ -60,12 +61,12 @@ export default function BankStatementImportScreen() {
       <FilterPills options={['YYYY-MM-DD', 'DD/MM/YYYY']} value={mapping.dateFormat} onChange={v => setMapping(current => ({ ...current, dateFormat: v as StatementMapping['dateFormat'] }))} />
       {preview.mappingError && <Text accessibilityRole="alert" style={{ color: theme.colors.warning }}>{preview.mappingError}</Text>}
       {preview.errors.length > 0 && <GroupedSection title={`${preview.errors.length} row errors`}>{preview.errors.slice(0,20).map(e => <ListRow key={e.row} label={`Row ${e.row}`} subtitle={e.message} showChevron={false} />)}<Text style={theme.type.footnote}>Correct the source file or mapping. Import is blocked while any row is invalid.</Text></GroupedSection>}
-      <Text style={theme.type.footnote}>{existing.isLoading ? 'Checking existing rows…' : `${preview.duplicates.length} duplicate rows detected. Exact duplicates are skipped by the server when applying.`}{existing.data?.complete === false ? ' Local preview is limited to 5,000 existing rows; the server still checks every imported row.' : ''}</Text>
+      <Text style={theme.type.footnote}>{existing.isLoading ? 'Checking existing rows…' : `${preview.duplicates.length} row${preview.duplicates.length === 1 ? '' : 's'} already imported and will be skipped. Identical rows within this file are all imported.`}{existing.data?.complete === false ? ' Local preview is limited to 5,000 existing rows; the server still checks every imported row.' : ''}</Text>
       {existing.error && <><Text style={{ color: theme.colors.danger }}>Could not check existing rows: {existing.error.message}</Text><ModernButton variant="secondary" onPress={() => void existing.refetch()}>Retry duplicate check</ModernButton></>}
-      <GroupedSection title={`Preview · page ${page}`}>{preview.valid.slice((page - 1) * 20, page * 20).map((t,i) => <ListRow key={i} label={t.description} subtitle={t.transactionDate} value={`${t.type === 'debit' ? '−' : '+'}${t.amount}`} showChevron={false} />)}</GroupedSection>
+      <GroupedSection title={`Preview · page ${page}`}>{preview.valid.slice((page - 1) * 20, page * 20).map((t,i) => <ListRow key={i} label={t.description} subtitle={preview.skipped[(page - 1) * 20 + i] ? `${t.transactionDate} · Already imported, will be skipped` : t.transactionDate} value={`${t.type === 'debit' ? '−' : '+'}${t.amount}`} showChevron={false} />)}</GroupedSection>
       {preview.valid.length > 20 && <View style={styles.pager}><ModernButton size="sm" variant="secondary" disabled={page === 1} onPress={() => setPage(p => p - 1)}>Previous</ModernButton><Text style={theme.type.footnote}>{page} / {Math.ceil(preview.valid.length / 20)}</Text><ModernButton size="sm" variant="secondary" disabled={page * 20 >= preview.valid.length} onPress={() => setPage(p => p + 1)}>Next</ModernButton></View>}
       {apply.error && <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{apply.error.message}</Text>}
-      <ModernButton fullWidth loading={apply.isPending} disabled={!preview.valid.length || !!preview.mappingError || !!preview.errors.length || existing.isLoading || !!existing.error} onPress={() => apply.mutate()}>Import {preview.valid.length} transaction{preview.valid.length === 1 ? '' : 's'}</ModernButton>
+      <ModernButton fullWidth loading={apply.isPending} disabled={!newRows || !!preview.mappingError || !!preview.errors.length || existing.isLoading || !!existing.error} onPress={() => apply.mutate()}>{newRows || !preview.valid.length ? `Import ${newRows} transaction${newRows === 1 ? '' : 's'}` : 'Nothing new to import'}</ModernButton>
     </> : <EmptyState title="No statement selected" description="Your CSV stays on this device until you confirm the import." />}
   </ScrollView>;
 }

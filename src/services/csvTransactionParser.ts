@@ -78,7 +78,7 @@ export async function parseCSVTransactions(
           transactions.push(transaction);
 
           // Check for duplicates
-          const duplicateKey = `${transaction.date}-${transaction.description}-${transaction.amount}`;
+          const duplicateKey = `${transaction.date}-${transaction.description}-${transaction.type}-${transaction.amount}`;
           if (!duplicateMap.has(duplicateKey)) {
             duplicateMap.set(duplicateKey, []);
           }
