@@ -202,6 +202,8 @@ const reconciliationSplitSchema = z.object({
   accountId: z.string().uuid(),
   amount: positiveAmountAtMostTwoDecimals,
   description: z.string().trim().min(1).max(255).optional(),
+  /** included: 15% GST inside the amount is claimed. Omitted means no GST. */
+  gst: z.enum(['none', 'included']).optional(),
 }).strict();
 
 export const acceptBankTransactionSuggestionRequestSchema = z.object({

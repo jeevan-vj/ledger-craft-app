@@ -20,10 +20,11 @@ import { withOrganisationTx } from '../auth/bind-organisation';
 import * as repo from './expenses.repository';
 import { convertToBase, resolveDocumentCurrency, roundAt, currencyRepository } from '../currency/currency.service';
 import { postBalancedEntry, reversePosting, systemAccount } from '../accounting/posting';
+import { codedExpenseIds } from '../reconciliation/bank-line-gst';
 
-async function postApprovedExpense(tx: Database, ctx: { organisationId: string; userId: string }, expense: ExpenseDto) {
+async function postApprovedExpense(tx: Database, ctx: { organisationId: string; userId: string }, expense: ExpenseDto, costAccountId?: string) {
   if (expense.status !== 'approved') return;
-  const expenseId = await systemAccount(tx, ctx, '5000');
+  const expenseId = costAccountId ?? await systemAccount(tx, ctx, '5000');
   const gstId = await systemAccount(tx, ctx, '2150');
   const cashId = expense.accountId ?? await systemAccount(tx, ctx, '1110');
   const gross = expense.baseAmount;
@@ -87,7 +88,7 @@ export async function createExpenseForUser(
 }
 
 export async function createExpenseInTx(
-  tx: Database, ctx: { organisationId: string; userId: string }, input: CreateExpenseRequest, idempotency?: IdempotencyScope,
+  tx: Database, ctx: { organisationId: string; userId: string }, input: CreateExpenseRequest, idempotency?: IdempotencyScope, options?: { costAccountId?: string },
 ): Promise<ExpenseDto> {
     if (idempotency) { const existing = await getIdempotencyRecord(tx, ctx, idempotency); if (existing) { assertReplayMatches(existing.requestHash, idempotency.requestHash); return existing.responseBody as ExpenseDto; } }
     if (decimal(input.taxAmount ?? '0').compare(input.amount) > 0) throw apiError(422, 'INVALID_RECEIPT_AMOUNTS', 'Receipt GST cannot exceed the total amount. Review both amounts before saving.');
@@ -103,7 +104,7 @@ export async function createExpenseInTx(
       baseTaxAmount: convertToBase(taxAmount, resolved.rate, resolved.base.precision),
     });
     if (resolved.rateId) await currencyRepository.recordRateUsage(tx, ctx.organisationId, resolved.rateId, 'expense', expense.id);
-    await postApprovedExpense(tx, ctx, expense);
+    await postApprovedExpense(tx, ctx, expense, options?.costAccountId);
     if (idempotency) await insertIdempotencyRecord(tx, ctx, idempotency, {status:201,body:expense});
     return expense;
 }
@@ -151,10 +152,20 @@ export async function updateExpenseForUser(
   });
 }
 
+/** Reverse an approved expense but keep its record, marked rejected. */
+export async function rejectApprovedExpenseInTx(tx: Database, ctx: { organisationId: string; userId: string }, id: string, date: string) {
+  const expense = await repo.getExpense(tx, ctx.organisationId, id);
+  if (!expense || expense.status !== 'approved') throw new HTTPException(409, { message: 'The expense recorded from this bank line has changed; review it before undo' });
+  await assertGstSourceOpen(tx, ctx.organisationId, [{ kind: 'expense', dates: [expense.expenseDate, date] }]);
+  await reversePosting(tx, ctx, { referenceType: 'expense', referenceId: id, reversalType: 'expense_reversal', date, description: `Reverse expense ${expense.description}` });
+  await repo.updateExpense(tx, ctx.organisationId, id, { status: 'rejected' });
+}
+
 export async function deleteExpenseForUser(db: Database, userId: string, id: string): Promise<void> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const current = await repo.getExpense(tx, ctx.organisationId, id);
     if (current) {
+      if ((await codedExpenseIds(tx, ctx.organisationId, id)).size) throw new HTTPException(409, { message: 'This expense was recorded from a bank line. Undo that line in bank reconciliation instead' });
       const reversalDate = current.status === 'approved' ? await organisationToday(tx, ctx.organisationId) : undefined;
       await assertAccountingDateOpen(tx, ctx.organisationId, current.expenseDate, ...(reversalDate ? [reversalDate] : []));
       await assertGstSourceOpen(tx, ctx.organisationId, [{ kind: 'expense', dates: [current.expenseDate, reversalDate] }]);

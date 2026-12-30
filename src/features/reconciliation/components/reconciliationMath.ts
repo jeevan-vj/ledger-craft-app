@@ -15,3 +15,22 @@ export function calculateAmountLeft(
     complete: totalCents === bankCents && bankCents > 0n,
   };
 }
+
+export type GstChoice = 'included' | 'none';
+
+/** GST registered businesses must say whether each purchase includes GST. */
+export function needsGstChoice(
+  profile: { country?: string | null; gstRegistrationStatus?: string; gstRegisteredFrom?: string | null } | null | undefined,
+  transaction: { type?: string; transactionDate?: string } | null | undefined,
+  account: { accountClass?: string | null; type?: string | null; accountNumber?: string | null } | undefined,
+): boolean {
+  if (transaction?.type !== 'debit' || profile?.gstRegistrationStatus !== 'registered' || !profile.gstRegisteredFrom) return false;
+  if (!transaction.transactionDate || transaction.transactionDate < profile.gstRegisteredFrom) return false;
+  return account?.accountClass === 'expense'
+    || (account?.accountClass === 'asset' && account.type === 'asset' && !['1200', '2150', 'SUSPENSE'].includes(account.accountNumber ?? ''));
+}
+
+/** New Zealand GST (15%) inside a GST-inclusive amount. */
+export function gstInside(amount: string): string {
+  return moneyFromCents((cents(amount) * 6n + 23n) / 46n);
+}

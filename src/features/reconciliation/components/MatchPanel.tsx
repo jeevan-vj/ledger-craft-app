@@ -16,11 +16,13 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { bankReconciliationApi, cents, isRecordedSuggestion, moneyFromCents } from '../api/bankReconciliationApi';
-import { calculateAmountLeft } from './reconciliationMath';
+import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
+import type { BusinessProfile } from '@/types';
+import { calculateAmountLeft, gstInside, needsGstChoice, type GstChoice } from './reconciliationMath';
 
 type DocumentType = 'invoice' | 'bill';
 type Allocation = { documentType: DocumentType; documentId: string; label: string; amount: string; balanceDue: string };
-type Split = { accountId: string; amount: string };
+type Split = { accountId: string; amount: string; gst?: GstChoice };
 
 function money(value: string, currency = 'NZD') {
   return new Intl.NumberFormat('en-NZ', { style: 'currency', currency }).format(Number(value));
@@ -45,6 +47,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
   const [selectedSuggestionId, setSelectedSuggestionId] = useState<string>('');
   const [documents, setDocuments] = useState<Array<{ type: DocumentType; data: InvoiceDto | BillDto }>>([]);
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [allocations, setAllocations] = useState<Allocation[]>([]);
   const [splits, setSplits] = useState<Split[]>([]);
   const [bankFee, setBankFee] = useState('');
@@ -76,7 +79,11 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
         : bankReconciliationApi.suggestions(transaction.id),
       transaction.type === 'credit' ? bankReconciliationApi.openInvoices() : bankReconciliationApi.openBills(),
       bankReconciliationApi.accounts(),
-    ]).then(([suggestionResponse, openDocuments, ledgerAccounts]) => {
+      transaction.type === 'debit' && !transaction.isReconciled
+        ? businessProfileApi.get().catch(() => { toast.error('Could not check your GST settings. Reopen this transaction before coding a purchase.'); return null; })
+        : Promise.resolve(null),
+    ]).then(([suggestionResponse, openDocuments, ledgerAccounts, businessProfile]) => {
+      setProfile(businessProfile);
       setSuggestions(suggestionResponse.suggestions);
       setSelectedSuggestionId(suggestionResponse.suggestions[0]?.id ?? '');
       setDocuments(openDocuments.map((data): { type: DocumentType; data: InvoiceDto | BillDto } => ({
@@ -100,6 +107,9 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
     const haystack = `${documentLabel(data, type)} ${type === 'invoice' ? (data as InvoiceDto).customerEmail ?? '' : (data as BillDto).vendorReference ?? ''}`.toLowerCase();
     return haystack.includes(search.toLowerCase()) && !allocations.some((allocation) => allocation.documentId === data.id);
   });
+
+  const gstChoiceFor = (accountId: string) => needsGstChoice(profile, transaction, accounts.find((account) => account.id === accountId));
+  const gstMissing = splits.some((split) => gstChoiceFor(split.accountId) && !split.gst);
 
   if (!transaction) return null;
   const currency = 'NZD';
@@ -143,12 +153,13 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
   };
 
   const accept = async () => {
-    if (!amountState.complete || amountState.overflow) return;
+    if (!amountState.complete || amountState.overflow || gstMissing) return;
     setSaving(true);
     try {
       await bankReconciliationApi.accept(transaction.id, {
         allocations: allocations.map(({ documentType, documentId, amount }) => ({ documentType, documentId, amount })),
-        splits: splits.filter((split) => split.accountId && cents(split.amount) > 0n),
+        splits: splits.filter((split) => split.accountId && cents(split.amount) > 0n)
+          .map(({ accountId, amount, gst }) => ({ accountId, amount, ...(gst && gstChoiceFor(accountId) ? { gst } : {}) })),
         bankFee: bankFee && cents(bankFee) > 0n ? bankFee : undefined,
         paymentDate: transaction.transactionDate,
         reference: transaction.reference,
@@ -167,6 +178,10 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
     if (!selectedSuggestion || isRecordedSuggestion(selectedSuggestion)) return;
     applySuggestion(selectedSuggestion);
     const suggestionAmount = selectedSuggestion.type === 'matching_rule' ? transaction.amount : selectedSuggestion.amount;
+    if (selectedSuggestion.type === 'matching_rule' && gstChoiceFor(selectedSuggestion.targetAccountId ?? '')) {
+      toast.info('Choose whether this purchase includes GST, then save.');
+      return;
+    }
     if (suggestionAmount == null || cents(suggestionAmount) !== cents(transaction.amount)) return;
     setSaving(true);
     try {
@@ -279,8 +294,8 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
                 </section>
 
                 <section aria-labelledby="remainder-heading" className="space-y-3">
-                  <div><h3 id="remainder-heading" className="font-semibold">Remainder</h3><p className="mt-1 text-sm text-muted-foreground">Allocate any amount left to a ledger account or a small bank fee.</p></div>
-                  {splits.map((split, index) => <div key={index} className="grid grid-cols-[1fr_8rem_2.5rem] gap-2"><Select value={split.accountId} onValueChange={(value) => setSplits((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, accountId: value } : row))}><SelectTrigger aria-label="Remainder account"><SelectValue placeholder="Choose account" /></SelectTrigger><SelectContent>{accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}</SelectContent></Select><Input aria-label="Remainder amount" inputMode="decimal" value={split.amount} onChange={(event) => setSplits((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, amount: event.target.value } : row))} /><Button size="icon" variant="ghost" aria-label="Remove split" onClick={() => setSplits((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}><Trash2 className="h-4 w-4" /></Button></div>)}
+                  <div><h3 id="remainder-heading" className="font-semibold">Remainder</h3><p className="mt-1 text-sm text-muted-foreground">Allocate any amount left to a ledger account or a small bank fee.{transaction.type === 'credit' && ' If a sale includes GST, record the invoice or quick sale first, then match it here.'}</p></div>
+                  {splits.map((split, index) => <div key={index} className="space-y-2"><div className="grid grid-cols-[1fr_8rem_2.5rem] gap-2"><Select value={split.accountId} onValueChange={(value) => setSplits((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, accountId: value } : row))}><SelectTrigger aria-label="Remainder account"><SelectValue placeholder="Choose account" /></SelectTrigger><SelectContent>{accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}</SelectContent></Select><Input aria-label="Remainder amount" inputMode="decimal" value={split.amount} onChange={(event) => setSplits((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, amount: event.target.value } : row))} /><Button size="icon" variant="ghost" aria-label="Remove split" onClick={() => setSplits((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}><Trash2 className="h-4 w-4" /></Button></div>{gstChoiceFor(split.accountId) && <Select value={split.gst ?? ''} onValueChange={(value) => setSplits((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, gst: value as GstChoice } : row))}><SelectTrigger aria-label="GST on this purchase"><SelectValue placeholder="Does this include GST?" /></SelectTrigger><SelectContent><SelectItem value="included">Includes GST ({money(gstInside(split.amount || '0'), currency)})</SelectItem><SelectItem value="none">No GST to claim</SelectItem></SelectContent></Select>}</div>)}
                   <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setSplits((rows) => [...rows, { accountId: '', amount: cents(amountState.amountLeft) > 0n ? amountState.amountLeft : '' }])}><Plus className="mr-2 h-4 w-4" />Split remainder</Button>{feeEligible && <Button type="button" variant="outline" size="sm" onClick={() => setBankFee(amountState.amountLeft)}>Use {money(amountState.amountLeft, currency)} as bank fee</Button>}</div>
                   {bankFee && <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2 text-sm"><span>Bank fee adjustment</span><span className="flex items-center gap-3 font-medium tabular-nums">{money(bankFee, currency)}<button type="button" aria-label="Remove bank fee" onClick={() => setBankFee('')}><Trash2 className="h-4 w-4" /></button></span></div>}
                 </section>
@@ -291,8 +306,9 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
 
             <div className="border-t border-border bg-card px-6 py-4">
               <div className={`mb-3 flex items-center justify-between rounded-2xl px-4 py-3 ${amountState.overflow ? 'bg-destructive/10 text-destructive' : amountState.complete ? 'bg-success/10' : 'bg-muted'}`}><div><p className="text-xs font-medium uppercase tracking-wide">Amount left</p><p className="text-xs opacity-75">{money(amountState.allocated, currency)} allocated</p></div><p className="text-xl font-semibold tabular-nums">{money(amountState.amountLeft, currency)}</p></div>
+              {gstMissing && <p className="mb-3 text-sm text-muted-foreground">Choose the GST for each purchase before saving.</p>}
               {amountState.overflow && <p className="mb-3 text-sm text-destructive">Allocations exceed the bank amount. Reduce an allocation before saving.</p>}
-              <Button className="w-full" size="lg" onClick={accept} disabled={!amountState.complete || amountState.overflow || saving}>{saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving match…</> : 'Save reconciliation'}</Button>
+              <Button className="w-full" size="lg" onClick={accept} disabled={!amountState.complete || amountState.overflow || gstMissing || saving}>{saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving match…</> : 'Save reconciliation'}</Button>
             </div>
           </>
         )}

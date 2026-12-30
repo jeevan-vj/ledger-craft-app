@@ -6,6 +6,7 @@ import { decimal } from '../invoices/money';
 import { postBalancedEntry } from '../accounting/posting';
 import { getActiveAction, insertAction } from './reconciliation-actions.repository';
 import { creditRefundBookEntry } from './reconciliation.repository';
+import { codedExpenseIds } from './bank-line-gst';
 import { bankLineContraAccount, confirmedMatches, postedCashLines } from './existing-posting.repository';
 
 export async function existingPostingRetry(tx: Database, organisationId: string, input: CreateReconciliationMatchRequest) {
@@ -33,6 +34,7 @@ export async function matchExistingPosting(tx: Database, ctx: OrganisationContex
   if (transaction.isReconciled || await getActiveAction(tx, ctx.organisationId, transaction.id)) throw new HTTPException(409, { message: 'Bank transaction is already reconciled' });
   if ((input.bookItemType === 'payment') !== (transaction.type === 'credit')) throw new HTTPException(400, { message: 'Payment/expense direction does not match the bank transaction' });
   if (decimal(transaction.amount).compare(bookAmount) !== 0) throw new HTTPException(400, { message: 'Existing payment or expense must match the full statement amount' });
+  if (input.bookItemType === 'expense' && (await codedExpenseIds(tx, ctx.organisationId, input.bookItemId)).size) throw new HTTPException(409, { message: 'This expense was recorded from another bank line' });
   const cashLines = await postedCashLines(tx, ctx.organisationId, input.bookItemType, input.bookItemId);
   const cash = cashLines.find((line) => decimal(input.bookItemType === 'payment' ? line.debit : line.credit).compare(bookAmount) === 0);
   if (cashLines.length !== 1 || !cash) throw new HTTPException(409, { message: 'Book entry has no supported posted cash journal' });

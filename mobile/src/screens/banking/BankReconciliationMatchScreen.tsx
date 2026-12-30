@@ -9,7 +9,8 @@ import { TransferLinePanel } from '@/components/banking/TransferLinePanel';
 import { ExistingSettlementPanel } from '@/components/banking/ExistingSettlementPanel';
 import { AppPressable, EmptyState, GroupedSection, ListRow, ModernButton, ModernInput } from '@/components/ui';
 import { bankingApi, type AcceptReconciliationRequest, type BankTransactionSuggestion, type ReconciliationAllocation, type ReconciliationSplit } from '@/features/banking/api/bankingApi';
-import { bankFeeEligible, calculateAmountLeft, cents, suggestedAllocationAmount } from '@/features/banking/model/reconciliationMath';
+import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
+import { bankFeeEligible, calculateAmountLeft, cents, gstInside, needsGstChoice, suggestedAllocationAmount, type GstChoice } from '@/features/banking/model/reconciliationMath';
 import type { MoreStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { radius, space } from '@/theme/tokens';
@@ -31,6 +32,9 @@ export default function BankReconciliationMatchScreen() {
   const [allocations, setAllocations] = useState<ReconciliationAllocation[]>([]); const [splits, setSplits] = useState<ReconciliationSplit[]>([]); const [bankFee, setBankFee] = useState(''); const [splitAccountId, setSplitAccountId] = useState('');
   const bankAmount = transaction.data?.amount ?? '0';
   const amountState = useMemo(() => calculateAmountLeft(bankAmount, allocations, splits, bankFee), [allocations, bankAmount, bankFee, splits]);
+  const profile = useQuery({ queryKey: ['business-profile'], queryFn: () => businessProfileApi.get(), enabled: transaction.data?.type === 'debit' && !transaction.data.isReconciled });
+  const gstUnknown = transaction.data?.type === 'debit' && !profile.isSuccess;
+  const gstChoiceFor = (accountId?: string | null) => needsGstChoice(profile.data, transaction.data, ledgerAccounts.data?.find((account) => account.id === accountId));
   const refresh = async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: ['banking', 'reconciliation'] }), queryClient.invalidateQueries({ queryKey: ['banking', 'transaction', transactionId] }), queryClient.invalidateQueries({ queryKey: ['banking', 'suggestions', transactionId] })]); };
   const accept = useMutation({ networkMode: 'always', mutationFn: (input: AcceptReconciliationRequest) => bankingApi.acceptSuggestion(transactionId, input), onSuccess: async () => { await refresh(); navigation.goBack(); } });
   const personal = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.markPersonal(transactionId), onSuccess: async () => { await refresh(); navigation.goBack(); } });
@@ -41,14 +45,19 @@ export default function BankReconciliationMatchScreen() {
   };
   const acceptSuggestion = (suggestion: NonNullable<typeof suggestions.data>['suggestions'][number]) => {
     if ((suggestion.type === 'invoice' || suggestion.type === 'bill') && suggestion.amount && cents(suggestion.amount) === cents(bankAmount)) accept.mutate({ allocations: [{ documentType: suggestion.type, documentId: suggestion.id, amount: bankAmount }], splits: [] });
+    else if (suggestion.type === 'matching_rule' && gstUnknown) Alert.alert('GST settings not loaded', 'Check your connection and try again, so GST on this purchase is not missed.', [{ text: 'OK' }, { text: 'Try again', onPress: () => void profile.refetch() }]);
+    else if (suggestion.type === 'matching_rule' && gstChoiceFor(suggestion.targetAccountId)) {
+      const code = (gst: GstChoice) => accept.mutate({ allocations: [], splits: [{ accountId: suggestion.targetAccountId!, amount: bankAmount, gst }] });
+      Alert.alert('Does this include GST?', `GST in this payment would be $${gstInside(bankAmount)}.`, [{ text: 'Cancel', style: 'cancel' }, { text: 'No GST', onPress: () => code('none') }, { text: 'Includes GST', onPress: () => code('included') }]);
+    }
     else if (suggestion.type === 'matching_rule' && suggestion.targetAccountId) accept.mutate({ allocations: [], splits: [{ accountId: suggestion.targetAccountId, amount: bankAmount }] });
     else if (suggestion.type === 'invoice' || suggestion.type === 'bill') {
       setSplits([]); setBankFee('');
       setAllocations([{ documentType: suggestion.type, documentId: suggestion.id, amount: suggestedAllocationAmount(bankAmount, suggestion.amount ?? bankAmount) }]);
     } else Alert.alert('Review needed', 'Add this match manually before saving.');
   };
-  const addSplit = () => { if (!splitAccountId || cents(amountState.amountLeft) <= 0n) return; setSplits((rows) => [...rows, { accountId: splitAccountId, amount: amountState.amountLeft }]); setSplitAccountId(''); };
-  const error = accept.error ?? personal.error ?? undo.error;
+  const addSplit = (gst?: GstChoice) => { if (!splitAccountId || cents(amountState.amountLeft) <= 0n) return; setSplits((rows) => [...rows, { accountId: splitAccountId, amount: amountState.amountLeft, ...(gst ? { gst } : {}) }]); setSplitAccountId(''); };
+  const error = accept.error ?? personal.error ?? undo.error ?? profile.error;
 
   if (transaction.isLoading) return <View style={[styles.center, { backgroundColor: theme.colors.background }]}><ActivityIndicator color={theme.colors.accentText} /></View>;
   if (!transaction.data || transaction.error) return <View style={[styles.center, { backgroundColor: theme.colors.background }]}><EmptyState icon="alert-circle" title="Transaction unavailable" description={transaction.error?.message ?? 'The bank transaction could not be found.'} actionLabel="Try again" onAction={() => transaction.refetch()} /></View>;
@@ -70,8 +79,8 @@ export default function BankReconciliationMatchScreen() {
     </GroupedSection>
     <GroupedSection title="Remainder" footer="Allocate the amount left to a ledger account, or use a small money-out difference as a bank fee.">
       <View style={styles.accountGrid}>{(ledgerAccounts.data ?? []).map((account) => <AppPressable key={account.id} accessibilityRole="radio" accessibilityState={{ selected: splitAccountId === account.id }} onPress={() => setSplitAccountId(account.id)} style={[styles.account, { backgroundColor: splitAccountId === account.id ? theme.colors.accentFill : theme.colors.fillMuted }]}><Text style={theme.type.callout}>{account.name}</Text></AppPressable>)}</View>
-      <View style={styles.actionRow}><ModernButton variant="outline" size="sm" disabled={!splitAccountId || cents(amountState.amountLeft) <= 0n} onPress={addSplit}>Split ${amountState.amountLeft}</ModernButton>{bankFeeEligible(item.type, bankAmount, amountState.amountLeft) ? <ModernButton variant="outline" size="sm" onPress={() => setBankFee(amountState.amountLeft)}>Use as bank fee</ModernButton> : null}</View>
-      {splits.map((split, index) => <ListRow key={`${split.accountId}-${index}`} label={ledgerAccounts.data?.find((account) => account.id === split.accountId)?.name ?? 'Ledger account'} value={`$${split.amount}`} showChevron={false} onPress={() => setSplits((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} />)}
+      <View style={styles.actionRow}>{gstChoiceFor(splitAccountId) ? <><ModernButton variant="outline" size="sm" disabled={cents(amountState.amountLeft) <= 0n} onPress={() => addSplit('included')}>{`Includes GST ($${gstInside(amountState.amountLeft)})`}</ModernButton><ModernButton variant="outline" size="sm" disabled={cents(amountState.amountLeft) <= 0n} onPress={() => addSplit('none')}>No GST to claim</ModernButton></> : <ModernButton variant="outline" size="sm" disabled={!splitAccountId || cents(amountState.amountLeft) <= 0n || gstUnknown} onPress={() => addSplit()}>Split ${amountState.amountLeft}</ModernButton>}{bankFeeEligible(item.type, bankAmount, amountState.amountLeft) ? <ModernButton variant="outline" size="sm" onPress={() => setBankFee(amountState.amountLeft)}>Use as bank fee</ModernButton> : null}</View>
+      {splits.map((split, index) => <ListRow key={`${split.accountId}-${index}`} label={ledgerAccounts.data?.find((account) => account.id === split.accountId)?.name ?? 'Ledger account'} subtitle={split.gst === 'included' ? `Includes $${gstInside(split.amount)} GST` : split.gst === 'none' ? 'No GST to claim' : undefined} value={`$${split.amount}`} showChevron={false} onPress={() => setSplits((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} />)}
       {bankFee ? <ListRow label="Bank fee adjustment" value={`$${bankFee}`} showChevron={false} onPress={() => setBankFee('')} /> : null}
     </GroupedSection>
     <GroupedSection title="Other actions"><ListRow label="Mark as personal" subtitle="Reconcile without a business allocation" icon={<Feather name="user" size={18} color={theme.colors.accentText} />} onPress={() => Alert.alert('Mark as personal?', 'This records an audited personal reconciliation.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Mark personal', onPress: () => personal.mutate() }])} /></GroupedSection>
