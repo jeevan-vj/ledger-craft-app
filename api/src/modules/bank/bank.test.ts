@@ -313,43 +313,19 @@ describe('bank routes', () => {
           body: JSON.stringify({ bankAccountId: account.id, transactionDate: '2026-10-23', description: 'Customer deposit', amount: '100.00', type: 'credit' }),
         });
         const transaction = bankTransactionSchema.parse(await transactionResponse.json());
-        const invalidSplit = await app.request(`/api/bank-transactions/${transaction.id}/details`, {
+        const refused = await app.request(`/api/bank-transactions/${transaction.id}/details`, {
           method: 'PUT', headers: { ...originHeaders, Cookie: ownerA.cookie },
-          body: JSON.stringify({ splits: [{ category: 'Sales', amount: '99.99' }], documentConnections: [], attachments: [] }),
+          body: JSON.stringify({ splits: [], documentConnections: [{ documentType: 'invoice', documentId: invoice.id, amount: '60.00' }], attachments: [] }),
         });
-        expect(invalidSplit.status).toBe(400);
-
-        const allocatedResponse = await app.request(`/api/bank-transactions/${transaction.id}/details`, {
-          method: 'PUT', headers: { ...originHeaders, Cookie: ownerA.cookie },
-          body: JSON.stringify({
-            splits: [{ category: 'Consulting', amount: '60.00' }, { category: 'Retainer', amount: '40.00' }],
-            documentConnections: [{ documentType: 'invoice', documentId: invoice.id, amount: '60.00' }],
-            attachments: [],
-          }),
-        });
-        expect(allocatedResponse.status).toBe(200);
-        const allocated = bankTransactionSchema.parse(await allocatedResponse.json());
-        expect(allocated.splits.map((split) => split.amount)).toEqual(['60.00', '40.00']);
-        expect(allocated.documentConnections[0]).toMatchObject({ documentNumber: invoice.invoiceNumber, amount: '60.00' });
-        const paidInvoice = await (await app.request(`/api/invoices/${invoice.id}`, { headers: { Cookie: ownerA.cookie } })).json() as { totalPaid: string; balanceDue: string };
-        expect(paidInvoice).toMatchObject({ totalPaid: '60.00', balanceDue: '55.00' });
-
-        const secondResponse = await app.request('/api/bank-transactions', {
-          method: 'POST', headers: { ...originHeaders, Cookie: ownerA.cookie },
-          body: JSON.stringify({ bankAccountId: account.id, transactionDate: '2026-10-23', description: 'Oversized deposit', amount: '200.00', type: 'credit' }),
-        });
-        const second = bankTransactionSchema.parse(await secondResponse.json());
-        const overAllocated = await app.request(`/api/bank-transactions/${second.id}/details`, {
-          method: 'PUT', headers: { ...originHeaders, Cookie: ownerA.cookie },
-          body: JSON.stringify({ splits: [], documentConnections: [{ documentType: 'invoice', documentId: invoice.id, amount: '55.01' }], attachments: [] }),
-        });
-        expect(overAllocated.status).toBe(400);
+        expect(refused.status).toBe(422);
+        const unpaidInvoice = await (await app.request(`/api/invoices/${invoice.id}`, { headers: { Cookie: ownerA.cookie } })).json() as { totalPaid: string; balanceDue: string };
+        expect(unpaidInvoice).toMatchObject({ totalPaid: '0.00', balanceDue: '115.00' });
 
         const duplicateResponse = await app.request(`/api/bank-transactions/${transaction.id}/duplicate`, {
           method: 'POST', headers: { ...originHeaders, Cookie: ownerA.cookie }, body: JSON.stringify({ transactionDate: '2026-10-24' }),
         });
         expect(duplicateResponse.status).toBe(201);
-        expect(bankTransactionSchema.parse(await duplicateResponse.json())).toMatchObject({ description: 'Customer deposit (copy)', balance: '400.00' });
+        expect(bankTransactionSchema.parse(await duplicateResponse.json())).toMatchObject({ description: 'Customer deposit (copy)', balance: '200.00' });
         const csv = await app.request(`/api/bank-transactions/export.csv?bankAccountId=${account.id}`, { headers: { Cookie: ownerA.cookie } });
         expect(csv.status).toBe(200);
         expect(csv.headers.get('content-type')).toContain('text/csv');

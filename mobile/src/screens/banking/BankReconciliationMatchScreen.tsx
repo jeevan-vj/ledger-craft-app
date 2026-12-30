@@ -40,6 +40,7 @@ export default function BankReconciliationMatchScreen() {
   const personal = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.markPersonal(transactionId), onSuccess: async () => { await refresh(); navigation.goBack(); } });
   const settleGst = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.settleGst(transactionId), onSuccess: async () => { await refresh(); navigation.goBack(); } });
   const undo = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.undoReconciliation(transactionId, { reason: 'Reopened from mobile bank reconciliation', reversalDate: new Date().toISOString().slice(0, 10) }), onSuccess: refresh });
+  const clearAllocations = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.clearAllocations(transactionId), onSuccess: async () => { await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['banking', 'reconciliation-documents'] })]); } });
   const addDocument = (documentId: string) => {
     const document = documents.data?.find((item) => item.id === documentId); if (!document || allocations.some((item) => item.documentId === documentId)) return;
     setAllocations((rows) => [...rows, { documentType: document.documentType, documentId, amount: suggestedAllocationAmount(bankAmount, document.balanceDue, amountState.allocated) }]);
@@ -64,6 +65,16 @@ export default function BankReconciliationMatchScreen() {
   if (!transaction.data || transaction.error) return <View style={[styles.center, { backgroundColor: theme.colors.background }]}><EmptyState icon="alert-circle" title="Transaction unavailable" description={transaction.error?.message ?? 'The bank transaction could not be found.'} actionLabel="Try again" onAction={() => transaction.refetch()} /></View>;
   const item = transaction.data;
   if (item.isReconciled) return <ScrollView style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}><GroupedSection title="Reconciled transaction"><ListRow label={item.description} subtitle={`${item.transactionDate} · ${item.reference ?? 'No reference'}`} value={`$${item.amount}`} showChevron={false} />{item.documentConnections.map((connection) => <ListRow key={connection.id} label={`${connection.documentType === 'invoice' ? 'Invoice' : 'Bill'} ${connection.documentNumber}`} value={`$${connection.amount}`} showChevron={false} />)}</GroupedSection><StatementSummaryPanel bankAccountId={item.bankAccountId} /><Text style={theme.type.subhead}>Undo is available only for transactions reconciled through this matching flow. The server verifies that before reversing its journal and payments.</Text>{undo.error ? <Text style={[theme.type.footnote, { color: theme.colors.danger }]}>{undo.error.message}</Text> : null}<ModernButton variant="outline" fullWidth onPress={() => Alert.alert('Undo reconciliation?', 'This creates audited reversals for the reconciliation.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Undo', style: 'destructive', onPress: () => undo.mutate() }])} loading={undo.isPending}>Undo reconciliation</ModernButton></ScrollView>;
+
+  if (item.splits?.length || item.documentConnections?.length) return <ScrollView style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <GroupedSection title="Bank transaction"><ListRow label={item.description} subtitle={`${item.transactionDate} · ${item.type === 'credit' ? 'Money in' : 'Money out'}`} value={`$${item.amount}`} showChevron={false} /></GroupedSection>
+    <GroupedSection title="Not in your accounts" footer="This allocation was saved in an earlier version and never posted. Clear it, then match the line again. Linked invoices and bills go back to the balance their recorded payments support.">
+      {item.splits.map((split) => <ListRow key={split.id} label={split.category} value={`$${split.amount}`} showChevron={false} />)}
+      {item.documentConnections.map((link) => <ListRow key={link.id} label={`${link.documentType === 'invoice' ? 'Invoice' : 'Bill'} ${link.documentNumber}`} value={`$${link.amount}`} showChevron={false} />)}
+    </GroupedSection>
+    {clearAllocations.error ? <Text accessibilityRole="alert" style={[theme.type.footnote, { color: theme.colors.danger }]}>{clearAllocations.error.message}</Text> : null}
+    <ModernButton fullWidth onPress={() => clearAllocations.mutate()} loading={clearAllocations.isPending}>Clear allocation</ModernButton>
+  </ScrollView>;
 
   return <ScrollView style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <GroupedSection title="Bank transaction"><ListRow label={item.description} subtitle={`${item.transactionDate} · ${item.type === 'credit' ? 'Money in' : 'Money out'}`} value={`$${item.amount}`} showChevron={false} /></GroupedSection>

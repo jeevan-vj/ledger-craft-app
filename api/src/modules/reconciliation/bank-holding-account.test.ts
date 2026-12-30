@@ -74,7 +74,8 @@ describe('uncoded bank lines', () => {
 
   it('warn without trapping a statement whose line was split in transaction details', run(async (f) => {
     const [fuel] = await importLines(f, [['Fuel', '115', 'debit']]);
-    await f.request(`/api/bank-transactions/${fuel.id}/details`, 'PUT', { splits: [{ category: 'Fuel', amount: '115' }], documentConnections: [], attachments: [] });
+    // Only earlier releases could store a split without posting it.
+    await f.sql.unsafe("INSERT INTO bank_transaction_splits (id,organisation_id,transaction_id,category,amount) SELECT ?,organisation_id,id,'Fuel','115' FROM bank_transactions WHERE id=?", [crypto.randomUUID(), fuel.id]);
     const session = await statement(f, '-115');
     const result = await summary(f, session.id);
     expect(result.isReconciled).toBe(true);

@@ -83,6 +83,10 @@ export const bankReconciliationApi = {
     });
   },
 
+  clearAllocations(transactionId: string): Promise<BankTransactionDto> {
+    return request<BankTransactionDto>(`/api/bank-transactions/${transactionId}/allocations`, { method: 'DELETE' });
+  },
+
   settleGst(transactionId: string): Promise<BankReconciliationActionDto> {
     return request<BankReconciliationActionDto>(`/api/bank-transactions/${transactionId}/gst-settlement`, { method: 'POST', body: '{}' });
   },

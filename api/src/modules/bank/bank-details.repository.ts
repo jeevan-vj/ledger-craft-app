@@ -15,6 +15,7 @@ import {
   bankTransactionDocumentConnections,
   bankTransactionSplits,
 } from '../../db/schema/bank';
+import { journalEntries } from '../../db/schema/accounts';
 import { invoices } from '../../db/schema/invoices';
 import { bills } from '../../db/schema/purchases';
 import { roundMoney } from '../invoices/money';
@@ -102,30 +103,12 @@ export async function getDocument(tx: Database, organisationId: string, type: 'i
   return row;
 }
 
-export async function applyDocumentAllocation(
-  tx: Database,
-  organisationId: string,
-  type: 'invoice' | 'bill',
-  id: string,
-  totals: { totalPaid: string; balanceDue: string },
-) {
-  if (type === 'invoice') {
-    const paid = totals.balanceDue === '0.00';
-    await tx.update(invoices).set({
-      totalPaid: totals.totalPaid,
-      balanceDue: totals.balanceDue,
-      paymentStatus: paid ? 'paid' : 'partially_paid',
-      status: paid ? 'paid' : undefined,
-      updatedAt: new Date(),
-    }).where(and(eq(invoices.organisationId, organisationId), eq(invoices.id, id)));
-    return;
-  }
-  await tx.update(bills).set({
-    totalPaid: totals.totalPaid,
-    balanceDue: totals.balanceDue,
-    paymentStatus: totals.balanceDue === '0.00' ? 'paid' : 'partial',
-    updatedAt: new Date(),
-  }).where(and(eq(bills.organisationId, organisationId), eq(bills.id, id)));
+/** A draft could be linked, and shown as paid, without ever being issued to the ledger. */
+export async function returnUnissuedInvoiceToDraft(tx: Database, organisationId: string, id: string) {
+  const [issued] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(
+    eq(journalEntries.organisationId, organisationId), eq(journalEntries.referenceType, 'invoice'), eq(journalEntries.referenceId, id),
+  ));
+  if (!issued) await tx.update(invoices).set({ status: 'draft', updatedAt: new Date() }).where(and(eq(invoices.organisationId, organisationId), eq(invoices.id, id)));
 }
 
 export async function hasDetails(tx: Database, organisationId: string, transactionId: string): Promise<boolean> {

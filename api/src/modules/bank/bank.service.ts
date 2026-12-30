@@ -21,6 +21,7 @@ import {
   type UpdateBankTransactionRequest,
 } from '@ledgercraft/contracts';
 import { HTTPException } from 'hono/http-exception';
+import { apiError } from '../../http-error';
 import { closedBankStatements } from '../accounting/bank-close.repository';
 import type { Database } from '../../db/client';
 import { csvCell } from '../../lib/csv';
@@ -38,6 +39,8 @@ import {
 import { assertKeyOwned } from '../storage/keys';
 import { assertSupportedStatementBank, currencyRepository } from '../currency/currency.service';
 import { BANK_HOLDING_ACCOUNT, bankLedgerAccount, postBalancedEntry, reversePosting, systemAccount } from '../accounting/posting';
+import { recalculateInvoicePayments } from '../payments/payments.service';
+import { recalculateBillPayments } from '../purchases/purchases.repository';
 import { suggestionsForTransactionInTx } from '../reconciliation/suggestions.service';
 
 async function postBankTransaction(
@@ -265,6 +268,7 @@ export async function deleteBankTransactionForUser(db: Database, userId: string,
   });
 }
 
+/** Files only. Splits and document links are posted by reconciling the line. */
 export async function saveBankTransactionDetailsForUser(
   db: Database,
   userId: string,
@@ -274,57 +278,36 @@ export async function saveBankTransactionDetailsForUser(
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const transaction = await repo.getTransaction(tx, ctx.organisationId, id);
     if (!transaction) throw new HTTPException(404, { message: 'Bank transaction not found' });
-    if (input.documentConnections.length || input.splits.length) await assertAccountingDateOpen(tx, ctx.organisationId, transaction.transactionDate);
-    if (transaction.source === 'transfer') throw new HTTPException(409, { message: 'Transfer legs cannot be split or connected to documents' });
-    if (await detailsRepo.hasDetails(tx, ctx.organisationId, id)) {
-      throw new HTTPException(409, { message: 'Transaction details have already been allocated' });
+    if (input.documentConnections.length || input.splits.length) {
+      await assertAccountingDateOpen(tx, ctx.organisationId, transaction.transactionDate);
+      throw apiError(422, 'ALLOCATE_IN_RECONCILIATION', 'Match or split this line in Reconciliation, so it is posted to your accounts');
     }
-    const account = await repo.getAccount(tx, ctx.organisationId, transaction.bankAccountId);
-    if (!account) throw new HTTPException(409, { message: 'Bank account not found' });
-    await assertSupportedStatementBank(tx, ctx.organisationId, account.currency);
+    if (transaction.source === 'transfer') throw new HTTPException(409, { message: 'Files cannot be attached to transfer legs' });
     for (const attachment of input.attachments) assertKeyOwned(attachment.objectKey, ctx.organisationId);
+    const saved = new Set((await detailsRepo.getDetails(tx, ctx.organisationId, id)).attachments.map((attachment) => attachment.objectKey));
+    await detailsRepo.insertDetails(tx, ctx.organisationId, id, { splits: [], documentConnections: [], attachments: input.attachments.filter((attachment) => !saved.has(attachment.objectKey)) });
+    return detailsRepo.hydrateTransaction(tx, ctx.organisationId, transaction);
+  });
+}
 
-    const splitTotal = input.splits.reduce((sum, split) => sum.add(split.amount), decimal(0));
-    if (input.splits.length && splitTotal.compare(transaction.amount) !== 0) {
-      throw new HTTPException(400, { message: 'Split amounts must equal the transaction amount exactly' });
+/** Earlier releases saved splits and document links without posting them, which
+ * left the line impossible to reconcile. Clearing puts the documents back to
+ * what their recorded payments support; there is no journal to reverse. */
+export async function clearUnpostedAllocationsForUser(db: Database, userId: string, id: string): Promise<BankTransactionDto> {
+  return withOrganisationTx(db, userId, async (tx, ctx) => {
+    const transaction = await repo.getTransaction(tx, ctx.organisationId, id);
+    if (!transaction) throw new HTTPException(404, { message: 'Bank transaction not found' });
+    const { splits, documentConnections } = await detailsRepo.getDetails(tx, ctx.organisationId, id);
+    if (transaction.isReconciled || (!splits.length && !documentConnections.length)) {
+      throw apiError(409, 'NO_UNPOSTED_ALLOCATION', 'This line has no unposted allocation to clear');
     }
-    const connectionTotal = input.documentConnections.reduce((sum, connection) => sum.add(connection.amount), decimal(0));
-    if (connectionTotal.compare(transaction.amount) > 0) {
-      throw new HTTPException(400, { message: 'Document connections cannot exceed the transaction amount' });
-    }
-    const uniqueDocuments = new Set(input.documentConnections.map((connection) => `${connection.documentType}:${connection.documentId}`));
-    if (uniqueDocuments.size !== input.documentConnections.length) {
-      throw new HTTPException(400, { message: 'A document can only be connected once per transaction' });
-    }
-
-    const documents = [] as Array<{
-      input: BankTransactionDetailsRequest['documentConnections'][number];
-      document: NonNullable<Awaited<ReturnType<typeof detailsRepo.getDocument>>>;
-    }>;
-    for (const connection of input.documentConnections) {
-      if ((connection.documentType === 'invoice' && transaction.type !== 'credit') ||
-          (connection.documentType === 'bill' && transaction.type !== 'debit')) {
-        throw new HTTPException(400, { message: 'Income connects to invoices and expenses connect to bills' });
-      }
-      const document = await detailsRepo.getDocument(tx, ctx.organisationId, connection.documentType, connection.documentId);
-      if (!document) throw new HTTPException(404, { message: `${connection.documentType === 'invoice' ? 'Invoice' : 'Bill'} not found` });
-      if (document.currency !== account.currency) throw new HTTPException(400, { message: 'Document and bank account currencies must match' });
-      if (connection.documentType === 'bill' && document.status !== 'received') {
-        throw new HTTPException(409, { message: 'Only received bills can be connected' });
-      }
-      if (decimal(connection.amount).compare(document.balanceDue) > 0) {
-        throw new HTTPException(400, { message: 'Connection exceeds the document balance' });
-      }
-      documents.push({ input: connection, document });
-    }
-
-    await detailsRepo.insertDetails(tx, ctx.organisationId, id, input);
-    for (const { input: connection, document } of documents) {
-      await detailsRepo.setConnectionDocumentNumber(tx, ctx.organisationId, id, connection.documentType, connection.documentId, document.number);
-      await detailsRepo.applyDocumentAllocation(tx, ctx.organisationId, connection.documentType, connection.documentId, {
-        totalPaid: roundMoney(decimal(document.totalPaid).add(connection.amount)),
-        balanceDue: roundMoney(decimal(document.balanceDue).sub(connection.amount)),
-      });
+    await assertAccountingDateOpen(tx, ctx.organisationId, transaction.transactionDate);
+    await detailsRepo.removeAllocations(tx, ctx.organisationId, id);
+    for (const { documentType, documentId } of documentConnections) {
+      if (!await detailsRepo.getDocument(tx, ctx.organisationId, documentType, documentId)) continue;
+      if (documentType === 'bill') { await recalculateBillPayments(tx, ctx.organisationId, documentId); continue; }
+      await recalculateInvoicePayments(tx, ctx, documentId);
+      await detailsRepo.returnUnissuedInvoiceToDraft(tx, ctx.organisationId, documentId);
     }
     return detailsRepo.hydrateTransaction(tx, ctx.organisationId, transaction);
   });
@@ -357,6 +340,7 @@ export async function duplicateBankTransactionForUser(
       notes: existing.notes,
     }, balance);
     await repo.setAccountBalance(tx, ctx.organisationId, account.id, balance);
+    await postBankTransaction(tx, ctx, account, duplicate);
     return duplicate;
   });
 }

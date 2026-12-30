@@ -205,16 +205,23 @@ export async function reversePaymentInTx(
       });
     }
 
-    const totalPaid = roundMoney(await repo.sumCompletedPayments(tx, ctx.organisationId, invoice.id));
-    const collectible = roundMoney(decimal(invoice.total).sub(invoice.totalCredited ?? '0'));
-    const remaining = decimal(collectible).sub(totalPaid);
-    const balanceDue = roundMoney(remaining.compare(0) < 0 ? '0' : remaining);
-    const next = paymentState(collectible, totalPaid, invoice.status);
-    await invoicesRepo.applyPaymentTotals(tx, ctx.organisationId, invoice.id, {
-      totalPaid,
-      balanceDue,
-      paymentStatus: next.paymentStatus,
-      status: next.status,
-    });
+    await recalculateInvoicePayments(tx, ctx, invoice.id);
     return reversed;
+}
+
+/** Sets what an invoice has been paid, and still owes, from its recorded payments. */
+export async function recalculateInvoicePayments(tx: Database, ctx: OrganisationContext, invoiceId: string) {
+  const invoice = await invoicesRepo.getInvoice(tx, ctx.organisationId, invoiceId);
+  if (!invoice) throw new HTTPException(404, { message: 'Invoice not found' });
+  const totalPaid = roundMoney(await repo.sumCompletedPayments(tx, ctx.organisationId, invoice.id));
+  const collectible = roundMoney(decimal(invoice.total).sub(invoice.totalCredited ?? '0'));
+  const remaining = decimal(collectible).sub(totalPaid);
+  const balanceDue = roundMoney(remaining.compare(0) < 0 ? '0' : remaining);
+  const next = paymentState(collectible, totalPaid, invoice.status);
+  await invoicesRepo.applyPaymentTotals(tx, ctx.organisationId, invoice.id, {
+    totalPaid,
+    balanceDue,
+    paymentStatus: next.paymentStatus,
+    status: next.status,
+  });
 }

@@ -37,7 +37,7 @@ export async function reconciliationSummaryInTx(tx: Database, organisationId: st
   // Importing already posts the bank side, so a zero difference alone does not
   // show that anyone reviewed the lines.
   if (lines.open) warnings.push(lines.open === 1 ? '1 bank line in this statement still needs to be matched or coded.' : `${lines.open} bank lines in this statement still need to be matched or coded.`);
-  if (lines.allocated) warnings.push(`${lines.allocated} bank ${lines.allocated === 1 ? 'line was' : 'lines were'} split or linked in transaction details and not posted to accounts. Review with a journal.`);
+  if (lines.allocated) warnings.push(`${lines.allocated} bank ${lines.allocated === 1 ? 'line was' : 'lines were'} split or linked in transaction details and not posted to accounts. Open ${lines.allocated === 1 ? 'it' : 'each one'} in Reconciliation, clear the allocation, then match it.`);
   // Metadata opening is only a fallback without ledger history; never add it
   // again to opening capital which has already been posted to this bank.
   const bookBalance = closing.hasEntries ? closing.balance : account.openingBalance;
