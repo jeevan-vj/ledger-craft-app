@@ -21,7 +21,8 @@ type Position = {
 };
 const zero = () => decimal(0);
 const debit = (row: LedgerRow) => decimal(row.debit).sub(row.credit);
-const cash = (row: LedgerRow) => ['bank', 'cash'].includes(row.accountType);
+// Buying on a credit card pays the supplier that day, so it counts as a payment.
+const cash = (row: LedgerRow) => ['bank', 'cash', 'credit_card'].includes(row.accountType);
 /** Read-only report presentation. Existing source and settlement journals stay
 * immutable. AR/AP carrying clearances are allocated to their posted source
 * components; GST stays on its balance-sheet account, never P&L income/cost. */

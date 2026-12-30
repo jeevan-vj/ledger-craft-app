@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BankTransactionDto, FinancialReportResponse, TransferBankLineResponse } from '@ledgercraft/contracts';
 import { withTestDb } from '../../test/harness';
+import { decimal, roundMoney } from '../invoices/money';
 import { settlementFixture } from '../currency/settlement.test-helper';
 
 type Fixture = Awaited<ReturnType<typeof settlementFixture>> & { card: { id: string } };
@@ -28,10 +29,15 @@ async function position(f: Fixture) {
   expect(report.trialBalance.balanced && report.balanceSheet.balanced).toBe(true);
   expect(report.profitLoss).toMatchObject({ revenue: '0.00', expenses: '0.00' });
   const ledger = (number: string) => report.trialBalance.rows.find((row) => row.accountNumber === number)?.balance ?? '0.00';
+  // The bank page shows money held as positive; a card ledger shows money owed as positive.
+  const held = (number: string) => {
+    const row = report.trialBalance.rows.find((entry) => entry.accountNumber === number);
+    return row ? roundMoney(decimal(row.closingDebit).sub(row.closingCredit)) : '0.00';
+  };
   const { bankAccounts } = await f.request<{ bankAccounts: Array<{ id: string; currentBalance: string }> }>('/api/bank-accounts', 'GET');
   const one = (id: string) => {
     const stored = bankAccounts.find((row) => row.id === id)!.currentBalance;
-    expect(ledger(`BANK-${id.slice(0, 8).toUpperCase()}`)).toBe(stored);
+    expect(held(`BANK-${id.slice(0, 8).toUpperCase()}`)).toBe(stored);
     return stored;
   };
   return { cheque: one(String(f.bank.id)), card: one(f.card.id), holding: ledger('SUSPENSE') };
