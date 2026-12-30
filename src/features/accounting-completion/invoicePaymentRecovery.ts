@@ -10,7 +10,7 @@ const clientInputSchema = z.object({
   paymentMethod: createPaymentRequestSchema.shape.paymentMethod,
   amount: z.number().finite().positive(), paymentDate: z.string().min(1),
   referenceNumber: z.string().optional(), notes: z.string().optional(),
-  exchangeRateId: z.string().uuid().nullable().optional(), generateReceipt: z.boolean().optional(),
+  exchangeRateId: z.string().uuid().nullable().optional(), bankAccountId: z.string().uuid().optional(), generateReceipt: z.boolean().optional(),
 }).strict();
 const acceptedPaymentSchema = z.object({
   id: paymentSchema.shape.id, invoiceId: paymentSchema.shape.invoiceId,

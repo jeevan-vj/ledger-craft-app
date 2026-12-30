@@ -129,6 +129,10 @@ export const bankApi = {
     return body.bankAccounts.map(toBankAccount);
   },
 
+  async defaultAccountId(): Promise<string | null> {
+    return (await request<{ bankAccountId: string | null }>('/api/bank-default-account')).bankAccountId;
+  },
+
   async getAccount(id: string): Promise<BankAccount | null> {
     try {
       return toBankAccount(await request<BankAccountDto>(`/api/bank-accounts/${id}`));

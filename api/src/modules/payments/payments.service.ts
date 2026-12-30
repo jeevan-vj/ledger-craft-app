@@ -4,6 +4,7 @@ import { defaultBankAccount } from '../bank/bank-workspace.repository';
 import {
   paymentListResponseSchema,
   paymentSchema,
+  defaultReceivingAccount,
   type CreatePaymentRequest,
   type PaymentDto,
   type PaymentListResponse,
@@ -128,9 +129,13 @@ export async function createPaymentInTx(
   });
   if (!options?.skipPosting) {
     const receivableId = await systemAccount(tx, ctx, '1200');
-    const bankAccounts = (await bankRepo.listAccounts(tx, ctx.organisationId)).filter(account => account.isActive);
-    const defaultAccountId = await defaultBankAccount(tx, ctx.organisationId);
-    const selectedBank = bankAccounts.find((account) => account.accountName === input.paymentMethod || account.accountNumber === input.referenceNumber) ?? bankAccounts.find(account => account.id === defaultAccountId) ?? bankAccounts[0];
+    const bankAccounts = await bankRepo.listAccounts(tx, ctx.organisationId);
+    const chosen = input.bankAccountId ? bankAccounts.find((account) => account.id === input.bankAccountId) : undefined;
+    if (input.bankAccountId && !chosen) throw new HTTPException(404, { message: 'Bank account not found' });
+    if (chosen && !chosen.isActive) throw new HTTPException(422, { message: 'Choose an active account to receive this payment' });
+    const selectedBank = chosen
+      ?? bankAccounts.find((account) => account.isActive && (account.accountName === input.paymentMethod || account.accountNumber === input.referenceNumber))
+      ?? defaultReceivingAccount(bankAccounts, await defaultBankAccount(tx, ctx.organisationId), input.paymentMethod);
     if (selectedBank && selectedBank.currency !== snapshot.baseCurrency) throw new HTTPException(422, { message: 'Select a bank account in the company base currency for this settlement' });
     let cashId: string;
     if (options?.clearingAccountNumber) cashId = await systemAccount(tx, ctx, options.clearingAccountNumber);

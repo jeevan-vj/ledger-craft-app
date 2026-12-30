@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createAccountRequestSchema,
   createPaymentRequestSchema,
+  defaultReceivingAccount,
   paymentSchema,
   reversePaymentRequestSchema,
 } from './payment';
@@ -115,5 +116,26 @@ describe('account contracts', () => {
         organisationId: '11111111-1111-1111-1111-111111111111',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('defaultReceivingAccount', () => {
+  const account = (id: string, accountName: string, extra = {}) => ({ id, accountName, accountType: 'checking', isActive: true, ...extra });
+  const cheque = account('cheque', 'Business Cheque');
+
+  it.each(['Till', 'Shop till 1', 'Petty Cash', 'Cash on hand', 'cash'])('sends cash to %s', (name) => {
+    expect(defaultReceivingAccount([cheque, account('till', name)], 'cheque', 'cash')?.id).toBe('till');
+    expect(defaultReceivingAccount([cheque, account('till', name)], 'cheque', 'bank_transfer')?.id).toBe('cheque');
+  });
+
+  it.each(['Cash Management Account', 'Cashflow reserve', 'Tillman Trust'])('does not mistake %s for a till', (name) => {
+    expect(defaultReceivingAccount([cheque, account('other', name)], 'cheque', 'cash')?.id).toBe('cheque');
+  });
+
+  it('uses the default account when the till is unclear or inactive, then the first active one', () => {
+    expect(defaultReceivingAccount([cheque, account('a', 'Till 1'), account('b', 'Till 2')], 'cheque', 'cash')?.id).toBe('cheque');
+    expect(defaultReceivingAccount([cheque, account('a', 'Till', { isActive: false })], 'cheque', 'cash')?.id).toBe('cheque');
+    expect(defaultReceivingAccount([account('x', 'Old', { isActive: false }), cheque], null, 'online')?.id).toBe('cheque');
+    expect(defaultReceivingAccount([], null, 'cash')).toBeUndefined();
   });
 });

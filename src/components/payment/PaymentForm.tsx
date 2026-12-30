@@ -19,6 +19,8 @@ import { format } from 'date-fns';
 import { InvoicePaymentRecoveryPanel, type InvoiceRecoveryState } from '@/components/accounting/InvoicePaymentRecoveryPanel';
 import { SettlementRatePicker, foreignCurrency } from '@/components/accounting/SettlementRatePicker';
 import { halfPaymentAmount } from '@/features/payments/halfPaymentAmount';
+import { useReceivingAccount } from '@/features/payments/useReceivingAccount';
+import { ReceivingAccountField } from '@/components/payment/ReceivingAccountField';
 import { Link } from 'react-router-dom';
 import { CreatePaymentRequest, EnhancedInvoice } from '@/types/payment';
 import { isGstFilingSettingsError } from '@/features/tax/gstFilingSettings';
@@ -75,6 +77,8 @@ export function PaymentForm({ invoice, onSubmit, onCancel, onRecovered, isLoadin
     }
   });
 
+  const receiving = useReceivingAccount(form.watch('paymentMethod'));
+
   const handleSubmit = async (data: PaymentFormData) => {
     const paymentRequest: CreatePaymentRequest = {
       invoiceId: invoice.id,
@@ -84,6 +88,7 @@ export function PaymentForm({ invoice, onSubmit, onCancel, onRecovered, isLoadin
       referenceNumber: data.referenceNumber,
       notes: data.notes,
       generateReceipt: data.generateReceipt,
+      ...(receiving.selected ? { bankAccountId: receiving.selected.id } : {}),
       ...(isForeign ? { exchangeRateId } : {})
     };
     
@@ -238,6 +243,8 @@ export function PaymentForm({ invoice, onSubmit, onCancel, onRecovered, isLoadin
             )}
           </div>
 
+          <ReceivingAccountField state={receiving} />
+
           {/* Payment Date */}
           <div className="space-y-2">
             <Label>Payment Date *</Label>
@@ -347,7 +354,7 @@ export function PaymentForm({ invoice, onSubmit, onCancel, onRecovered, isLoadin
         </Button>
         <Button
           type="submit"
-          disabled={isLoading || (isForeign && !exchangeRateId)}
+          disabled={isLoading || receiving.status === 'loading' || (isForeign && !exchangeRateId)}
           className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800"
         >
           {isLoading ? (
