@@ -42,6 +42,8 @@ export const bankAccountSchema = z.object({
   currency: z.string().min(1),
   openingBalance: money,
   currentBalance: money,
+  /** Whether the opening balance is in posted journals, and so in reports. Sent when reading accounts. */
+  openingBalanceStatus: z.enum(['none', 'posted', 'not_posted', 'needs_correction']).optional(),
   isActive: z.boolean(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),

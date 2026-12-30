@@ -14,6 +14,7 @@ import { bankApi } from '@/features/bank/api/bankApi';
 import { BankingActivity, BankTransactionDialog, BankTransferDialog } from '@/components/bank-account/BankingActions';
 import { useAuth } from '@/context/StableAuthContext';
 import { BankFeedsPanel } from '@/features/bank-feeds/BankFeedsPanel';
+import { OpeningBalanceNotice } from '@/components/bank-account/OpeningBalanceNotice';
 import { BankTransactionDetails } from '@/components/bank-account/BankTransactionDetails';
 
 const ACCOUNT_TYPE_CONFIG = {
@@ -148,6 +149,8 @@ export default function BankAccountsPage() {
         }
       />
 
+      <OpeningBalanceNotice accounts={accounts} />
+
       {accounts.length === 0 ? (
         <Card>
           <CardContent className="pt-6">
@@ -215,6 +218,9 @@ export default function BankAccountsPage() {
                       <span className="text-muted-foreground">Opening Balance</span>
                       <span>{formatCurrency(account.openingBalance, account.currency)}</span>
                     </div>
+                    {(account.openingBalanceStatus === 'not_posted' || account.openingBalanceStatus === 'needs_correction') && (
+                      <p className="text-sm text-muted-foreground">Opening balance is not in your reports</p>
+                    )}
                   </div>
 
                   <div className="flex gap-2 pt-2">

@@ -6,11 +6,13 @@ import { accountingCompletionApi } from '@/features/accounting-completion/api';
 import { exactMoney, PreparationCheck, PreparationField, today } from './PreparationFields';
 
 export interface RecoveryAccount { id: string; name: string; currency: string; isActive?: boolean }
-const emptyLine = () => ({ accountId: '', debit: '0.00', credit: '0.00' });
-export function OpeningBalancesPanel({ accounts, onPosted }: { accounts: RecoveryAccount[]; onPosted?: () => void }) {
+export interface OpeningLine { accountId: string; debit: string; credit: string }
+const emptyLine = (): OpeningLine => ({ accountId: '', debit: '0.00', credit: '0.00' });
+/** `startLines` are suggestions to review; the user still adds the other side and posts. */
+export function OpeningBalancesPanel({ accounts, onPosted, startLines = [] }: { accounts: RecoveryAccount[]; onPosted?: () => void; startLines?: OpeningLine[] }) {
   const [date, setDate] = useState(today());
   const [reference, setReference] = useState('');
-  const [lines, setLines] = useState([emptyLine(), emptyLine()]);
+  const [lines, setLines] = useState(startLines.length ? [...startLines, emptyLine()] : [emptyLine(), emptyLine()]);
   const [reviewed, setReviewed] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

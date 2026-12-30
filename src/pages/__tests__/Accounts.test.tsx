@@ -15,7 +15,7 @@ vi.mock('@/hooks/useAppData', () => ({ useAppData: () => ({
 }) }));
 vi.mock('@/features/reports/api/reportsApi', () => ({ reportsApi: { financial: vi.fn() } }));
 vi.mock('@/features/payments/api/paymentsApi', () => ({ accountsApi: { create: vi.fn(), update: vi.fn() } }));
-const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })}><MemoryRouter><AccountsPage /></MemoryRouter></QueryClientProvider>);
+const mount = (state?: unknown) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })}><MemoryRouter initialEntries={[{ pathname: '/accounts', state }]}><AccountsPage /></MemoryRouter></QueryClientProvider>);
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(accountFixture, { name: 'Sales Revenue', type: 'custom', currency: 'NZD', accountClass: 'revenue' });
@@ -90,4 +90,12 @@ it('shows the authoritative NZD ledger balance even when account metadata is USD
   expect(await within(row).findByText('160.00')).toBeInTheDocument();
   expect(within(row).getByText('USD')).toBeInTheDocument();
   expect(within(row).queryByText('NZD reports only')).not.toBeInTheDocument();
+});
+
+it('opens the opening entry with lines from the bank page, still unposted and needing the other side', () => {
+  mount({ openingLines: [{ accountId: 'sales', debit: '10000.00', credit: '0.00' }] });
+  expect(screen.getByLabelText('Opening account 1')).toHaveValue('sales');
+  expect(screen.getByLabelText('Opening debit 1')).toHaveValue('10000.00');
+  expect(screen.getByLabelText('Opening account 2')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Post opening balances' })).toBeDisabled();
 });

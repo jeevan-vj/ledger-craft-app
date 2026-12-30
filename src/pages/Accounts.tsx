@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/context/StableAuthContext';
 import { useAppData } from '@/hooks/useAppData';
 import { Account, AccountType } from '@/types';
@@ -15,7 +16,7 @@ import { accountsApi } from '@/features/payments/api/paymentsApi';
 import { reportsApi } from '@/features/reports/api/reportsApi';
 import { BankLedgerSetup } from '@/components/accounting/BankLedgerSetup';
 import { AccountingPeriodsPanel } from '@/components/accounting/AccountingPeriodsPanel';
-import { OpeningBalancesPanel } from '@/components/accounting/OpeningBalancesPanel';
+import { OpeningBalancesPanel, type OpeningLine } from '@/components/accounting/OpeningBalancesPanel';
 import { LedgerAuditPanel } from '@/components/accounting/LedgerAuditPanel';
 import { ledgerQueryKeys } from '@/features/app-data/useLedgerQueries';
 
@@ -43,7 +44,10 @@ export default function AccountsPage() {
   const posted = new Map(balances.data?.trialBalance.rows.map((row) => [row.accountId, row.balance]) ?? []);
   const [bankLinkOpen,setBankLinkOpen] = useState(false);
   const [periodsOpen, setPeriodsOpen] = useState(false);
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const openingLines = (useLocation().state as { openingLines?: OpeningLine[] } | null)?.openingLines;
+  const recoveryRef = useRef<HTMLDivElement>(null);
+  const [recoveryOpen, setRecoveryOpen] = useState(Boolean(openingLines));
+  useEffect(() => { if (openingLines && !isLoadingAccounts) recoveryRef.current?.scrollIntoView?.({ block: 'start' }); }, [openingLines, isLoadingAccounts]);
   const [recoveryTab, setRecoveryTab] = useState<'opening' | 'audit'>('opening');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
@@ -97,8 +101,8 @@ export default function AccountsPage() {
         <td><Button size="sm" variant="outline" onClick={() => openEdit(account)}>Edit</Button><Button size="sm" variant="outline" disabled={saving} className="ml-2" onClick={() => void toggleActive(account)}>{account.isActive === false ? 'Activate' : 'Deactivate'}</Button></td>
       </tr>)}</tbody>
     </Table>}
-    <div className="space-y-4"><Button variant="outline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen((open) => !open)}>Opening balances and historical corrections</Button>
-      {recoveryOpen && <div className="space-y-4"><div className="flex flex-wrap gap-2"><Button variant={recoveryTab === 'opening' ? 'default' : 'outline'} onClick={() => setRecoveryTab('opening')}>Opening balances</Button><Button variant={recoveryTab === 'audit' ? 'default' : 'outline'} onClick={() => setRecoveryTab('audit')}>Historical corrections</Button></div>{recoveryTab === 'opening' ? <OpeningBalancesPanel accounts={accounts} onPosted={() => void refresh()} /> : <LedgerAuditPanel accounts={accounts} onPosted={() => void refresh()} />}</div>}
+    <div ref={recoveryRef} className="space-y-4"><Button variant="outline" aria-expanded={recoveryOpen} onClick={() => setRecoveryOpen((open) => !open)}>Opening balances and historical corrections</Button>
+      {recoveryOpen && <div className="space-y-4"><div className="flex flex-wrap gap-2"><Button variant={recoveryTab === 'opening' ? 'default' : 'outline'} onClick={() => setRecoveryTab('opening')}>Opening balances</Button><Button variant={recoveryTab === 'audit' ? 'default' : 'outline'} onClick={() => setRecoveryTab('audit')}>Historical corrections</Button></div>{recoveryTab === 'opening' ? <OpeningBalancesPanel accounts={accounts} startLines={openingLines} onPosted={() => void refresh()} /> : <LedgerAuditPanel accounts={accounts} onPosted={() => void refresh()} />}</div>}
     </div>
     <Button variant="outline" aria-expanded={bankLinkOpen} onClick={()=>setBankLinkOpen(value=>!value)}>Link bank account to ledger</Button>
     {bankLinkOpen?<BankLedgerSetup onPrepared={refresh}/>:null}
