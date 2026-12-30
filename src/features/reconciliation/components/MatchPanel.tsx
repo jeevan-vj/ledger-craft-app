@@ -18,7 +18,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { bankReconciliationApi, cents, isRecordedSuggestion, moneyFromCents } from '../api/bankReconciliationApi';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
 import type { BusinessProfile } from '@/types';
-import { calculateAmountLeft, gstInside, needsGstChoice, type GstChoice } from './reconciliationMath';
+import { UnpostedAllocation } from './UnpostedAllocation';
+import { calculateAmountLeft, gstInside, hasUnpostedAllocation, needsGstChoice, type GstChoice } from './reconciliationMath';
 
 type DocumentType = 'invoice' | 'bill';
 type Allocation = { documentType: DocumentType; documentId: string; label: string; amount: string; balanceDue: string };
@@ -272,6 +273,8 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
               <div className="space-y-3 rounded-2xl bg-muted/50 p-4"><Label htmlFor="undo-reason">Reason</Label><Input id="undo-reason" value={undoReason} onChange={(event) => setUndoReason(event.target.value)} /><Button variant="destructive" disabled={saving || undoReason.trim().length < 3} onClick={undo}>{saving ? 'Undoing…' : 'Confirm undo'}</Button></div>
             )}
           </div>
+        ) : hasUnpostedAllocation(transaction) ? (
+          <div className="flex-1 overflow-y-auto p-6"><UnpostedAllocation transaction={transaction} currency={currency} onCleared={async () => { await onChanged(); onOpenChange(false); }} /></div>
         ) : (
           <>
             <ScrollArea className="flex-1">

@@ -83,6 +83,10 @@ export const bankReconciliationApi = {
     });
   },
 
+  clearAllocations(transactionId: string): Promise<BankTransactionDto> {
+    return request<BankTransactionDto>(`/api/bank-transactions/${transactionId}/allocations`, { method: 'DELETE' });
+  },
+
   accept(transactionId: string, input: AcceptBankTransactionSuggestionRequest): Promise<BankReconciliationActionDto> {
     return request<BankReconciliationActionDto>(`/api/bank-transactions/${transactionId}/accept`, {
       method: 'POST',

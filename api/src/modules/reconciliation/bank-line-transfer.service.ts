@@ -79,7 +79,7 @@ export async function transferBankLineForUser(db: Database, userId: string, tran
     const line = await bankRepo.getTransaction(tx, ctx.organisationId, transactionId);
     if (!line) throw new HTTPException(404, { message: 'Bank transaction not found' });
     if (line.isReconciled || line.source === 'transfer' || await actionRepo.getActiveAction(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'Bank transaction is already reconciled' });
-    if (await detailsRepo.hasAllocations(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'Transaction allocations already exist' });
+    if (await detailsRepo.hasAllocations(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'This line has an older allocation that was never posted. Clear it first, then match the line' });
     if (input.otherAccountId === line.bankAccountId) throw new HTTPException(400, { message: 'Choose a different bank account' });
     const bank = await requireBank(tx, ctx, line.bankAccountId);
     const other = await bankRepo.getAccount(tx, ctx.organisationId, input.otherAccountId);

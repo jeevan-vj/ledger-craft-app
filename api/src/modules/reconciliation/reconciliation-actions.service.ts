@@ -48,7 +48,7 @@ export async function acceptSuggestionForUser(
     }
     if (transaction.source === 'transfer') throw new HTTPException(409, { message: 'Transfer legs are already reconciled' });
     if (await detailsRepo.hasAllocations(tx, ctx.organisationId, transactionId)) {
-      throw new HTTPException(409, { message: 'Transaction allocations already exist' });
+      throw new HTTPException(409, { message: 'This line has an older allocation that was never posted. Clear it first, then match the line' });
     }
     if (input.bankFee && transaction.type !== 'debit') throw new HTTPException(400, { message: 'Bank fees can only be added to money-out transactions' });
     if (input.bankFee && decimal(input.bankFee).compare(decimal(transaction.amount).mul('0.10')) > 0) {
@@ -166,7 +166,7 @@ export async function markPersonalForUser(
     const transaction = await bankRepo.getTransaction(tx, ctx.organisationId, transactionId);
     if (!transaction) throw new HTTPException(404, { message: 'Bank transaction not found' });
     if (transaction.isReconciled || await actionRepo.getActiveAction(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'Bank transaction is already reconciled' });
-    if (await detailsRepo.hasAllocations(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'Transaction allocations already exist' });
+    if (await detailsRepo.hasAllocations(tx, ctx.organisationId, transactionId)) throw new HTTPException(409, { message: 'This line has an older allocation that was never posted. Clear it first, then match the line' });
     const bank = await bankRepo.getAccount(tx, ctx.organisationId, transaction.bankAccountId);
     if (!bank) throw new HTTPException(409, { message: 'Bank account not found' });
     await assertSupportedStatementBank(tx, ctx.organisationId, bank.currency);

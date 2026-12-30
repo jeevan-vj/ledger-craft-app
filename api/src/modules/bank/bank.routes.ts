@@ -151,6 +151,11 @@ export function bankRoutes() {
       return c.json(await bankService.saveBankTransactionDetailsForUser(db, user.id, c.req.param('id'), input));
     });
 
+    routes.delete(`${prefix}/bank-transactions/:id/allocations`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await bankService.clearUnpostedAllocationsForUser(db, user.id, c.req.param('id')));
+    });
+
     routes.post(`${prefix}/bank-transactions/:id/duplicate`, async (c) => {
       const { db, user } = await requireSession(c);
       const input = duplicateBankTransactionRequestSchema.parse(await c.req.json());

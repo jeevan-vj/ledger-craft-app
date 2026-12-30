@@ -1,3 +1,4 @@
+import type { BankTransactionDto } from '@ledgercraft/contracts';
 import { cents, moneyFromCents } from '../api/bankReconciliationApi';
 
 export function calculateAmountLeft(
@@ -34,3 +35,7 @@ export function needsGstChoice(
 export function gstInside(amount: string): string {
   return moneyFromCents((cents(amount) * 6n + 23n) / 46n);
 }
+
+/** Earlier versions could save splits and document links that never reached the accounts. */
+export const hasUnpostedAllocation = (transaction: BankTransactionDto) =>
+  !transaction.isReconciled && Boolean(transaction.splits?.length || transaction.documentConnections?.length);
