@@ -35,7 +35,7 @@ async function books(c: Company, period = ALL, basis = 'accrual') {
 }
 const prepared = async (c: Company, period: { from: string; to: string }) => {
   const figures = await c.owner.request<GstPreparationResponse>(`/api/tax/gst-preparation?from=${period.from}&to=${period.to}`);
-  return { net: figures.netGstPosition, sales: figures.gstOnSales, mapping: figures.calculation?.mappingStatus, boxes: figures.calculation?.boxes, warnings: figures.warnings };
+  return { net: figures.netGstPosition, sales: figures.gstOnSales, mapping: figures.calculation?.mappingStatus, boxes: figures.calculation?.myIrBoxes, warnings: figures.warnings };
 };
 
 describe('settling GST with Inland Revenue', () => {
