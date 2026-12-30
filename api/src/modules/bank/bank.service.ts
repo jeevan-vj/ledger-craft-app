@@ -28,6 +28,7 @@ import { csvCell } from '../../lib/csv';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as repo from './bank.repository';
 import { defaultBankAccount } from './bank-workspace.repository';
+import { withOpeningBalanceStatus } from './opening-balance-status';
 import * as detailsRepo from './bank-details.repository';
 import { decimal, roundMoney } from '../invoices/money';
 import {
@@ -75,7 +76,7 @@ export async function listBankAccountsForUser(
   userId: string,
 ): Promise<BankAccountListResponse> {
   return withOrganisationTx(db, userId, async (tx, ctx) =>
-    bankAccountListResponseSchema.parse({ bankAccounts: await repo.listAccounts(tx, ctx.organisationId) }),
+    bankAccountListResponseSchema.parse({ bankAccounts: await withOpeningBalanceStatus(tx, ctx.organisationId, await repo.listAccounts(tx, ctx.organisationId)) }),
   );
 }
 
@@ -87,7 +88,7 @@ export async function getBankAccountForUser(
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const account = await repo.getAccount(tx, ctx.organisationId, id);
     if (!account) throw new HTTPException(404, { message: 'Bank account not found' });
-    return account;
+    return (await withOpeningBalanceStatus(tx, ctx.organisationId, [account]))[0]!;
   });
 }
 

@@ -49,6 +49,7 @@ export function toBankAccount(dto: BankAccountDto): BankAccount {
     currency: dto.currency,
     openingBalance: Number(dto.openingBalance),
     currentBalance: Number(dto.currentBalance),
+    openingBalanceStatus: dto.openingBalanceStatus,
     isActive: dto.isActive,
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,

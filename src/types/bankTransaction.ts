@@ -9,6 +9,8 @@ export interface BankAccount {
   currency: string;
   openingBalance: number;
   currentBalance: number;
+  /** Whether reports include the opening balance. */
+  openingBalanceStatus?: 'none' | 'posted' | 'not_posted' | 'needs_correction';
   isActive: boolean;
   userId?: string;
   createdAt?: string;
