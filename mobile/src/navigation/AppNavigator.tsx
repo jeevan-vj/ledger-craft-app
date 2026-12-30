@@ -8,7 +8,7 @@ import homeTabIcon from '../../assets/tabs/home.png';
 import React from 'react';
 import { Platform, type ImageSourcePropType } from 'react-native';
 import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, type NativeStackHeaderProps } from '@react-navigation/native-stack';
 import type { SFSymbol } from 'sf-symbols-typescript';
 import type { AppleIcon } from 'react-native-bottom-tabs';
 import type { CustomerStackParamList, HomeStackParamList, InvoiceStackParamList, MainTabParamList, MoreStackParamList } from './types';
@@ -16,6 +16,7 @@ import { SellNavigator } from './SellNavigator';
 import { useQuickSaleEnabled } from '@/features/sales/quickSalePreference';
 import { createDetailHeaderOptions, createFormHeaderOptions, createListHeaderOptions } from '@/theme/navigation';
 import { useTheme } from '@/theme';
+import { ScreenHeaderBar } from '@/components/ui/HeaderActions';
 import DashboardScreen from '@/screens/main/DashboardScreen';
 import AssistantScreen from '@/screens/assistant/AssistantScreen';
 import InvoiceListScreen from '@/screens/invoices/InvoiceListScreen';
@@ -66,6 +67,15 @@ function tabIcon(sfSymbol: SFSymbol, androidAsset: ImageSourcePropType) {
   return (): ImageSourcePropType | AppleIcon => Platform.OS === 'ios' ? { sfSymbol } : androidAsset;
 }
 
+/**
+ * First-render header for form screens that set their own `header` with setOptions.
+ * A custom header hides the native one, and an iOS modal remounts when that changes. The remount
+ * clears the screen's options, so the native header returns and the screen can remount forever.
+ */
+function renderInitialFormHeader({ options }: NativeStackHeaderProps) {
+  return <ScreenHeaderBar title={options.title ?? ''} />;
+}
+
 function HomeNavigator() {
   const { colors } = useTheme();
   const form = createFormHeaderOptions(colors);
@@ -79,12 +89,12 @@ function InvoiceNavigator() {
   return <InvoiceStack.Navigator screenOptions={list}>
     <InvoiceStack.Screen name="InvoiceList" component={InvoiceListScreen} options={{ title: 'Invoices' }} />
     <InvoiceStack.Screen name="InvoiceCreate" component={InvoiceCreateScreen} options={{ ...form, title: 'New invoice' }} />
-    <InvoiceStack.Screen name="InvoiceEdit" component={InvoiceCreateScreen} options={{ ...form, title: 'Edit invoice' }} />
+    <InvoiceStack.Screen name="InvoiceEdit" component={InvoiceCreateScreen} options={{ ...form, title: 'Edit invoice', header: renderInitialFormHeader }} />
     <InvoiceStack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} options={{ ...detail, title: 'Invoice' }} />
     <InvoiceStack.Screen name="QuoteList" component={QuoteListScreen} options={{ title: 'Quotes' }} />
     <InvoiceStack.Screen name="QuoteRequests" component={QuoteRequestsScreen} options={{ title: 'Quote requests' }} />
-    <InvoiceStack.Screen name="QuoteCreate" component={QuoteFormScreen} options={{ ...form, title: 'New quote' }} />
-    <InvoiceStack.Screen name="QuoteEdit" component={QuoteFormScreen} options={{ ...form, title: 'Edit quote' }} />
+    <InvoiceStack.Screen name="QuoteCreate" component={QuoteFormScreen} options={{ ...form, title: 'New quote', header: renderInitialFormHeader }} />
+    <InvoiceStack.Screen name="QuoteEdit" component={QuoteFormScreen} options={{ ...form, title: 'Edit quote', header: renderInitialFormHeader }} />
     <InvoiceStack.Screen name="QuoteDetail" component={QuoteDetailScreen} options={{ ...detail, title: 'Quote' }} />
     <InvoiceStack.Screen name="BusinessSettings" component={BusinessSettingsScreen} options={{ ...detail, title: 'Business' }} />
   </InvoiceStack.Navigator>;
