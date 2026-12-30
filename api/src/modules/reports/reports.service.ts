@@ -6,6 +6,7 @@ import { decimal, roundMoney } from '../invoices/money';
 import { buildFinancialReport } from './reports.engine';
 import { getLocalization } from '../currency/currency.repository';
 import { gstSettingsInTx } from '../tax/gst-settings';
+import { isGstClearing } from '../accounting/gst-settlement-types';
 import { localDateIn } from '../accounting/organisation-date';
 import * as repo from './reports.repository';
 
@@ -30,6 +31,7 @@ export async function financialReportInTx(tx: Database, organisationId: string, 
     const foreignIds = await repo.unconvertedForeignCurrencyDocumentReferences(tx, organisationId, query.baseCurrency);
     const excludedDocuments = new Set<string>();
     const taxRows = ledgerTaxRows.filter((row) => {
+      if (isGstClearing(row.referenceType)) return false;
       if (options?.gstExcludedJournalIds?.has(row.journalEntryId)) return false;
       if (!row.referenceId || !foreignIds.has(row.referenceId)) return true;
       if (row.accountNumber === '2150' || row.accountNumber === '2200') excludedDocuments.add(foreignIds.get(row.referenceId)!);

@@ -4,6 +4,7 @@ import { expenses } from '../../db/schema/expenses';
 import { invoices, lineItems } from '../../db/schema/invoices';
 import { bills, billLines } from '../../db/schema/purchases';
 import { creditNotes } from '../../db/schema/credit-notes';
+import { isGstClearing } from '../accounting/gst-settlement-types';
 import { decimal, roundMoney } from '../invoices/money';
 import { ledgerRows, type LedgerRow } from '../reports/reports.repository';
 import { allocateGstSettlements } from './gst-payments';
@@ -131,7 +132,7 @@ export async function gstSourceClassificationInTx(tx: Database, organisationId: 
   };
   const inPeriod = (date: string) => date >= period.from && date <= period.to;
   for (const group of groups.values()) {
-    const entry = group[0]; if (!inPeriod(entry.date)) continue;
+    const entry = group[0]; if (!inPeriod(entry.date) || isGstClearing(entry.referenceType)) continue;
     if (!['bill', 'bill_void', 'bill_restore', 'expense', 'expense_reversal', 'customs_gst', 'customs_gst_reversal'].includes(entry.referenceType ?? '')
       && decimal(groupTax(group, '2150')).compare(0) > 0) {
       unsupported('An unsupported or manual GST purchase source requires explicit eligible-gross classification review.');
