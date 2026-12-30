@@ -13,6 +13,7 @@ import {
   updateBankTransactionRequestSchema,
   updateBankMatchingRuleRequestSchema,
   markBankTransactionPersonalRequestSchema,
+  transferBankLineRequestSchema,
   undoBankTransactionReconciliationRequestSchema,
 } from '@ledgercraft/contracts';
 import { Hono } from 'hono';
@@ -21,6 +22,7 @@ import type { AppEnv } from '../../types';
 import { requireSession } from '../auth/require-session';
 import * as bankService from './bank.service';
 import * as actionService from '../reconciliation/reconciliation-actions.service';
+import { transferBankLineForUser } from '../reconciliation/bank-line-transfer.service';
 import * as ruleService from '../reconciliation/matching-rules.service';
 import { hashIdempotencyPayload, parseIdempotencyKey } from '../invoices/idempotency';
 
@@ -111,6 +113,12 @@ export function bankRoutes() {
       const { db, user } = await requireSession(c);
       const input = markBankTransactionPersonalRequestSchema.parse(await c.req.json());
       return c.json(await actionService.markPersonalForUser(db, user.id, c.req.param('id'), input), 201);
+    });
+
+    routes.post(`${prefix}/bank-transactions/:id/transfer`, async (c) => {
+      const { db, user } = await requireSession(c);
+      const input = transferBankLineRequestSchema.parse(await c.req.json());
+      return c.json(await transferBankLineForUser(db, user.id, c.req.param('id'), input), 201);
     });
 
     routes.post(`${prefix}/bank-transactions/:id/undo`, async (c) => {

@@ -265,6 +265,9 @@ export const bankingApi = {
   markPersonal(transactionId: string, notes?: string | null): Promise<BankReconciliationActionDto> {
     return bankingRequest(`/api/bank-transactions/${transactionId}/personal`, { method: 'POST', body: JSON.stringify(notes ? { notes } : {}) });
   },
+  transferLine(transactionId: string, otherAccountId: string): Promise<{ transferId: string; outcome: 'linked' | 'recorded' | 'replaced' }> {
+    return bankingRequest(`/api/bank-transactions/${transactionId}/transfer`, { method: 'POST', body: JSON.stringify({ otherAccountId }) });
+  },
   undoReconciliation(transactionId: string, input: { reason: string; reversalDate: string }): Promise<BankReconciliationActionDto> {
     return bankingRequest(`/api/bank-transactions/${transactionId}/undo`, { method: 'POST', body: JSON.stringify(input) });
   },
