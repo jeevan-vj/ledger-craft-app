@@ -8,7 +8,8 @@ import { HTTPException } from 'hono/http-exception';
 import type { Database } from '../../db/client';
 import { accounts } from '../../db/schema/accounts';
 import { and, eq } from 'drizzle-orm';
-import { BANK_HOLDING_ACCOUNT, postBalancedEntry, reversePosting, systemAccount, type PostingLine } from '../accounting/posting';
+import { BANK_HOLDING_ACCOUNT, GST_IRD_ACCOUNT, postBalancedEntry, reversePosting, systemAccount, type PostingLine } from '../accounting/posting';
+import { apiError } from '../../http-error';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as detailsRepo from '../bank/bank-details.repository';
 import * as bankRepo from '../bank/bank.repository';
@@ -25,6 +26,7 @@ async function requireTargetAccount(tx: Database, organisationId: string, id: st
   const [account] = await tx.select().from(accounts).where(and(eq(accounts.organisationId, organisationId), eq(accounts.id, id)));
   if (!account) throw new HTTPException(400, { message: 'Split account not found' });
   if (account.accountNumber === BANK_HOLDING_ACCOUNT) throw new HTTPException(400, { message: 'Choose the account this transaction belongs to, not Bank Items to Reconcile' });
+  if (['2150', '2200'].includes(account.accountNumber ?? '')) throw apiError(422, 'GST_ACCOUNT_NOT_ALLOWED', 'Coding a bank line here would change your GST return. For a payment to or refund from IRD, choose GST payment or refund. For a purchase, choose its expense account and include GST.');
   return account;
 }
 
@@ -156,12 +158,8 @@ export async function acceptSuggestionForUser(
   });
 }
 
-export async function markPersonalForUser(
-  db: Database,
-  userId: string,
-  transactionId: string,
-  _input: MarkBankTransactionPersonalRequest,
-) {
+/** Clears a whole bank line against one of our own accounts. */
+async function settleWholeLine(db: Database, userId: string, transactionId: string, to: { account: '3100' | typeof GST_IRD_ACCOUNT; actionType: 'personal' | 'accept'; label: string }) {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const transaction = await bankRepo.getTransaction(tx, ctx.organisationId, transactionId);
     if (!transaction) throw new HTTPException(404, { message: 'Bank transaction not found' });
@@ -171,22 +169,29 @@ export async function markPersonalForUser(
     if (!bank) throw new HTTPException(409, { message: 'Bank account not found' });
     await assertSupportedStatementBank(tx, ctx.organisationId, bank.currency);
     const generic = await bankLineContraAccount(tx, ctx, transaction);
-    const drawings = await systemAccount(tx, ctx, '3100');
+    const target = await systemAccount(tx, ctx, to.account);
     const actionId = crypto.randomUUID();
     const journalEntryId = await postBalancedEntry(tx, ctx, {
       date: transaction.transactionDate,
-      description: `Personal: ${transaction.description}`,
-      referenceType: 'bank_reconciliation_personal',
+      description: `${to.label}: ${transaction.description}`,
+      referenceType: `bank_reconciliation_${to.actionType}`,
       referenceId: actionId,
       lines: transaction.type === 'debit'
-        ? [{ accountId: drawings, description: transaction.description, debit: transaction.amount, credit: '0' }, { accountId: generic, description: transaction.description, debit: '0', credit: transaction.amount }]
-        : [{ accountId: generic, description: transaction.description, debit: transaction.amount, credit: '0' }, { accountId: drawings, description: transaction.description, debit: '0', credit: transaction.amount }],
+        ? [{ accountId: target, description: transaction.description, debit: transaction.amount, credit: '0' }, { accountId: generic, description: transaction.description, debit: '0', credit: transaction.amount }]
+        : [{ accountId: generic, description: transaction.description, debit: transaction.amount, credit: '0' }, { accountId: target, description: transaction.description, debit: '0', credit: transaction.amount }],
     });
-    await actionRepo.insertAction(tx, ctx, { id: actionId, transactionId, actionType: 'personal', journalEntryId });
+    await actionRepo.insertAction(tx, ctx, { id: actionId, transactionId, actionType: to.actionType, journalEntryId });
     await bankRepo.markTransactionReconciled(tx, ctx.organisationId, transactionId, true);
     return (await actionRepo.getActiveAction(tx, ctx.organisationId, transactionId))!;
   });
 }
+
+export const markPersonalForUser = (db: Database, userId: string, transactionId: string, _input: MarkBankTransactionPersonalRequest) =>
+  settleWholeLine(db, userId, transactionId, { account: '3100', actionType: 'personal', label: 'Personal' });
+
+/** A payment to, or refund from, IRD for GST already reported on a return. */
+export const settleGstForUser = (db: Database, userId: string, transactionId: string) =>
+  settleWholeLine(db, userId, transactionId, { account: GST_IRD_ACCOUNT, actionType: 'accept', label: 'GST with IRD' });
 
 export async function undoReconciliationForUser(
   db: Database,

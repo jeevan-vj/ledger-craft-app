@@ -61,6 +61,27 @@ it('shows no GST choice to an unregistered business', async () => {
   await waitFor(() => expect(bankReconciliationApi.accept).toHaveBeenCalledWith('row', expect.objectContaining({ splits: [{ accountId: 'motor', amount: '115.00' }] })));
 });
 
+it('records a GST refund from IRD on a money-in line', async () => {
+  vi.spyOn(businessProfileApi, 'get').mockResolvedValue(profile('registered'));
+  vi.spyOn(bankReconciliationApi, 'openInvoices').mockResolvedValue([]);
+  const settle = vi.spyOn(bankReconciliationApi, 'settleGst').mockResolvedValue({} as never);
+  const onChanged = vi.fn();
+  render(<MatchPanel transaction={{ ...transaction, type: 'credit' }} bankAccounts={[]} open onOpenChange={vi.fn()} onChanged={onChanged} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'GST refund from IRD' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(settle).toHaveBeenCalledWith('row');
+});
+
+it('keeps the GST accounts out of the account list', async () => {
+  vi.spyOn(businessProfileApi, 'get').mockResolvedValue(profile('registered'));
+  vi.spyOn(bankReconciliationApi, 'accounts').mockResolvedValue([motor, { ...drawings, id: 'gst', name: 'GST Collected on Sales', accountNumber: '2200' }]);
+  await open();
+  expect(screen.getByRole('button', { name: 'GST payment to IRD' })).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Remainder account' }), { key: 'ArrowDown' });
+  expect(await screen.findByRole('option', { name: 'Motor vehicle expenses' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'GST Collected on Sales' })).not.toBeInTheDocument();
+});
+
 it('works out GST the same way as the server', () => {
   expect(['115', '19.99', '0.01', '100', '1234.56'].map(gstInside)).toEqual(['15.00', '2.61', '0.00', '13.04', '161.03']);
 });

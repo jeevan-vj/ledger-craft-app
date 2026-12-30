@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { csvRow } from '@/lib/csv';
 import type { CSVParseResult } from '@/services/csvTransactionParser';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,6 +43,30 @@ export function ImportPreview({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Rows the server will skip because they are already stored. They cannot be
+  // unticked and are always sent, so it can count them against the stored rows.
+  const [alreadyImported, setAlreadyImported] = useState<Set<number>>(new Set());
+  const [checking, setChecking] = useState(true);
+  const [checkFailed, setCheckFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setChecking(true);
+    setCheckFailed(false);
+    transactionImportService.getExistingTransactions(bankAccount.id)
+      .then((existing) => {
+        if (current) setAlreadyImported(new Set(transactionImportService.detectDuplicates(parseResult.transactions, existing)));
+      })
+      .catch(() => { if (current) setCheckFailed(true); })
+      .finally(() => { if (current) setChecking(false); });
+    return () => { current = false; };
+  }, [bankAccount.id, parseResult.transactions]);
+
+  const isSelected = (index: number) => selectedTransactions.has(index) && !alreadyImported.has(index);
+  const newCount = parseResult.transactions.length - alreadyImported.size;
+  const selectedCount = parseResult.transactions.filter((_, index: number) => isSelected(index)).length;
+  const repeatedRows = (parseResult.duplicates ?? []).reduce((total, group) => total + group.indices.filter((index) => !alreadyImported.has(index)).length, 0);
+
   const handleTransactionToggle = (index: number) => {
     const newSelected = new Set(selectedTransactions);
     if (newSelected.has(index)) {
@@ -54,7 +78,7 @@ export function ImportPreview({
   };
 
   const handleSelectAll = () => {
-    if (selectedTransactions.size === parseResult.transactions.length) {
+    if (selectedCount === newCount) {
       setSelectedTransactions(new Set());
     } else {
       setSelectedTransactions(new Set(parseResult.transactions.map((_, index: number) => index)));
@@ -62,7 +86,7 @@ export function ImportPreview({
   };
 
   const handleImport = async () => {
-    if (selectedTransactions.size === 0) {
+    if (selectedCount === 0) {
       setError('Please select at least one transaction to import.');
       return;
     }
@@ -73,7 +97,7 @@ export function ImportPreview({
     try {
       // Prepare selected transactions for import
       const transactionsToImport = parseResult.transactions.filter(
-        (_, index: number) => selectedTransactions.has(index)
+        (_, index: number) => isSelected(index) || alreadyImported.has(index)
       );
 
       const csvData = prepareCsvDataForImport(transactionsToImport);
@@ -123,6 +147,9 @@ export function ImportPreview({
     });
   };
 
+  // Parsed amounts are always positive; the type says which way the money moved.
+  const signedAmount = (t: ImportedTransaction) => (t.type === 'debit' ? -Math.abs(t.amount) : t.amount);
+
   const getTransactionIcon = (amount: number) => {
     return amount >= 0 ? (
       <TrendingUp className="w-4 h-4 text-green-600" />
@@ -137,15 +164,15 @@ export function ImportPreview({
 
   const calculateSummary = () => {
     const selected = parseResult.transactions.filter(
-      (_, index: number) => selectedTransactions.has(index)
+      (_, index: number) => isSelected(index)
     );
 
     const totalCredit = selected
-      .filter((t: ImportedTransaction) => t.amount >= 0)
+      .filter((t: ImportedTransaction) => signedAmount(t) >= 0)
       .reduce((sum: number, t: ImportedTransaction) => sum + t.amount, 0);
 
     const totalDebit = selected
-      .filter((t: ImportedTransaction) => t.amount < 0)
+      .filter((t: ImportedTransaction) => signedAmount(t) < 0)
       .reduce((sum: number, t: ImportedTransaction) => sum + Math.abs(t.amount), 0);
 
     const netAmount = totalCredit - totalDebit;
@@ -229,7 +256,8 @@ export function ImportPreview({
             <div className="flex items-center gap-2">
               <Checkbox
                 id="select-all"
-                checked={selectedTransactions.size === parseResult.transactions.length}
+                checked={newCount > 0 && selectedCount === newCount}
+                disabled={newCount === 0}
                 onCheckedChange={handleSelectAll}
               />
               <label htmlFor="select-all" className="text-sm font-medium cursor-pointer">
@@ -245,24 +273,31 @@ export function ImportPreview({
                 <div
                   key={index}
                   className={`flex items-center gap-4 p-4 rounded-lg border ${
-                    selectedTransactions.has(index)
+                    isSelected(index)
                       ? 'border-primary bg-primary/5'
                       : 'border-border hover:bg-muted/50'
                   } transition-colors`}
                 >
                   <Checkbox
-                    checked={selectedTransactions.has(index)}
+                    aria-label={`Import ${transaction.description}`}
+                    checked={isSelected(index)}
+                    disabled={alreadyImported.has(index)}
                     onCheckedChange={() => handleTransactionToggle(index)}
                   />
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          {getTransactionIcon(transaction.amount)}
-                          <span className="font-medium truncate">
-                            {transaction.description}
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span className="shrink-0">{getTransactionIcon(signedAmount(transaction))}</span>
+                            <span className="min-w-0 break-words">{transaction.description}</span>
                           </span>
+                          {alreadyImported.has(index) && (
+                            <Badge variant="outline" className="shrink-0 text-xs">
+                              Already imported
+                            </Badge>
+                          )}
                           {transaction.category && (
                             <Badge variant="secondary" className="text-xs">
                               {transaction.category}
@@ -291,8 +326,8 @@ export function ImportPreview({
                       </div>
 
                       <div className="text-right">
-                        <div className={`text-lg font-semibold ${getAmountColor(transaction.amount)}`}>
-                          {formatAmount(transaction.amount)}
+                        <div className={`text-lg font-semibold ${getAmountColor(signedAmount(transaction))}`}>
+                          {formatAmount(signedAmount(transaction))}
                         </div>
 
                         {transaction.balance !== undefined && (
@@ -318,12 +353,29 @@ export function ImportPreview({
       </Card>
 
       {/* Warnings and Information */}
-      {(parseResult.duplicates?.length ?? 0) > 0 && (
+      {alreadyImported.size > 0 && (
+        <Alert>
+          <CheckCircle className="h-4 w-4" />
+          <AlertDescription>
+            {alreadyImported.size === 1 ? '1 row is' : `${alreadyImported.size} rows are`} already imported and will be skipped.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {repeatedRows > 1 && (
         <Alert>
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription>
-            {parseResult.duplicates?.length ?? 0} potential duplicate transactions were found.
-            These will be automatically skipped during import to prevent duplicates.
+            {repeatedRows} rows in this file look the same as another row. All of them will be imported. Untick any that are not real transactions.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {checkFailed && (
+        <Alert>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>
+            Could not check which rows are already imported. They will still be skipped when you import.
           </AlertDescription>
         </Alert>
       )}
@@ -341,7 +393,7 @@ export function ImportPreview({
         <CardContent className="pt-6">
           <div className="space-y-2 text-sm text-muted-foreground">
             <p>• Transactions will be automatically categorized based on merchant and description</p>
-            <p>• Duplicate transactions will be skipped to prevent double entries</p>
+            <p>• Rows already imported into this account will be skipped</p>
             <p>• You can review and edit imported transactions later in the Bank Accounts section</p>
           </div>
         </CardContent>
@@ -355,7 +407,7 @@ export function ImportPreview({
 
         <Button
           onClick={handleImport}
-          disabled={selectedTransactions.size === 0 || loading}
+          disabled={selectedCount === 0 || loading || checking}
           className="flex items-center gap-2"
         >
           {loading ? (
@@ -366,7 +418,7 @@ export function ImportPreview({
           ) : (
             <>
               <Upload className="w-4 h-4" />
-              Import {selectedTransactions.size} Transactions
+              {checking ? 'Checking for duplicates…' : `Import ${selectedCount} Transactions`}
             </>
           )}
         </Button>

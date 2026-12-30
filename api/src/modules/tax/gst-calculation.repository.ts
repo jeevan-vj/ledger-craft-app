@@ -7,6 +7,7 @@ import { expenses } from '../../db/schema/expenses';
 import { payments } from '../../db/schema/payments';
 import { bills, billPayments } from '../../db/schema/purchases';
 import { creditNotes, creditNoteRefunds } from '../../db/schema/credit-notes';
+import { isGstClearing } from '../accounting/gst-settlement-types';
 
 const documentTypes = new Set(['invoice', 'invoice_cancellation', 'invoice_restore', 'bill', 'bill_void', 'bill_restore', 'expense', 'expense_reversal', 'credit_note', 'credit_note_reversal']);
 const settlementTypes = new Set(['invoice_payment', 'payment_reversal', 'bill_payment', 'bill_payment_reversal', 'credit_note_refund', 'credit_note_refund_reversal']);
@@ -21,7 +22,7 @@ export async function gstCalculationSources(tx: Database, organisationId: string
     .innerJoin(accounts, and(eq(accounts.id, journalEntryLines.accountId), eq(accounts.organisationId, organisationId)))
     .where(and(eq(journalEntryLines.organisationId, organisationId), lte(journalEntries.entryDate, through), inArray(journalEntries.status, ['posted', 'reversed'])));
   const taxEntries = new Set(lines.filter(row => ['2150', '2200'].includes(row.accountNumber ?? '')).map(row => row.journalId));
-  const eligibleEntries = entries.filter(row => taxEntries.has(row.id) || documentTypes.has(row.referenceType ?? '') || settlementTypes.has(row.referenceType ?? ''));
+  const eligibleEntries = entries.filter(row => !isGstClearing(row.referenceType) && (taxEntries.has(row.id) || documentTypes.has(row.referenceType ?? '') || settlementTypes.has(row.referenceType ?? '')));
   const entryIds = new Set(eligibleEntries.map(row => row.id));
   const sources: GstCalculationSource[] = [
     ...eligibleEntries.map(({ id, date, ...values }) => ({ type: 'journals' as const, id, date, values })),
