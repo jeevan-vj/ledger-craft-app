@@ -28,6 +28,9 @@ it('shows posted ledger balances instead of stale account snapshots', async () =
   expect(await within(row).findByText('1,400.00')).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Posted ledger balance (NZD)' })).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Current Balance' })).not.toBeInTheDocument();
+  // One day, so income and costs are for the current financial year only.
+  const query = vi.mocked(reportsApi.financial).mock.calls[0][0];
+  expect(query.from).toBe(query.to);
 });
 
 it('shows an unavailable balance rather than pretending a failed ledger load is zero', async () => {

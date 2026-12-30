@@ -1,5 +1,5 @@
 import type { FinancialReportQuery, FinancialReportResponse } from '@ledgercraft/contracts';
-import { financialReportResponseSchema, reportColumnPeriods } from '@ledgercraft/contracts';
+import { financialReportResponseSchema, reportColumnPeriods, RETAINED_EARNINGS_ROW_ID } from '@ledgercraft/contracts';
 import { decimal, roundMoney } from '../invoices/money';
 import type { LedgerRow } from './reports.repository';
 
@@ -42,6 +42,19 @@ function accountRows(rows: LedgerRow[]) {
   })).sort((a, b) => (a.accountNumber ?? '').localeCompare(b.accountNumber ?? '') || a.accountName.localeCompare(b.accountName));
 }
 
+/** Income and costs start each financial year at zero, so what they made in
+ * earlier years opens as retained earnings. The year is the one containing the
+ * report's first day. Nothing is posted: this only changes the presentation. */
+function openFinancialYear(openingRows: LedgerRow[], yearStart: string | undefined) {
+  const isEarlierYear = (row: LedgerRow) => yearStart !== undefined && row.date < yearStart && ['revenue', 'expense'].includes(row.accountClass);
+  const earlier = openingRows.filter(isEarlierYear);
+  return {
+    opening: aggregate(openingRows.filter((row) => !isEarlierYear(row))),
+    reset: earlier.length > 0,
+    retained: earlier.reduce((sum, row) => sum.add(row.credit).sub(row.debit), zero()),
+  };
+}
+
 export function buildAging(rows: DocumentRow[], asOf: string, control?: ReturnType<typeof decimal>) {
   const result = { total: zero(), current: zero(), days1To30: zero(), days31To60: zero(), days61To90: zero(), over90: zero(), items: [] as Array<Record<string, unknown>> };
   const end = Date.parse(`${asOf}T00:00:00Z`);
@@ -61,9 +74,10 @@ function summary(rows: DocumentRow[]) {
   return { subtotal: money(totals.subtotal), tax: money(totals.tax), total: money(totals.total), paid: money(totals.paid), outstanding: money(totals.outstanding) };
 }
 
-export function buildFinancialReport(input: { query: FinancialReportQuery; periodRows: LedgerRow[]; openingRows: LedgerRow[]; taxRows?: LedgerRow[]; foreignCurrencyGstDocuments?: number; cashWarnings?:string[]; cashFlowGroups?: Record<string, string>; receivables: DocumentRow[]; payables: DocumentRow[]; comparison?: { rows: LedgerRow[]; from: string; to: string } }): FinancialReportResponse {
+export function buildFinancialReport(input: { query: FinancialReportQuery; financialYear?: { from: string; to: string }; periodRows: LedgerRow[]; openingRows: LedgerRow[]; taxRows?: LedgerRow[]; foreignCurrencyGstDocuments?: number; cashWarnings?:string[]; cashFlowGroups?: Record<string, string>; receivables: DocumentRow[]; payables: DocumentRow[]; comparison?: { rows: LedgerRow[]; from: string; to: string } }): FinancialReportResponse {
   const { query, periodRows, openingRows } = input;
-  const period = aggregate(periodRows); const opening = aggregate(openingRows);
+  const period = aggregate(periodRows);
+  const { opening, reset, retained } = openFinancialYear(openingRows, input.financialYear?.from);
   const rows = accountRows(periodRows);
   const trialRows = [...new Set([...period.keys(), ...opening.keys()])].map((id) => {
     const current = period.get(id); const prior = opening.get(id); const source = current?.source ?? prior!.source;
@@ -76,6 +90,16 @@ export function buildFinancialReport(input: { query: FinancialReportQuery; perio
       debit: money(current?.debit ?? zero()), credit: money(current?.credit ?? zero()),
       balance: money(closing), closingDebit: closingSides.debit, closingCredit: closingSides.credit };
   });
+  // An account filter asks for named accounts only, so the worked-out row stays out.
+  if (retained.compare(0) !== 0 && !query.accountIds?.length) {
+    const sides = balanceSides('credit', retained);
+    trialRows.push({ accountId: RETAINED_EARNINGS_ROW_ID, accountNumber: null, accountName: 'Retained earnings (earlier years)', accountClass: 'equity',
+      openingDebit: sides.debit, openingCredit: sides.credit, debit: '0.00', credit: '0.00', balance: money(retained), closingDebit: sides.debit, closingCredit: sides.credit });
+  }
+  const trialNotes = [
+    ...(reset ? [`Income and expenses start from zero on ${input.financialYear!.from}, the start of the financial year.${query.accountIds?.length ? '' : ' Earlier profit or loss is in retained earnings.'}`] : []),
+    ...(input.financialYear && query.to > input.financialYear.to ? [`These dates cross a year end, so closing income and expenses cover more than one financial year, from ${input.financialYear.from}.`] : []),
+  ];
   const totalDebits = periodRows.reduce((sum, row) => sum.add(row.debit), zero()); const totalCredits = periodRows.reduce((sum, row) => sum.add(row.credit), zero());
   const revenue = rows.filter((row) => row.accountClass === 'revenue').reduce((sum, row) => sum.add(row.balance), zero());
   const expenses = rows.filter((row) => row.accountClass === 'expense').reduce((sum, row) => sum.add(row.balance), zero()); const netIncome = revenue.sub(expenses);
@@ -134,7 +158,7 @@ export function buildFinancialReport(input: { query: FinancialReportQuery; perio
   return financialReportResponseSchema.parse({
     ...(columns ? { columns } : {}),
     meta: { from: query.from, to: query.to, basis: query.basis, baseCurrency: query.baseCurrency, generatedAt: new Date().toISOString(), ...(input.cashWarnings?.length?{warnings:input.cashWarnings}:{}), ...(query.basis==='cash'?{cashRecognition:'settled-source-components-v1'}:{}) },
-    trialBalance: { rows: trialRows, totalDebits: money(totalDebits), totalCredits: money(totalCredits), closingDebits: money(trialRows.reduce((sum, row) => sum.add(row.closingDebit), zero())), closingCredits: money(trialRows.reduce((sum, row) => sum.add(row.closingCredit), zero())), balanced: totalDebits.compare(totalCredits) === 0 },
+    trialBalance: { ...(trialNotes.length ? { notes: trialNotes } : {}), rows: trialRows, totalDebits: money(totalDebits), totalCredits: money(totalCredits), closingDebits: money(trialRows.reduce((sum, row) => sum.add(row.closingDebit), zero())), closingCredits: money(trialRows.reduce((sum, row) => sum.add(row.closingCredit), zero())), balanced: totalDebits.compare(totalCredits) === 0 },
     profitLoss: { rows: rows.filter((row) => row.accountClass === 'revenue' || row.accountClass === 'expense'), revenue: money(revenue), expenses: money(expenses), netIncome: money(netIncome) },
     balanceSheet: { rows: accountRows([...openingRows, ...periodRows]).filter((row) => ['asset', 'liability', 'equity'].includes(row.accountClass)), assets: money(assets), liabilities: money(liabilities), equity: money(equity), accumulatedEarnings: money(cumulativeIncome), balanced: assets.compare(liabilities.add(equity)) === 0 },
     cashFlow: { rows: accountRows(cashRows), openingCash: money(openingCash), inflows: money(inflows), outflows: money(outflows), netCashFlow: money(inflows.sub(outflows)), closingCash: money(openingCash.add(inflows).sub(outflows)) },

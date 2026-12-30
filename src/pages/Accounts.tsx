@@ -38,7 +38,7 @@ export default function AccountsPage() {
   const queryClient = useQueryClient();
   const balances = useQuery({
     queryKey: ['reports', 'account-balances', date],
-    queryFn: () => reportsApi.financial({ from: date.slice(0, 4) + '-01-01', to: date, basis: 'accrual', baseCurrency: 'NZD' }),
+    queryFn: () => reportsApi.financial({ from: date, to: date, basis: 'accrual', baseCurrency: 'NZD' }),
   });
   const posted = new Map(balances.data?.trialBalance.rows.map((row) => [row.accountId, row.balance]) ?? []);
   const [bankLinkOpen,setBankLinkOpen] = useState(false);
