@@ -102,6 +102,7 @@ export function toCreatePaymentRequest(payment: ClientPaymentRequest): CreatePay
     paymentDate: payment.paymentDate,
     referenceNumber: payment.referenceNumber ?? null,
     notes: payment.notes ?? null,
+    ...(payment.bankAccountId ? { bankAccountId: payment.bankAccountId } : {}),
     ...(payment.exchangeRateId ? { exchangeRateId: payment.exchangeRateId } : {}),
   };
 }

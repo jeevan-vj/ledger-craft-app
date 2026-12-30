@@ -36,10 +36,29 @@ export const createPaymentRequestSchema = z
     amount: positiveAmountAtMostTwoDecimals,
     paymentDate: z.string().min(1),
     exchangeRateId: z.string().uuid().optional(),
+    /** The bank, cash or till account the money went into. Left out, the server uses `defaultReceivingAccount`. */
+    bankAccountId: z.string().uuid().optional(),
     referenceNumber: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
   })
   .strict();
+
+const TILL_NAME = /\btill\b|\bpetty cash\b|\bcash (?:on hand|drawer|box|tin|float|register)\b|^cash$/i;
+
+type ReceivingAccount = { id: string; accountName: string; accountType: string; isActive: boolean };
+
+/**
+ * Where a payment goes when nobody chose: cash goes to the till, if exactly one
+ * active account is named like one; anything else goes to the company's default
+ * account, then the first active account. The form and the server share this, so
+ * the account shown is the account posted.
+ */
+export function defaultReceivingAccount<T extends ReceivingAccount>(accounts: T[], defaultAccountId: string | null, method: string): T | undefined {
+  const active = accounts.filter((account) => account.isActive);
+  const tills = method === 'cash' ? active.filter((account) => account.accountType !== 'credit_card' && TILL_NAME.test(account.accountName.trim())) : [];
+  if (tills.length === 1) return tills[0];
+  return active.find((account) => account.id === defaultAccountId) ?? active[0];
+}
 
 export const paymentListResponseSchema = z.object({
   payments: z.array(paymentSchema),

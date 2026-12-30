@@ -20,6 +20,8 @@ import { format } from 'date-fns';
 import { InvoicePaymentRecoveryPanel, type InvoiceRecoveryState } from '@/components/accounting/InvoicePaymentRecoveryPanel';
 import { SettlementRatePicker, foreignCurrency } from '@/components/accounting/SettlementRatePicker';
 import { halfPaymentAmount } from '@/features/payments/halfPaymentAmount';
+import { useReceivingAccount } from '@/features/payments/useReceivingAccount';
+import { ReceivingAccountField } from '@/components/payment/ReceivingAccountField';
 import { Invoice } from '@/types';
 import { CreatePaymentRequest } from '@/types/payment';
 import { formatCurrency, formatDate } from '@/utils/invoiceUtils';
@@ -119,6 +121,7 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
 
   const watchedAmount = form.watch('amount') || 0;
   const watchedMethod = form.watch('paymentMethod');
+  const receiving = useReceivingAccount(watchedMethod);
   const selectedMethod = paymentMethods.find(m => m.value === watchedMethod);
   
   const isPartialPayment = watchedAmount > 0 && watchedAmount < balance;
@@ -141,11 +144,12 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
       referenceNumber: formData.referenceNumber,
       notes: formData.notes,
       generateReceipt: formData.generateReceipt,
+      ...(receiving.selected ? { bankAccountId: receiving.selected.id } : {}),
       ...(isForeign ? { exchangeRateId } : {})
     };
     
     setSubmitting(true); setSubmitError('');
-    try { await onPaymentRecord(paymentRequest); onOpenChange(false); setStep('capture'); setFormData(null); form.reset(); }
+    try { await onPaymentRecord(paymentRequest); onOpenChange(false); setStep('capture'); setFormData(null); form.reset(); receiving.reset(); }
     catch (caught) { setSubmitError(caught instanceof Error ? caught.message : 'Payment result is uncertain. Recover the original request.'); setRecoveryVersion((value) => value + 1); }
     finally { setSubmitting(false); }
   };
@@ -160,6 +164,7 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
     setStep('capture');
     setFormData(null);
     form.reset();
+    receiving.reset();
   };
 
   return (
@@ -333,6 +338,8 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
                   )}
                 </div>
 
+                <ReceivingAccountField state={receiving} />
+
                 {/* Payment Date */}
                 <div className="space-y-2">
                   <Label>Payment Date *</Label>
@@ -454,7 +461,7 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
               </Button>
               <Button
                 type="submit"
-                disabled={isLoading || !form.formState.isValid || (isForeign && !exchangeRateId)}
+                disabled={isLoading || !form.formState.isValid || receiving.status === 'loading' || (isForeign && !exchangeRateId)}
                 className="flex-1 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800"
               >
                 Review Payment →
@@ -492,6 +499,12 @@ export function PaymentCaptureModal({ // NOSONAR -- legacy form orchestration pr
                       {paymentMethods.find(m => m.value === formData?.paymentMethod)?.label}
                     </p>
                   </div>
+                  {receiving.selected && (
+                    <div>
+                      <Label className="text-muted-foreground">Paid into</Label>
+                      <p className="font-medium">{receiving.selected.accountName}</p>
+                    </div>
+                  )}
                   <div>
                     <Label className="text-muted-foreground">Payment Date</Label>
                     <p className="font-medium">

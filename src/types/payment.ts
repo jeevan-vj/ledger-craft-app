@@ -236,6 +236,8 @@ export interface AccountBalanceSummary {
 // API request/response types
 export interface CreatePaymentRequest {
   exchangeRateId?: string | null;
+  /** The bank or till account the money went into. */
+  bankAccountId?: string;
   invoiceId: string;
   paymentMethod: Payment['paymentMethod'];
   amount: number;

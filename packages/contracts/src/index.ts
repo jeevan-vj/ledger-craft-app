@@ -342,6 +342,7 @@ export {
 } from './expense';
 
 export {
+  defaultReceivingAccount,
   accountListResponseSchema,
   accountSchema,
   createAccountRequestSchema,

@@ -44,6 +44,13 @@ describe('durable actor-bound invoice payment recovery', () => {
     expect(posted.size).toBe(1); expect(mocks.create.mock.calls[1]).toEqual(mocks.create.mock.calls[0]);
     expect(await remounted.readPendingInvoicePayment(invoiceId)).toBeUndefined();
   });
+  it('resumes into the account that was chosen', async () => {
+    const bankAccountId = '33333333-3333-4333-8333-333333333333';
+    mocks.create.mockRejectedValueOnce(new TypeError('Network response lost'));
+    await expect(createRecoverableInvoicePayment({ ...input, bankAccountId })).rejects.toThrow('Network response');
+    await resumePendingInvoicePayment(invoiceId);
+    expect(mocks.create.mock.calls.map(([body]) => body.bankAccountId)).toEqual([bankAccountId, bankAccountId]);
+  });
   it('never replaces an uncertain intent with edited amount, date, method, rate or receipt preference', async () => {
     const saved = await uncertainPayment();
     for (const changed of [{ amount: 25 }, { paymentDate: '2026-11-07' }, { paymentMethod: 'cash' as const }, { exchangeRateId: crypto.randomUUID() }, { generateReceipt: false }]) await expect(createRecoverableInvoicePayment({ ...input, ...changed })).rejects.toThrow(/saved|pending|original/i);
