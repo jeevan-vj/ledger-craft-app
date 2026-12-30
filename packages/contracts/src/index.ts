@@ -426,6 +426,8 @@ export {
   reconciliationSessionListResponseSchema,
   reconciliationSessionSchema,
   reconciliationSummarySchema,
+  transferBankLineRequestSchema,
+  transferBankLineResponseSchema,
   undoBankTransactionReconciliationRequestSchema,
   updateBankMatchingRuleRequestSchema,
   type AcceptBankTransactionSuggestionRequest,
@@ -445,6 +447,8 @@ export {
   type ReconciliationSummaryDto,
   type CreateBankMatchingRuleRequest,
   type MarkBankTransactionPersonalRequest,
+  type TransferBankLineRequest,
+  type TransferBankLineResponse,
   type UndoBankTransactionReconciliationRequest,
   type UpdateBankMatchingRuleRequest,
 } from './reconciliation';

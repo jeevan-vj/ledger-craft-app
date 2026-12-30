@@ -15,7 +15,6 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { bankApi } from '@/features/bank/api/bankApi';
 import { bankReconciliationApi, cents, isRecordedSuggestion, moneyFromCents } from '../api/bankReconciliationApi';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
 import type { BusinessProfile } from '@/types';
@@ -66,6 +65,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
     setBankFee('');
     setSearch('');
     setShowTransfer(false);
+    setTransferAccountId('');
     setShowUndo(false);
   };
 
@@ -221,17 +221,10 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
     if (!transferAccountId) return;
     setSaving(true);
     try {
-      const sourceAccountId = transaction.type === 'debit' ? transaction.bankAccountId : transferAccountId;
-      const destinationAccountId = transaction.type === 'credit' ? transaction.bankAccountId : transferAccountId;
-      await bankApi.createTransfer({
-        sourceAccountId,
-        destinationAccountId,
-        transactionDate: transaction.transactionDate,
-        amount: transaction.amount,
-        description: transaction.description,
-        reference: transaction.reference,
-      }, crypto.randomUUID());
-      toast.success('Transfer recorded');
+      const { outcome } = await bankReconciliationApi.transfer(transaction.id, transferAccountId);
+      toast.success(outcome === 'recorded'
+        ? 'Transfer recorded. When you import the other account, choose Transfer on its line to link it.'
+        : 'Transfer linked to the other account');
       await onChanged();
       onOpenChange(false);
     } catch (error) {
@@ -273,7 +266,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
         {loading ? <div className="flex flex-1 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /><span className="sr-only">Loading matching options</span></div> : transaction.isReconciled ? (
           <div className="flex-1 space-y-6 overflow-y-auto p-6">
             <div className="rounded-2xl bg-success/10 p-5">
-              <div className="flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-success" /><div><p className="font-semibold">Reconciled</p><p className="text-sm text-muted-foreground">Undo is available only for matches and personal transactions made by this workflow.</p></div></div>
+              <div className="flex items-center gap-3"><ShieldCheck className="h-5 w-5 text-success" /><div><p className="font-semibold">Reconciled</p><p className="text-sm text-muted-foreground">You can undo matches, transfers and personal transactions made here. Undoing a transfer reopens its lines.</p></div></div>
             </div>
             {!showUndo ? <Button variant="outline" className="gap-2" onClick={() => setShowUndo(true)}><RotateCcw className="h-4 w-4" />Undo reconciliation</Button> : (
               <div className="space-y-3 rounded-2xl bg-muted/50 p-4"><Label htmlFor="undo-reason">Reason</Label><Input id="undo-reason" value={undoReason} onChange={(event) => setUndoReason(event.target.value)} /><Button variant="destructive" disabled={saving || undoReason.trim().length < 3} onClick={undo}>{saving ? 'Undoing…' : 'Confirm undo'}</Button></div>
@@ -307,7 +300,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
                   {bankFee && <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2 text-sm"><span>Bank fee adjustment</span><span className="flex items-center gap-3 font-medium tabular-nums">{money(bankFee, currency)}<button type="button" aria-label="Remove bank fee" onClick={() => setBankFee('')}><Trash2 className="h-4 w-4" /></button></span></div>}
                 </section>
 
-                <section className="space-y-3 border-t border-border pt-6"><h3 className="font-semibold">Other actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="gap-2" onClick={markPersonal} disabled={saving}><UserRound className="h-4 w-4" />Mark personal</Button><Button variant="outline" size="sm" className="gap-2" onClick={() => setShowTransfer((value) => !value)}><ArrowRightLeft className="h-4 w-4" />Transfer</Button></div>{showTransfer && <div className="grid gap-3 rounded-2xl bg-muted/50 p-4 sm:grid-cols-[1fr_auto]"><Select value={transferAccountId} onValueChange={setTransferAccountId}><SelectTrigger aria-label="Other bank account"><SelectValue placeholder="Choose the other bank account" /></SelectTrigger><SelectContent>{bankAccounts.filter((account) => account.isActive && account.id !== transaction.bankAccountId).map((account) => <SelectItem key={account.id} value={account.id}>{account.accountName}</SelectItem>)}</SelectContent></Select><Button onClick={createTransfer} disabled={!transferAccountId || saving}>Record transfer</Button></div>}</section>
+                <section className="space-y-3 border-t border-border pt-6"><h3 className="font-semibold">Other actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="gap-2" onClick={markPersonal} disabled={saving}><UserRound className="h-4 w-4" />Mark personal</Button><Button variant="outline" size="sm" className="gap-2" onClick={() => setShowTransfer((value) => !value)}><ArrowRightLeft className="h-4 w-4" />Transfer</Button></div>{showTransfer && <div className="grid gap-3 rounded-2xl bg-muted/50 p-4 sm:grid-cols-[1fr_auto]"><p className="text-sm text-muted-foreground sm:col-span-2">If the matching line is already imported on the other account, both are reconciled together.</p><Select value={transferAccountId} onValueChange={setTransferAccountId}><SelectTrigger aria-label="Other bank account"><SelectValue placeholder="Choose the other bank account" /></SelectTrigger><SelectContent>{bankAccounts.filter((account) => account.isActive && account.id !== transaction.bankAccountId).map((account) => <SelectItem key={account.id} value={account.id}>{account.accountName}</SelectItem>)}</SelectContent></Select><Button onClick={createTransfer} disabled={!transferAccountId || saving}>Record transfer</Button></div>}</section>
               </div>
             </ScrollArea>
 

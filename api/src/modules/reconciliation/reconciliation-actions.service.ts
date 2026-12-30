@@ -17,6 +17,7 @@ import * as paymentsService from '../payments/payments.service';
 import * as purchasesService from '../purchases/purchases.service';
 import * as actionRepo from './reconciliation-actions.repository';
 import { codeSplitWithGst, undoCodedExpenses } from './bank-line-gst';
+import { undoTransferInTx } from './bank-line-transfer.service';
 import { assertSupportedStatementBank } from '../currency/currency.service';
 import { bankLineContraAccount, hasCompletedStatement, rejectTransactionMatches } from './existing-posting.repository';
 
@@ -201,6 +202,7 @@ export async function undoReconciliationForUser(
     if (await hasCompletedStatement(tx, ctx.organisationId, transaction.bankAccountId, transaction.transactionDate)) {
       throw new HTTPException(409, { message: 'Completed bank reconciliation cannot be undone' });
     }
+    if (transaction.transferId) return undoTransferInTx(tx, ctx, transaction, action, input);
     for (const item of await actionRepo.listActionItems(tx, ctx.organisationId, action.id)) {
       if (item.paymentId) await paymentsService.reversePaymentInTx(tx, ctx, item.paymentId, input, { skipPosting: true });
       if (item.billPaymentId) {

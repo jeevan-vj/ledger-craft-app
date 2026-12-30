@@ -226,6 +226,19 @@ export const markBankTransactionPersonalRequestSchema = z.object({
   notes: z.string().trim().min(1).max(1000).nullable().optional(),
 }).strict();
 
+export const transferBankLineRequestSchema = z.object({ otherAccountId: z.string().uuid() }).strict();
+
+/** linked: both imported lines joined. recorded: the other side was added until
+ * its statement is imported. replaced: this line took over a recorded side. */
+export const transferBankLineResponseSchema = z.object({
+  transactionId: z.string().uuid(),
+  transferId: z.string().uuid(),
+  outcome: z.enum(['linked', 'recorded', 'replaced']),
+  otherTransactionId: z.string().uuid().nullable(),
+});
+export type TransferBankLineRequest = z.infer<typeof transferBankLineRequestSchema>;
+export type TransferBankLineResponse = z.infer<typeof transferBankLineResponseSchema>;
+
 export const bankReconciliationActionSchema = z.object({
   id: z.string().uuid(),
   transactionId: z.string().uuid(),
