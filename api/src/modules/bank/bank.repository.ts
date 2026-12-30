@@ -364,24 +364,27 @@ export async function importTransactions(
   ctx: { organisationId: string; userId: string },
   input: ImportBankTransactionsRequest,
 ): Promise<{ imported: BankTransactionDto[]; duplicatesSkipped: number }> {
-  const existing = await listTransactions(tx, ctx.organisationId, { bankAccountId: input.bankAccountId });
-  const skip = input.skipDuplicates !== false;
+  // Each stored row accounts for one row of the file. A file can hold genuine
+  // identical payments, so rows are never compared with others from this import.
+  const identity = (row: { transactionDate: string; description: string; type: string }, amount: string) =>
+    JSON.stringify([row.transactionDate, row.description, row.type, amount]);
+  const alreadyStored = new Map<string, number>();
+  if (input.skipDuplicates !== false) {
+    for (const row of await listTransactions(tx, ctx.organisationId, { bankAccountId: input.bankAccountId })) {
+      const key = identity(row, row.amount);
+      alreadyStored.set(key, (alreadyStored.get(key) ?? 0) + 1);
+    }
+  }
   const imported: BankTransactionDto[] = [];
   let duplicatesSkipped = 0;
   const dates: string[] = [];
 
   for (const row of input.transactions) {
     const amount = roundMoney(row.amount);
-    const isDup =
-      skip &&
-      existing.some(
-        (item) =>
-          item.transactionDate === row.transactionDate &&
-          item.description === row.description &&
-          item.type === row.type &&
-          item.amount === amount,
-      );
-    if (isDup) {
+    const key = identity(row, amount);
+    const stored = alreadyStored.get(key) ?? 0;
+    if (stored > 0) {
+      alreadyStored.set(key, stored - 1);
       duplicatesSkipped += 1;
       continue;
     }
@@ -404,9 +407,7 @@ export async function importTransactions(
       })
       .returning();
     if (!saved) throw new Error('Failed to insert bank transaction');
-    const dto = toTxDto(saved);
-    imported.push(dto);
-    existing.push(dto);
+    imported.push(toTxDto(saved));
     dates.push(row.transactionDate);
   }
 

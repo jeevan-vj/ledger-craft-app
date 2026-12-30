@@ -276,11 +276,14 @@ export const transactionImportService = {
   ): number[] {
     const duplicateIndices: number[] = [];
     const { fuzzyMatch = false, dateToleranceDays = 0 } = options;
+    // Each stored row accounts for one imported row, so genuine identical
+    // payments in one file are kept. The server counts them the same way.
+    const unclaimed = [...existingTransactions];
 
     for (let i = 0; i < importedTransactions.length; i++) {
       const imported = importedTransactions[i];
       
-      const isDuplicate = existingTransactions.some(existing => {
+      const match = unclaimed.findIndex(existing => {
         // Check date match (with tolerance if specified)
         const importedDate = new Date(imported.date);
         const existingDate = new Date(existing.transactionDate);
@@ -291,7 +294,7 @@ export const transactionImportService = {
         }
 
         // Check amount match (exact)
-        if (Math.abs(imported.amount - existing.amount) > 0.01) {
+        if (Math.round(imported.amount * 100) !== Math.round(existing.amount * 100)) {
           return false;
         }
 
@@ -304,11 +307,12 @@ export const transactionImportService = {
         if (fuzzyMatch) {
           return this.fuzzyDescriptionMatch(imported.description, existing.description);
         } else {
-          return imported.description.trim().toLowerCase() === existing.description.trim().toLowerCase();
+          return imported.description === existing.description;
         }
       });
 
-      if (isDuplicate) {
+      if (match !== -1) {
+        unclaimed.splice(match, 1);
         duplicateIndices.push(i);
       }
     }

@@ -16,12 +16,15 @@ function rows(csv: string): string[][] {
 }
 export const statementCsvColumns = (csv: string) => (rows(csv)[0] ?? []).map(value => value.replace(/^\ufeff/, ''));
 const encode = (values: string[]) => values.map(v => `"${v.replace(/"/g, '""')}"`).join(',');
-const identity = (t: StatementTransactionInput) => JSON.stringify([t.transactionDate, t.description, t.amount.replace(/^0+(?=\d)/, '').replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1'), t.type, t.reference ?? '']);
+/** Matches how the server recognises a stored row. */
+const identity = (t: StatementTransactionInput) => JSON.stringify([t.transactionDate, t.description, t.amount.replace(/^0+(?=\d)/, '').replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1'), t.type]);
 export function previewMappedStatement(csv: string, mapping: StatementMapping, existing: StatementTransactionInput[] = []) {
   const all = rows(csv); const headers = statementCsvColumns(csv);
   if (!mapping.date || !mapping.description || (!mapping.amount && !mapping.debit && !mapping.credit)) throw new Error('Map date, description, and amount or debit/credit columns.');
   const at = (row: string[], field?: string) => field ? row[headers.indexOf(field)] ?? '' : '';
-  const seen = new Set(existing.map(identity)); const valid: StatementTransactionInput[] = []; const errors: { row: number; message: string }[] = []; const duplicates: number[] = [];
+  // Each stored row accounts for one row of the file, so genuine identical payments are kept.
+  const stored = new Map<string, number>(); existing.forEach(t => stored.set(identity(t), (stored.get(identity(t)) ?? 0) + 1));
+  const skipped: boolean[] = []; const valid: StatementTransactionInput[] = []; const errors: { row: number; message: string }[] = []; const duplicates: number[] = [];
   all.slice(1).forEach((row, i) => {
     try {
       let date = at(row, mapping.date);
@@ -31,8 +34,10 @@ export function previewMappedStatement(csv: string, mapping: StatementMapping, e
       const names = ['Date', 'Description', ...(mapping.amount ? ['Amount'] : ['Debit', 'Credit']), 'Reference'];
       const values = [date, at(row, mapping.description), ...(mapping.amount ? [at(row, mapping.amount)] : [at(row, mapping.debit), at(row, mapping.credit)]), at(row, mapping.reference)];
       const value = parseBankStatementCsv(`${encode(names)}\n${encode(values)}`)[0];
-      if (seen.has(identity(value))) duplicates.push(i + 2); seen.add(identity(value)); valid.push(value);
+      const key = identity(value); const left = stored.get(key) ?? 0;
+      if (left > 0) { stored.set(key, left - 1); duplicates.push(i + 2); }
+      skipped.push(left > 0); valid.push(value);
     } catch (error) { errors.push({ row: i + 2, message: error instanceof Error ? error.message : 'Invalid transaction.' }); }
   });
-  return { valid, errors, duplicates };
+  return { valid, errors, duplicates, skipped };
 }

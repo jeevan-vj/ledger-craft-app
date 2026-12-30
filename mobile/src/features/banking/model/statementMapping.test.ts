@@ -11,8 +11,16 @@ describe('mapped statement preview', () => {
     const csv = 'Date,Description,Amount\n2026-02-30,Invalid,20\n2026-10-01,Coffee,-5.10\n2026-10-01,Coffee,-5.10';
     const result = previewMappedStatement(csv, { date: 'Date', description: 'Description', amount: 'Amount', dateFormat: 'YYYY-MM-DD' }, [{ transactionDate: '2026-10-01', description: 'Coffee', amount: '5.10', type: 'debit' }]);
     expect(result.errors).toEqual([expect.objectContaining({ row: 2 })]);
-    expect(result.duplicates).toEqual([3, 4]);
+    expect(result.duplicates).toEqual([3]);
     expect(result.valid).toHaveLength(2);
+    expect(result.skipped).toEqual([true, false]);
+  });
+  it('keeps identical rows in one file, and matches stored rows the way the server does', () => {
+    const csv = 'Date,Description,Amount,Reference\n2026-10-01,Coffee,-5.10,A\n2026-10-01,Coffee,-5.10,B';
+    const mapping = { date: 'Date', description: 'Description', amount: 'Amount', reference: 'Reference', dateFormat: 'YYYY-MM-DD' as const };
+    expect(previewMappedStatement(csv, mapping).duplicates).toEqual([]);
+    const stored = { transactionDate: '2026-10-01', description: 'Coffee', amount: '5.10', type: 'debit' as const };
+    expect(previewMappedStatement(csv, mapping, [stored, stored]).duplicates).toEqual([2, 3]);
   });
 });
 
