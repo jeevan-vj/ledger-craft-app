@@ -56,3 +56,10 @@ it('cannot import when every row is already there, and still imports if the chec
  expect(await screen.findByText(/Could not check which rows/)).toBeInTheDocument();
  expect(screen.getByRole('button', { name: 'Import 3 Transactions' })).toBeEnabled();
 });
+
+it('shows money out as money out', async () => {
+ await preview();
+ const total = await screen.findByText('Total Debits');
+ expect(total.parentElement).toHaveTextContent('592.00');
+ expect(screen.getByText('Total Credits').parentElement).toHaveTextContent('$0.00');
+});

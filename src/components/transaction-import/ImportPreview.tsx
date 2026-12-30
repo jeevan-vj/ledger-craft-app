@@ -147,6 +147,9 @@ export function ImportPreview({
     });
   };
 
+  // Parsed amounts are always positive; the type says which way the money moved.
+  const signedAmount = (t: ImportedTransaction) => (t.type === 'debit' ? -Math.abs(t.amount) : t.amount);
+
   const getTransactionIcon = (amount: number) => {
     return amount >= 0 ? (
       <TrendingUp className="w-4 h-4 text-green-600" />
@@ -165,11 +168,11 @@ export function ImportPreview({
     );
 
     const totalCredit = selected
-      .filter((t: ImportedTransaction) => t.amount >= 0)
+      .filter((t: ImportedTransaction) => signedAmount(t) >= 0)
       .reduce((sum: number, t: ImportedTransaction) => sum + t.amount, 0);
 
     const totalDebit = selected
-      .filter((t: ImportedTransaction) => t.amount < 0)
+      .filter((t: ImportedTransaction) => signedAmount(t) < 0)
       .reduce((sum: number, t: ImportedTransaction) => sum + Math.abs(t.amount), 0);
 
     const netAmount = totalCredit - totalDebit;
@@ -285,10 +288,10 @@ export function ImportPreview({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          {getTransactionIcon(transaction.amount)}
-                          <span className="font-medium truncate">
-                            {transaction.description}
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span className="shrink-0">{getTransactionIcon(signedAmount(transaction))}</span>
+                            <span className="min-w-0 break-words">{transaction.description}</span>
                           </span>
                           {alreadyImported.has(index) && (
                             <Badge variant="outline" className="shrink-0 text-xs">
@@ -323,8 +326,8 @@ export function ImportPreview({
                       </div>
 
                       <div className="text-right">
-                        <div className={`text-lg font-semibold ${getAmountColor(transaction.amount)}`}>
-                          {formatAmount(transaction.amount)}
+                        <div className={`text-lg font-semibold ${getAmountColor(signedAmount(transaction))}`}>
+                          {formatAmount(signedAmount(transaction))}
                         </div>
 
                         {transaction.balance !== undefined && (
