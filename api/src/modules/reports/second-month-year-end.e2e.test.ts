@@ -3,7 +3,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDatabaseUrl } from '../../env';
-import type { FinancialReportResponse, GstPreparationResponse } from '@ledgercraft/contracts';
+import { RETAINED_EARNINGS_ROW_ID, type FinancialReportResponse, type GstPreparationResponse } from '@ledgercraft/contracts';
+import { decimal, roundMoney } from '../invoices/money';
 import { withTestDb } from '../../test/harness';
 import { secondMonthFixture, periodPath, reportSections } from './second-month.test-helper';
 
@@ -13,16 +14,32 @@ beforeAll(async () => { historicalEvidenceBefore = await readFile(historicalEvid
 
 type PaperTrial = { rows: Array<{ accountRole: string; debit: string; credit: string }>; totalDebits: string; totalCredits: string };
 type PaperPeriod = { closingTrialBalance: PaperTrial; profitLoss: { accrual: { revenue: string; expenses: string; netIncome: string }; cash?: { revenue: string; expenses: string; netIncome: string } }; balanceSheet: { assets: string; liabilities: string; equity: string; balanced: boolean }; cashFlow?: { openingCash: string; inflows: string; outflows: string; netCashFlow: string; closingCash: string }; receivablesAging: Record<string, string>; payablesAging: Record<string, string> };
+const rowFor = (report: FinancialReportResponse, role: string, roleCodes: Record<string, string>) => report.trialBalance.rows
+  .find(item => role === 'retained' ? item.accountId === RETAINED_EARNINGS_ROW_ID : item.accountNumber === roleCodes[role]);
 function assertPeriod(report: FinancialReportResponse, expected: PaperPeriod, roleCodes: Record<string, string>) {
   expect(report.profitLoss).toMatchObject(expected.profitLoss.accrual);
   expect(report.balanceSheet).toMatchObject(Object.fromEntries(['assets', 'liabilities', 'equity', 'balanced'].map(key => [key, expected.balanceSheet[key as keyof typeof expected.balanceSheet]])));
   expect(report.trialBalance).toMatchObject({ closingDebits: expected.closingTrialBalance.totalDebits, closingCredits: expected.closingTrialBalance.totalCredits, balanced: true });
-  for (const row of expected.closingTrialBalance.rows) expect(report.trialBalance.rows.find(item => item.accountNumber === roleCodes[row.accountRole]), row.accountRole).toMatchObject({ closingDebit: row.debit, closingCredit: row.credit });
+  for (const row of expected.closingTrialBalance.rows) expect(rowFor(report, row.accountRole, roleCodes), row.accountRole).toMatchObject({ closingDebit: row.debit, closingCredit: row.credit });
   if (expected.cashFlow) expect(report.cashFlow).toMatchObject(Object.fromEntries(['openingCash', 'inflows', 'outflows', 'netCashFlow', 'closingCash'].map(key => [key, expected.cashFlow![key as keyof typeof expected.cashFlow]])));
   for (const name of ['receivablesAging', 'payablesAging'] as const) expect(report[name]).toMatchObject(expected[name]);
 }
 function assertOpening(report: FinancialReportResponse, trial: PaperTrial, roleCodes: Record<string, string>) {
-  for (const row of trial.rows) expect(report.trialBalance.rows.find(item => item.accountNumber === roleCodes[row.accountRole]), `${row.accountRole} opening`).toMatchObject({ openingDebit: row.debit, openingCredit: row.credit });
+  for (const row of trial.rows) expect(rowFor(report, row.accountRole, roleCodes), `${row.accountRole} opening`).toMatchObject({ openingDebit: row.debit, openingCredit: row.credit });
+}
+
+/** The frozen paper lists sales and costs as they stand with no closing entry.
+ * The trial balance opens a new year with them at zero and their profit in
+ * retained earnings, so last year's figures move there and still balance. */
+function inNewYear(trial: PaperTrial, lastYear: PaperTrial): PaperTrial {
+  const earlier = (role: string) => lastYear.rows.find(row => row.accountRole === role)!;
+  const sales = decimal(earlier('sales').credit); const costs = decimal(earlier('operatingCosts').debit); const profit = sales.sub(costs);
+  return {
+    rows: [...trial.rows.map(row => row.accountRole === 'sales' ? { ...row, credit: roundMoney(decimal(row.credit).sub(sales)) }
+      : row.accountRole === 'operatingCosts' ? { ...row, debit: roundMoney(decimal(row.debit).sub(costs)) } : row),
+    { accountRole: 'retained', debit: '0.00', credit: roundMoney(profit) }],
+    totalDebits: roundMoney(decimal(trial.totalDebits).sub(costs)), totalCredits: roundMoney(decimal(trial.totalCredits).sub(sales).add(profit)),
+  };
 }
 
 describe('second month and NZ financial-year rollover through real HTTP/SQLite', () => {
@@ -66,7 +83,10 @@ describe('second month and NZ financial-year rollover through real HTTP/SQLite',
         await f.post(`/api/bills/${bill.id}/receive`, {}, 200);
         const april = await f.request<FinancialReportResponse>(periodPath('2027-04-01', '2027-04-30', '&comparisonFrom=2026-04-01&comparisonTo=2027-03-31'));
         expect(april.balanceSheet).toMatchObject({ accumulatedEarnings: paper.april.balanceSheet.accumulatedEarnings });
-        assertPeriod(april, paper.april, roles); assertOpening(april, paper.april.openingTrialBalance, roles);
+        const newYear = { ...paper.april, closingTrialBalance: inNewYear(paper.april.closingTrialBalance, paper.yearEnd.closingTrialBalance) };
+        expect(newYear.closingTrialBalance).toMatchObject({ totalDebits: '13015.00', totalCredits: '13015.00' });
+        assertPeriod(april, newYear, roles);
+        assertOpening(april, inNewYear(paper.april.openingTrialBalance, paper.yearEnd.closingTrialBalance), roles);
         expect(april.comparison).toMatchObject(paper.comparisons.financialYears[0]);
         expect(reportSections(await f.request<FinancialReportResponse>(periodPath('2026-11-01', '2026-11-30')))).toEqual(reportSections(november));
         expect(reportSections(await f.request<FinancialReportResponse>(periodPath('2026-04-01', '2027-03-31')))).toEqual(reportSections(priorYear));

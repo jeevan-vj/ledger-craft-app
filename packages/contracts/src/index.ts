@@ -609,6 +609,7 @@ export {
   reportBasisSchema,
   reportComparisonSchema,
   reportMetaSchema,
+  RETAINED_EARNINGS_ROW_ID,
   trialBalanceRowSchema,
   type AccountStatementResponse,
   type FinancialReportQuery,

@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { ScrollView, StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RETAINED_EARNINGS_ROW_ID } from '@ledgercraft/contracts';
 import ReportsScreen from './ReportsScreen';
 import { useStore } from '@/store';
 import { shareClosePack } from '@/features/reports/model/closePackShare';
@@ -136,6 +137,17 @@ it('separates closing trial balances from period turnover', async () => {
   expect(screen.getByText('Period debits')).toBeTruthy(); expect(screen.getByText('Period credits')).toBeTruthy();
   expect(screen.getByText('Closing debits')).toBeTruthy(); expect(screen.getByText('Closing credits')).toBeTruthy();
   expect(screen.getAllByText('$13,680.00')).toHaveLength(2); expect(screen.getAllByText('$14,605.00')).toHaveLength(2);
+});
+
+it('shows earlier profit as retained earnings with no journal lines to open', async () => {
+  const retained = { ...accountRow, accountId: RETAINED_EARNINGS_ROW_ID, accountNumber: null, accountName: 'Retained earnings (earlier years)', accountClass: 'equity' as const, balance: '3800.00', openingDebit: '0.00', openingCredit: '3800.00', closingDebit: '0.00', closingCredit: '3800.00' };
+  const note = 'Income and expenses start from zero on 2026-04-01.';
+  (reportsApi.financial as jest.Mock).mockResolvedValue({ ...report, trialBalance: { ...report.trialBalance, notes: [note], rows: [...report.trialBalance.rows, retained] } });
+  const screen = renderScreen(); await screen.findByText('Share PDF'); expect(screen.queryByText(note)).toBeNull();
+  fireEvent.press(screen.getByText('Trial balance'));
+  expect(screen.getByText(note)).toBeTruthy(); expect(screen.getByText('$3,800.00')).toBeTruthy();
+  expect(screen.queryByLabelText('View Retained earnings (earlier years) journal lines')).toBeNull();
+  expect(screen.getByLabelText('View Accounts Receivable journal lines')).toBeTruthy();
 });
 
 it('requires report and bank access for the close pack and exports the selected run period',async()=>{

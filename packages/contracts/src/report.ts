@@ -52,6 +52,9 @@ export const reportAccountRowSchema = z.object({
   balance: money,
 });
 
+/** Trial balance row for earlier years' profit. Worked out, not a chart account, so it has no journal lines of its own. */
+export const RETAINED_EARNINGS_ROW_ID = '00000000-0000-4000-8000-000000000000';
+
 export const trialBalanceRowSchema = reportAccountRowSchema.extend({
   openingDebit: money,
   openingCredit: money,
@@ -111,7 +114,7 @@ export const reportPeriodColumnSchema = z.object({
 
 export const financialReportResponseSchema = z.object({
   meta: reportMetaSchema,
-  trialBalance: z.object({ rows: z.array(trialBalanceRowSchema), totalDebits: money, totalCredits: money, closingDebits: money.optional(), closingCredits: money.optional(), balanced: z.boolean() }),
+  trialBalance: z.object({ notes: z.array(z.string()).optional(), rows: z.array(trialBalanceRowSchema), totalDebits: money, totalCredits: money, closingDebits: money.optional(), closingCredits: money.optional(), balanced: z.boolean() }),
   profitLoss: statementSchema.extend({ revenue: money, expenses: money, netIncome: money }),
   balanceSheet: statementSchema.extend({ assets: money, liabilities: money, equity: money, accumulatedEarnings: money.optional(), balanced: z.boolean() }),
   cashFlow: statementSchema.extend({ openingCash: money, inflows: money, outflows: money, netCashFlow: money, closingCash: money }),

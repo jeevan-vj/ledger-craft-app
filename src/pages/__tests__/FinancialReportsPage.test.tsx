@@ -187,3 +187,11 @@ it('does not invent an accumulated-earnings figure for an older report response'
  const user=userEvent.setup();const report=financialReport({collected:'0.00',paid:'0.00',netPayable:'0.00',outputGst:'0.00',inputGst:'0.00',netGst:'0.00',position:'nil',gstAccounts:[],keyAccounts:[]});renderPage(report);await user.click(await screen.findByRole('tab',{name:'Balance sheet'}));
  expect(screen.queryByText(/^Accumulated earnings \(included in equity\)/)).not.toBeInTheDocument();
 });
+
+it('shows earlier profit as retained earnings and explains where the year starts',async()=>{
+ const user=userEvent.setup();const report=financialReport({collected:'0.00',paid:'0.00',netPayable:'0.00',outputGst:'0.00',inputGst:'0.00',netGst:'0.00',position:'nil',gstAccounts:[],keyAccounts:[]});
+ report.trialBalance={notes:['Income and expenses start from zero on 2026-04-01.'],rows:[{...account('','Retained earnings (earlier years)','asset','3800.00'),accountClass:'equity',accountNumber:null,openingDebit:'0.00',openingCredit:'3800.00',debit:'0.00',credit:'0.00',closingDebit:'0.00',closingCredit:'3800.00'}],totalDebits:'0.00',totalCredits:'0.00',balanced:true};
+ renderPage(report);await user.click(await screen.findByRole('tab',{name:'Trial balance'}));
+ expect(screen.getByText('Income and expenses start from zero on 2026-04-01.')).toBeInTheDocument();
+ expect(screen.getByRole('cell',{name:'Retained earnings (earlier years)'})).toBeInTheDocument();
+});

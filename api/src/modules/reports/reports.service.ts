@@ -1,4 +1,4 @@
-import { generateGstPeriods, reportOptionsSchema, accountStatementResponseSchema, financialReportResponseSchema, generalLedgerResponseSchema, type FinancialReportQuery } from '@ledgercraft/contracts';
+import { financialYearForDate, generateGstPeriods, reportOptionsSchema, accountStatementResponseSchema, financialReportResponseSchema, generalLedgerResponseSchema, type FinancialReportQuery } from '@ledgercraft/contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { Database } from '../../db/client';
 import { withOrganisationTx } from '../auth/bind-organisation';
@@ -16,10 +16,11 @@ export async function financialReportForUser(db: Database, userId: string, query
 
 export async function financialReportInTx(tx: Database, organisationId: string, query: FinancialReportQuery, options?: { gstExcludedJournalIds?: ReadonlySet<string> }) {
     const cashHistory = query.basis === 'cash' ? await repo.cashLedgerHistory(tx,organisationId,query) : undefined;
-    const [periodRows, openingRows, receivables, payables, cashFlowGroups] = await Promise.all([
+    const [periodRows, openingRows, receivables, payables, cashFlowGroups, localization] = await Promise.all([
       cashHistory ? cashHistory.rows.filter(row=>row.date>=query.from&&row.date<=query.to) : repo.ledgerRows(tx, organisationId, query),
       cashHistory ? cashHistory.rows.filter(row=>row.date<query.from) : repo.ledgerRows(tx, organisationId, query, query.from),
       repo.receivables(tx, organisationId, query), repo.payables(tx, organisationId, query), repo.cashFlowGroups(tx, organisationId),
+      getLocalization(tx, organisationId),
     ]);
     // GST is read from the journals that actually carry 2150/2200. Payment
     // journals do not allocate GST, so the report's cash filter is not a valid
@@ -37,11 +38,14 @@ export async function financialReportInTx(tx: Database, organisationId: string, 
       if (row.accountNumber === '2150' || row.accountNumber === '2200') excludedDocuments.add(foreignIds.get(row.referenceId)!);
       return false;
     });
+    // 29 February does not exist in most years.
+    const { financialYearStartMonth: startMonth, financialYearStartDay: startDay } = localization;
+    const financialYear = financialYearForDate(query.from, startMonth, startMonth === 2 ? Math.min(startDay, 28) : startDay);
     let comparison;
     if (query.comparisonFrom && query.comparisonTo) {
       comparison = { from: query.comparisonFrom, to: query.comparisonTo, rows: await repo.ledgerRows(tx, organisationId, { ...query, from: query.comparisonFrom, to: query.comparisonTo, comparisonFrom: undefined, comparisonTo: undefined }) };
     }
-    return financialReportResponseSchema.parse(buildFinancialReport({ query, periodRows, openingRows, cashFlowGroups, cashWarnings:cashHistory?.warnings, taxRows, foreignCurrencyGstDocuments: excludedDocuments.size, receivables, payables, comparison }));
+    return financialReportResponseSchema.parse(buildFinancialReport({ query, financialYear, periodRows, openingRows, cashFlowGroups, cashWarnings:cashHistory?.warnings, taxRows, foreignCurrencyGstDocuments: excludedDocuments.size, receivables, payables, comparison }));
 }
 
 export async function generalLedgerForUser(db: Database, userId: string, query: FinancialReportQuery) {
