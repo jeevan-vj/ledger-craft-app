@@ -15,6 +15,7 @@ import { accounts, accountTemplates } from '../../db/schema/accounts';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import { decimal, roundMoney } from '../invoices/money';
 import { bankLedgerAccount } from '../accounting/posting';
+import { bankLedgerClass, bankLedgerClasses, bankLedgerCode } from '../accounting/bank-ledger-class';
 import * as bankLedgerRepo from './bank-ledger.repository';
 import { assertAccountingSettingsOpen, periodLockStateInTx } from '../accounting/period-lock';
 import { apiError } from '../../http-error';
@@ -46,6 +47,10 @@ function toDto(row: typeof accounts.$inferSelect): AccountDto {
   });
 }
 
+function withBankClass(row: typeof accounts.$inferSelect, bankClasses: Awaited<ReturnType<typeof bankLedgerClasses>>) {
+  return { ...row, ...bankClasses.get(row.accountNumber ?? '') };
+}
+
 async function listRows(tx: Database, organisationId: string) {
   return tx
     .select()
@@ -57,7 +62,8 @@ async function listRows(tx: Database, organisationId: string) {
 export async function listAccountsForUser(db: Database, userId: string): Promise<AccountListResponse> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
     const rows = await listRows(tx, ctx.organisationId);
-    return accountListResponseSchema.parse({ accounts: rows.map(toDto) });
+    const bankClasses = await bankLedgerClasses(tx, ctx.organisationId);
+    return accountListResponseSchema.parse({ accounts: rows.map((row) => toDto(withBankClass(row, bankClasses))) });
   });
 }
 
@@ -112,8 +118,11 @@ export async function updateAccountForUser(
   input: UpdateAccountRequest,
 ): Promise<AccountDto> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
-    const [current] = await tx.select().from(accounts).where(and(eq(accounts.organisationId, ctx.organisationId), eq(accounts.id, id)));
-    if (!current) throw new HTTPException(404, { message: 'Account not found' });
+    const [stored] = await tx.select().from(accounts).where(and(eq(accounts.organisationId, ctx.organisationId), eq(accounts.id, id)));
+    if (!stored) throw new HTTPException(404, { message: 'Account not found' });
+    // Compare with what the user was shown, so saving a new name is not a change of class.
+    const bankClasses = await bankLedgerClasses(tx, ctx.organisationId);
+    const current = withBankClass(stored, bankClasses);
     const identityChanged = (input.accountNumber !== undefined && input.accountNumber !== current.accountNumber)
       || (input.type !== undefined && input.type !== current.type)
       || (input.currency !== undefined && input.currency !== current.currency)
@@ -142,7 +151,7 @@ export async function updateAccountForUser(
       .where(and(eq(accounts.organisationId, ctx.organisationId), eq(accounts.id, id)))
       .returning();
     if (!row) throw new HTTPException(404, { message: 'Account not found' });
-    return toDto(row);
+    return toDto(withBankClass(row, bankClasses));
   });
 }
 
@@ -190,6 +199,12 @@ export async function initializeAccountsForUser(
   });
 }
 
+/** Stored as a bank or a card ledger. Cards made before they were liabilities are stored as banks. */
+const isBankLedger = (row: typeof accounts.$inferSelect) => ['checking', 'credit_card'].some((kind) => {
+  const expected = bankLedgerClass(kind);
+  return row.type === expected.type && row.accountClass === expected.accountClass && (row.normalBalance === null || row.normalBalance === expected.normalBalance);
+});
+
 /** Creates an empty chart identity only; opening balances require a reviewed journal. */
 export async function prepareBankLedgerForUser(db: Database, userId: string, input: PrepareBankLedgerRequest, expectedOrganisationId?: string): Promise<AccountDto> {
   return withOrganisationTx(db, userId, async (tx, ctx) => {
@@ -198,14 +213,14 @@ export async function prepareBankLedgerForUser(db: Database, userId: string, inp
     const bank = await bankLedgerRepo.ownedBank(tx, ctx.organisationId, input.bankAccountId);
     if (!bank) throw new HTTPException(404, { message: 'Bank account not found' });
     if (!bank.isActive || bank.currency !== 'NZD') throw new HTTPException(422, { message: 'Choose an active NZD bank for opening balances' });
-    const code = `BANK-${bank.id.slice(0, 8).toUpperCase()}`;
+    const code = bankLedgerCode(bank.id);
     const existing = await bankLedgerRepo.linkedAccounts(tx, ctx.organisationId, code);
-    if (existing.length > 1 || existing.some(row => row.type !== 'bank' || row.accountClass !== 'asset' || row.currency !== bank.currency || !row.isActive || (row.normalBalance !== null && row.normalBalance !== 'debit'))) {
+    if (existing.length > 1 || existing.some(row => !isBankLedger(row) || row.currency !== bank.currency || !row.isActive)) {
       throw new HTTPException(409, { message: 'The linked ledger needs accountant review before it can be used' });
     }
-    const id = await bankLedgerAccount(tx, ctx, { id: bank.id, accountName: bank.accountName, currency: bank.currency });
+    const id = await bankLedgerAccount(tx, ctx, bank);
     const row = await bankLedgerRepo.ledgerAccount(tx, ctx.organisationId, id);
     if (!row) throw new HTTPException(500, { message: 'Bank ledger could not be prepared' });
-    return toDto(row);
+    return toDto({ ...row, ...bankLedgerClass(bank.accountType) });
   });
 }

@@ -8,6 +8,7 @@ import { expenses } from '../../db/schema/expenses';
 import { invoices } from '../../db/schema/invoices';
 import { customers } from '../../db/schema/customers';
 import { bills, vendors } from '../../db/schema/purchases';
+import { bankLedgerClasses } from '../accounting/bank-ledger-class';
 import { decimal } from '../invoices/money';
 import { historicalAgingDocuments } from './reports-aging.repository';
 import {recogniseCashRows} from './cash-recognition';
@@ -84,13 +85,17 @@ async function rawLedgerRows(
     .where(and(...conditions))
     .orderBy(asc(journalEntries.entryDate), asc(journalEntries.entryNumber), asc(journalEntryLines.lineOrder));
 
-  return rows.map((row) => ({ ...row, createdAt: row.createdAt.getTime(), accountClass: normaliseClass(row.accountClass, row.accountType), normalBalance: row.normalBalance ?? normalBalance(normaliseClass(row.accountClass, row.accountType)) }));
+  const bankClasses = await bankLedgerClasses(tx, organisationId);
+  return rows.map((stored) => {
+    const bank = bankClasses.get(stored.accountNumber ?? '');
+    return bank ? { ...stored, accountType: bank.type, accountClass: bank.accountClass, normalBalance: bank.normalBalance } : stored;
+  }).map((row) => ({ ...row, createdAt: row.createdAt.getTime(), accountClass: normaliseClass(row.accountClass, row.accountType), normalBalance: row.normalBalance ?? normalBalance(normaliseClass(row.accountClass, row.accountType)) }));
 }
 
 function normaliseClass(value: string | null, type: string): LedgerRow['accountClass'] {
   if (value && ['asset', 'liability', 'equity', 'revenue', 'expense'].includes(value)) return value;
   if (['bank', 'cash', 'asset'].includes(type)) return 'asset';
-  if (['liability', 'credit_card'].includes(type)) return 'liability';
+  if (['liability', 'credit_card', 'loan'].includes(type)) return 'liability';
   if (type === 'revenue' || type === 'income') return 'revenue';
   if (type === 'expense') return 'expense';
   return 'equity';

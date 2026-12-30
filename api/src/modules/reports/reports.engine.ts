@@ -143,7 +143,7 @@ export function buildFinancialReport(input: { query: FinancialReportQuery; finan
   // underlying-balances table reconciles to the GST collected and paid.
   const keyAccounts = taxAccountRows.filter((row) => keyNumbers.has(row.accountNumber ?? '')
     || row.accountClass === 'revenue' || row.accountClass === 'expense'
-    || (input.taxRows ?? periodRows).some((source) => source.accountId === row.accountId && ['bank', 'cash'].includes(source.accountType)));
+    || (input.taxRows ?? periodRows).some((source) => source.accountId === row.accountId && ['bank', 'cash', 'credit_card'].includes(source.accountType)));
   const control = (code: string) => trialRows.filter(row => row.accountNumber === code).reduce((sum, row) => code === '1200'
     ? sum.add(row.closingDebit).sub(row.closingCredit) : sum.add(row.closingCredit).sub(row.closingDebit), zero());
   const columnMode = query.columns && query.columns !== 'none' ? query.columns : undefined;

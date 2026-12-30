@@ -95,7 +95,7 @@ export async function deriveAudit(snapshot: Snapshot): Promise<LedgerAuditRespon
     const genericNumber = transaction.type === 'credit' ? '4900' : '5000';
     const generic = importedLines.find((line) => accountNumber(line.accountId) === genericNumber && decimal(transaction.type === 'credit' ? line.creditAmount : line.debitAmount).compare(transaction.amount) === 0);
     const bankLine = importedLines.find((line) => accountNumber(line.accountId) === `BANK-${bank.id.slice(0, 8).toUpperCase()}` && decimal(transaction.type === 'credit' ? line.debitAmount : line.creditAmount).compare(transaction.amount) === 0);
-    const sourceCash = linesFor(original[0]!.id).filter((line) => ['bank', 'cash'].includes(account(line.accountId)?.type ?? '') && decimal(transaction.type === 'credit' ? line.debitAmount : line.creditAmount).compare(transaction.amount) === 0);
+    const sourceCash = linesFor(original[0]!.id).filter((line) => ['bank', 'cash', 'credit_card'].includes(account(line.accountId)?.type ?? '') && decimal(transaction.type === 'credit' ? line.debitAmount : line.creditAmount).compare(transaction.amount) === 0);
     if (importedLines.length !== 2 || !generic || !bankLine || sourceCash.length !== 1) continue;
     const amount = roundMoney(transaction.amount);
     const credit = transaction.type === 'credit';

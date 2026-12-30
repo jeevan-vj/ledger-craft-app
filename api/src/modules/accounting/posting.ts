@@ -8,6 +8,7 @@ import { accounts, journalEntries, journalEntryLines } from '../../db/schema/acc
 import { decimal, roundMoney } from '../invoices/money';
 import { apiError } from '../../http-error';
 import { postingTouchesClosedBank } from './bank-close.repository';
+import { bankLedgerClass, bankLedgerCode } from './bank-ledger-class';
 
 export type PostingContext = { organisationId: string; userId: string };
 export type PostingLine = { accountId: string; description: string; debit: string; credit: string };
@@ -52,11 +53,11 @@ export async function systemAccount(tx: Database, ctx: PostingContext, accountNu
   return row.id;
 }
 
-export async function bankLedgerAccount(tx: Database, ctx: PostingContext, bankAccount: { id: string; accountName: string; currency: string }) {
-  const accountNumber = `BANK-${bankAccount.id.slice(0, 8).toUpperCase()}`;
+export async function bankLedgerAccount(tx: Database, ctx: PostingContext, bankAccount: { id: string; accountName: string; accountType: string; currency: string }) {
+  const accountNumber = bankLedgerCode(bankAccount.id);
   const [existing] = await tx.select().from(accounts).where(and(eq(accounts.organisationId, ctx.organisationId), eq(accounts.accountNumber, accountNumber)));
   if (existing) return existing.id;
-  const [row] = await tx.insert(accounts).values({ organisationId: ctx.organisationId, userId: ctx.userId, accountNumber, name: bankAccount.accountName, type: 'bank', accountClass: 'asset', normalBalance: 'debit', currency: bankAccount.currency }).returning();
+  const [row] = await tx.insert(accounts).values({ organisationId: ctx.organisationId, userId: ctx.userId, accountNumber, name: bankAccount.accountName, ...bankLedgerClass(bankAccount.accountType), currency: bankAccount.currency }).returning();
   if (!row) throw new Error('Failed to create bank ledger account');
   return row.id;
 }
