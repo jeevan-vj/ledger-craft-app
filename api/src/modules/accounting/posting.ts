@@ -1,3 +1,4 @@
+import { isGstClearing } from './gst-settlement-types';
 import { assertAccountingDateOpen } from './period-lock';
 import { assertGstSourceOpen, gstJournalChecks } from '../tax/gst-period-lock';
 import { and, eq } from 'drizzle-orm';
@@ -22,6 +23,9 @@ export async function assertOpenBankPostingDate(tx: Database, organisationId: st
   }
 }
 
+/** GST from filed returns that is owed to IRD, less payments and refunds. */
+export const GST_IRD_ACCOUNT = 'GST-IRD';
+
 /** Holds imported and manual bank lines until they are matched or coded. */
 export const BANK_HOLDING_ACCOUNT = 'SUSPENSE';
 
@@ -33,6 +37,7 @@ const SYSTEM_ACCOUNTS: Record<string, { name: string; type: string; accountClass
   '2100': { name: 'Accounts Payable', type: 'liability', accountClass: 'liability', normalBalance: 'credit' },
   '2150': { name: 'GST Paid on Purchases', type: 'asset', accountClass: 'asset', normalBalance: 'debit' },
   '2200': { name: 'GST Collected on Sales', type: 'liability', accountClass: 'liability', normalBalance: 'credit' },
+  [GST_IRD_ACCOUNT]: { name: 'GST Payable to IRD', type: 'liability', accountClass: 'liability', normalBalance: 'credit' },
   '3100': { name: 'Owner Drawings', type: 'equity', accountClass: 'equity', normalBalance: 'credit' },
   '4900': { name: 'Other Income', type: 'revenue', accountClass: 'revenue', normalBalance: 'credit' },
   '5000': { name: 'Operating Expenses', type: 'expense', accountClass: 'expense', normalBalance: 'debit' },
@@ -59,7 +64,7 @@ export async function bankLedgerAccount(tx: Database, ctx: PostingContext, bankA
 export async function postBalancedEntry(tx: Database, ctx: PostingContext, input: { date: string; description: string; referenceType: string; referenceId: string; lines: PostingLine[] }) {
   const [existing] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(eq(journalEntries.organisationId, ctx.organisationId), eq(journalEntries.referenceType, input.referenceType), eq(journalEntries.referenceId, input.referenceId), eq(journalEntries.status, 'posted')));
   if (existing) return existing.id;
-  await assertGstSourceOpen(tx, ctx.organisationId, await gstJournalChecks(tx, ctx.organisationId, input.date, input.lines.map((line) => line.accountId)));
+  if (!isGstClearing(input.referenceType)) await assertGstSourceOpen(tx, ctx.organisationId, await gstJournalChecks(tx, ctx.organisationId, input.date, input.lines.map((line) => line.accountId)));
   await assertOpenBankPostingDate(tx, ctx.organisationId, input.date, input.lines.map(line => line.accountId));
   const debit = input.lines.reduce((sum, line) => sum.add(line.debit), decimal(0));
   const credit = input.lines.reduce((sum, line) => sum.add(line.credit), decimal(0));

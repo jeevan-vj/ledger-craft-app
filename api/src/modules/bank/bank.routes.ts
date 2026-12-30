@@ -115,6 +115,11 @@ export function bankRoutes() {
       return c.json(await actionService.markPersonalForUser(db, user.id, c.req.param('id'), input), 201);
     });
 
+    routes.post(`${prefix}/bank-transactions/:id/gst-settlement`, async (c) => {
+      const { db, user } = await requireSession(c);
+      return c.json(await actionService.settleGstForUser(db, user.id, c.req.param('id')), 201);
+    });
+
     routes.post(`${prefix}/bank-transactions/:id/transfer`, async (c) => {
       const { db, user } = await requireSession(c);
       const input = transferBankLineRequestSchema.parse(await c.req.json());

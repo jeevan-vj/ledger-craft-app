@@ -54,6 +54,13 @@ export function needsGstChoice(
     || (account?.accountClass === 'asset' && account.type === 'asset' && !['1200', '2150', 'SUSPENSE'].includes(account.accountNumber ?? ''));
 }
 
+/** Businesses that have left GST can still have a final return to settle. */
+export const canSettleGst = (profile: { gstRegistrationStatus?: string; gstRegisteredFrom?: string | null } | null | undefined) =>
+  profile?.gstRegistrationStatus === 'registered' || Boolean(profile?.gstRegisteredFrom);
+
+/** Coding a bank line to these would change the GST return, and the server refuses it. */
+export const isGstReturnAccount = (account: { accountNumber?: string | null }) => account.accountNumber === '2150' || account.accountNumber === '2200';
+
 /** New Zealand GST (15%) inside a GST-inclusive amount. */
 export function gstInside(amount: string): string {
   return moneyFromCents((cents(amount) * 6n + 23n) / 46n);

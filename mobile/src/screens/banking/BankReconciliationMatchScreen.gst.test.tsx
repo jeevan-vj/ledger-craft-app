@@ -9,12 +9,12 @@ import { businessProfileApi } from '@/features/business-profile/api/businessProf
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }), useRoute: () => ({ params: { transactionId: 'row' } }) }));
 jest.mock('@/components/banking/StatementSummaryPanel', () => ({ StatementSummaryPanel: () => null }));
 jest.mock('@/components/banking/ExistingSettlementPanel', () => ({ ExistingSettlementPanel: () => null }));
-jest.mock('@/features/banking/api/bankingApi', () => ({ bankingApi: { getTransaction: jest.fn(), suggestions: jest.fn(), listReconciliationDocuments: jest.fn(), listLedgerAccounts: jest.fn(), acceptSuggestion: jest.fn() } }));
+jest.mock('@/features/banking/api/bankingApi', () => ({ bankingApi: { getTransaction: jest.fn(), suggestions: jest.fn(), listReconciliationDocuments: jest.fn(), listLedgerAccounts: jest.fn(), acceptSuggestion: jest.fn(), settleGst: jest.fn() } }));
 jest.mock('@/features/business-profile/api/businessProfileApi', () => ({ businessProfileApi: { get: jest.fn() } }));
 const api = jest.mocked(bankingApi);
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } });
 const show = () => render(<QueryClientProvider client={client}><BankReconciliationMatchScreen /></QueryClientProvider>);
-const registration = (gstRegistrationStatus: string) => jest.mocked(businessProfileApi.get).mockResolvedValue({ country: 'NZ', gstRegistrationStatus, gstRegisteredFrom: '2026-07-01' } as never);
+const registration = (gstRegistrationStatus: string) => jest.mocked(businessProfileApi.get).mockResolvedValue({ country: 'NZ', gstRegistrationStatus, gstRegisteredFrom: gstRegistrationStatus === 'registered' ? '2026-07-01' : null } as never);
 
 beforeEach(() => {
   jest.clearAllMocks(); client.clear();
@@ -53,6 +53,19 @@ it('does not code a purchase while GST settings are unavailable', async () => {
   fireEvent.press(screen.getByText('Split $115.00'));
   fireEvent.press(screen.getByText('Save reconciliation'));
   expect(api.acceptSuggestion).not.toHaveBeenCalled();
+});
+
+it('records a GST payment to IRD and keeps the GST accounts out of the list', async () => {
+  registration('registered');
+  api.settleGst.mockResolvedValue({} as never);
+  api.listLedgerAccounts.mockResolvedValue([{ id: 'gst', name: 'GST Collected on Sales', accountNumber: '2200', type: 'liability', accountClass: 'liability', currency: 'NZD', isActive: true }]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  const screen = show();
+  fireEvent.press(await screen.findByText('GST payment to IRD'));
+  expect(screen.queryByText('GST Collected on Sales')).toBeNull();
+  expect(api.settleGst).not.toHaveBeenCalled();
+  alert.mock.calls[0][2]!.find((button) => button.text === 'Record')!.onPress!();
+  await waitFor(() => expect(api.settleGst).toHaveBeenCalledWith('row'));
 });
 
 it('asks before accepting a matching rule for a purchase', async () => {

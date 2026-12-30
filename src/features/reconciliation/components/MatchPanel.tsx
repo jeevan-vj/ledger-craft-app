@@ -6,7 +6,7 @@ import type {
   BillDto,
   InvoiceDto,
 } from '@ledgercraft/contracts';
-import { ArrowRightLeft, Check, Loader2, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { ArrowRightLeft, Check, Landmark, Loader2, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { bankReconciliationApi, cents, isRecordedSuggestion, moneyFromCents } from '../api/bankReconciliationApi';
 import { businessProfileApi } from '@/features/business-profile/api/businessProfileApi';
 import type { BusinessProfile } from '@/types';
-import { calculateAmountLeft, gstInside, needsGstChoice, type GstChoice } from './reconciliationMath';
+import { calculateAmountLeft, canSettleGst, gstInside, isGstReturnAccount, needsGstChoice, type GstChoice } from './reconciliationMath';
 
 type DocumentType = 'invoice' | 'bill';
 type Allocation = { documentType: DocumentType; documentId: string; label: string; amount: string; balanceDue: string };
@@ -79,8 +79,8 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
         : bankReconciliationApi.suggestions(transaction.id),
       transaction.type === 'credit' ? bankReconciliationApi.openInvoices() : bankReconciliationApi.openBills(),
       bankReconciliationApi.accounts(),
-      transaction.type === 'debit' && !transaction.isReconciled
-        ? businessProfileApi.get().catch(() => { toast.error('Could not check your GST settings. Reopen this transaction before coding a purchase.'); return null; })
+      !transaction.isReconciled
+        ? businessProfileApi.get().catch(() => { if (transaction.type === 'debit') toast.error('Could not check your GST settings. Reopen this transaction before coding a purchase.'); return null; })
         : Promise.resolve(null),
     ]).then(([suggestionResponse, openDocuments, ledgerAccounts, businessProfile]) => {
       setProfile(businessProfile);
@@ -90,7 +90,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
         type: transaction.type === 'credit' ? 'invoice' : 'bill',
         data,
       })));
-      setAccounts(ledgerAccounts);
+      setAccounts(ledgerAccounts.filter((account) => !isGstReturnAccount(account)));
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not load matching options'))
       .finally(() => setLoading(false));
   }, [open, transaction]);
@@ -217,6 +217,18 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
     } finally { setSaving(false); }
   };
 
+  const settleGst = async () => {
+    setSaving(true);
+    try {
+      await bankReconciliationApi.settleGst(transaction.id);
+      toast.success(transaction.type === 'debit' ? 'GST payment to IRD recorded' : 'GST refund from IRD recorded');
+      await onChanged();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not record this with IRD');
+    } finally { setSaving(false); }
+  };
+
   const createTransfer = async () => {
     if (!transferAccountId) return;
     setSaving(true);
@@ -300,7 +312,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
                   {bankFee && <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2 text-sm"><span>Bank fee adjustment</span><span className="flex items-center gap-3 font-medium tabular-nums">{money(bankFee, currency)}<button type="button" aria-label="Remove bank fee" onClick={() => setBankFee('')}><Trash2 className="h-4 w-4" /></button></span></div>}
                 </section>
 
-                <section className="space-y-3 border-t border-border pt-6"><h3 className="font-semibold">Other actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="gap-2" onClick={markPersonal} disabled={saving}><UserRound className="h-4 w-4" />Mark personal</Button><Button variant="outline" size="sm" className="gap-2" onClick={() => setShowTransfer((value) => !value)}><ArrowRightLeft className="h-4 w-4" />Transfer</Button></div>{showTransfer && <div className="grid gap-3 rounded-2xl bg-muted/50 p-4 sm:grid-cols-[1fr_auto]"><p className="text-sm text-muted-foreground sm:col-span-2">If the matching line is already imported on the other account, both are reconciled together.</p><Select value={transferAccountId} onValueChange={setTransferAccountId}><SelectTrigger aria-label="Other bank account"><SelectValue placeholder="Choose the other bank account" /></SelectTrigger><SelectContent>{bankAccounts.filter((account) => account.isActive && account.id !== transaction.bankAccountId).map((account) => <SelectItem key={account.id} value={account.id}>{account.accountName}</SelectItem>)}</SelectContent></Select><Button onClick={createTransfer} disabled={!transferAccountId || saving}>Record transfer</Button></div>}</section>
+                <section className="space-y-3 border-t border-border pt-6"><h3 className="font-semibold">Other actions</h3><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="gap-2" onClick={markPersonal} disabled={saving}><UserRound className="h-4 w-4" />Mark personal</Button><Button variant="outline" size="sm" className="gap-2" onClick={() => setShowTransfer((value) => !value)}><ArrowRightLeft className="h-4 w-4" />Transfer</Button>{canSettleGst(profile) && <Button variant="outline" size="sm" className="gap-2" onClick={settleGst} disabled={saving}><Landmark className="h-4 w-4" />{transaction.type === 'debit' ? 'GST payment to IRD' : 'GST refund from IRD'}</Button>}</div>{showTransfer && <div className="grid gap-3 rounded-2xl bg-muted/50 p-4 sm:grid-cols-[1fr_auto]"><p className="text-sm text-muted-foreground sm:col-span-2">If the matching line is already imported on the other account, both are reconciled together.</p><Select value={transferAccountId} onValueChange={setTransferAccountId}><SelectTrigger aria-label="Other bank account"><SelectValue placeholder="Choose the other bank account" /></SelectTrigger><SelectContent>{bankAccounts.filter((account) => account.isActive && account.id !== transaction.bankAccountId).map((account) => <SelectItem key={account.id} value={account.id}>{account.accountName}</SelectItem>)}</SelectContent></Select><Button onClick={createTransfer} disabled={!transferAccountId || saving}>Record transfer</Button></div>}</section>
               </div>
             </ScrollArea>
 

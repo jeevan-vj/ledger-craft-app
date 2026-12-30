@@ -21,6 +21,7 @@ import { assertReplayMatches, getIdempotencyRecord, insertIdempotencyRecord, typ
 import { assertNoFiledGstOverlap, canonicalGstReturnInput, preparationForStoredGst } from './gst-return-validation';
 import { gstSettingsInTx } from './gst-settings';
 import { decimal, roundMoney } from '../invoices/money';
+import { postGstFiling } from './gst-settlement';
 import { stableGstFingerprint } from './gst-calculation';
 import { apiError } from '../../http-error';
 import { organisationToday } from '../accounting/organisation-date';
@@ -155,6 +156,7 @@ export async function fileTaxReturnForUser(
     }
     const filed = await repo.fileReturn(tx, ctx.organisationId, id, input.irdReference);
     if (!filed) throw new HTTPException(409, { message: 'Tax return is no longer a draft' });
+    if (filed.returnType === 'GST') await postGstFiling(tx, ctx, filed, 'file');
     return filed;
   });
 }
@@ -176,6 +178,7 @@ export async function reopenGstReturnForUser(
     await withdrawPendingForReturn(tx, ctx, id, input.reason);
     const reopened = await repo.supersedeFiledReturn(tx, ctx, id, input.reason);
     if (!reopened) throw apiError(409, 'GST_RETURN_NOT_FILED', 'Only a filed GST return that is still in force can be reopened.');
+    await postGstFiling(tx, ctx, reopened, 'reopen');
     return reopened;
   });
 }
