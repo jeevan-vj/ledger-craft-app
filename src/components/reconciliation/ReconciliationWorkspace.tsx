@@ -58,6 +58,7 @@ import { BankTransaction } from '@/types/bankTransaction';
 import { AdjustmentDialog } from './AdjustmentDialog';
 import { ReconciliationReport } from './ReconciliationReport';
 import { ReconciliationWarnings } from './ReconciliationWarnings';
+import { rowTone, tone } from './tones';
 
 interface ReconciliationWorkspaceProps {
   session: ReconciliationSession;
@@ -261,14 +262,14 @@ export function ReconciliationWorkspace({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div>
       {/* Header */}
-      <div className="bg-white border-b sticky top-0 z-10">
-        <div className="container mx-auto px-6 py-4">
+      <div className="bg-background border-b z-10 md:sticky md:top-0">
+        <div className="container mx-auto px-0 pb-4 sm:px-6 sm:pt-4">
         <ReconciliationWarnings warnings={summary?.warnings} />
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="icon" onClick={onClose}>
+          <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2 sm:gap-4">
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Back to statement sessions">
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <div>
@@ -279,9 +280,9 @@ export function ReconciliationWorkspace({
               </div>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
               {/* Progress */}
-              <div className="flex items-center gap-3 px-4">
+              <div className="flex items-center gap-3 lg:px-4">
                 <Progress value={progress} className="w-32 h-2" />
                 <span className="text-sm text-muted-foreground">
                   {reconciledItems}/{totalItems} reconciled
@@ -290,12 +291,12 @@ export function ReconciliationWorkspace({
 
               {/* Status badge */}
               {session.status === 'completed' ? (
-                <Badge className="bg-emerald-100 text-emerald-700 gap-1">
+                <Badge className={`${tone.positiveBadge} gap-1`}>
                   <CheckCircle2 className="h-3 w-3" />
                   Completed
                 </Badge>
               ) : (
-                <Badge className="bg-amber-100 text-amber-700 gap-1">
+                <Badge className={`${tone.warningBadge} gap-1`}>
                   <Clock className="h-3 w-3" />
                   In Progress
                 </Badge>
@@ -306,7 +307,7 @@ export function ReconciliationWorkspace({
                 <Button
                   onClick={() => setCompleteDialogOpen(true)}
                   disabled={!summary?.isReconciled}
-                  className="gap-2"
+                  className="w-full gap-2 sm:w-auto"
                 >
                   <CheckCheck className="h-4 w-4" />
                   Complete Reconciliation
@@ -318,12 +319,12 @@ export function ReconciliationWorkspace({
       </div>
 
       {/* Summary Cards */}
-      <div className="container mx-auto px-6 py-4">
-        <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="container mx-auto px-0 py-4 sm:px-6">
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <Card>
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Statement Balance</div>
-              <div className="text-2xl font-bold text-blue-600">
+              <div className={`text-lg font-bold tabular-nums sm:text-2xl ${tone.info}`}>
                 {formatCurrency(session.statementClosingBalance)}
               </div>
             </CardContent>
@@ -331,7 +332,7 @@ export function ReconciliationWorkspace({
           <Card>
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Book Balance</div>
-              <div className="text-2xl font-bold">
+              <div className="text-lg font-bold tabular-nums sm:text-2xl">
                 {formatCurrency(summary?.bookBalance || 0)}
               </div>
             </CardContent>
@@ -339,7 +340,7 @@ export function ReconciliationWorkspace({
           <Card>
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Adjusted Bank</div>
-              <div className="text-2xl font-bold text-green-600">
+              <div className={`text-lg font-bold tabular-nums sm:text-2xl ${tone.positive}`}>
                 {formatCurrency(summary?.adjustedBankBalance || 0)}
               </div>
             </CardContent>
@@ -347,8 +348,8 @@ export function ReconciliationWorkspace({
           <Card>
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Difference</div>
-              <div className={`text-2xl font-bold ${
-                summary?.finalDifference === 0 ? 'text-green-600' : 'text-red-600'
+              <div className={`text-lg font-bold tabular-nums sm:text-2xl ${
+                summary?.finalDifference === 0 ? tone.positive : tone.negative
               }`}>
                 {formatCurrency(summary?.finalDifference || 0)}
               </div>
@@ -358,7 +359,7 @@ export function ReconciliationWorkspace({
 
         {/* Main Content Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="mb-4">
+          <TabsList className="mb-4 h-auto w-full justify-start overflow-x-auto sm:w-auto">
             <TabsTrigger value="match" className="gap-2">
               <ArrowRightLeft className="h-4 w-4" />
               Match Transactions
@@ -378,8 +379,8 @@ export function ReconciliationWorkspace({
             {/* Toolbar */}
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex flex-wrap items-center gap-3">
                     <Button onClick={handleAutoMatch} disabled={autoMatchLoading} className="gap-2">
                       {autoMatchLoading ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -406,12 +407,12 @@ export function ReconciliationWorkspace({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input
                         placeholder="Search transactions..."
-                        className="pl-9 w-64"
+                        className="w-full pl-9 sm:w-64"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                       />
@@ -432,10 +433,10 @@ export function ReconciliationWorkspace({
 
             {/* Suggested Matches */}
             {suggestedMatches.length > 0 && (
-              <Card className="border-blue-200 bg-blue-50/50">
+              <Card className="border-blue-300 dark:border-blue-800">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
-                    <Wand2 className="h-4 w-4 text-blue-600" />
+                    <Wand2 className={`h-4 w-4 ${tone.info}`} />
                     Suggested Matches ({suggestedMatches.length})
                   </CardTitle>
                   <CardDescription>
@@ -443,19 +444,16 @@ export function ReconciliationWorkspace({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <ScrollArea className="h-[300px]">
+                  <ScrollArea className="h-[300px] [&>[data-radix-scroll-area-viewport]>div]:!block">
                     <div className="space-y-2">
                       {suggestedMatches.map((match, index) => (
                         <div
                           key={index}
-                          className={`p-3 rounded-lg border transition-colors ${
-                            selectedMatches.has(index)
-                              ? 'bg-blue-100 border-blue-300'
-                              : 'bg-white border-gray-200 hover:border-blue-200'
-                          }`}
+                          className={`p-3 rounded-lg border transition-colors ${rowTone(selectedMatches.has(index) ? 'selected' : 'idle')}`}
                         >
                           <div className="flex items-center gap-4">
                             <Checkbox
+                              aria-label={`Select match for ${match.bankTransaction.description}`}
                               checked={selectedMatches.has(index)}
                               onCheckedChange={(checked) => {
                                 const newSelected = new Set(selectedMatches);
@@ -468,10 +466,11 @@ export function ReconciliationWorkspace({
                               }}
                             />
                             
+                            <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
                             {/* Bank Transaction */}
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
-                                <CreditCard className="h-4 w-4 text-slate-500" />
+                                <CreditCard className="h-4 w-4 shrink-0 text-muted-foreground" />
                                 <span className="font-medium truncate">
                                   {match.bankTransaction.description}
                                 </span>
@@ -482,9 +481,9 @@ export function ReconciliationWorkspace({
                             </div>
 
                             {/* Arrow */}
-                            <div className="flex flex-col items-center px-4">
-                              <Link2 className="h-4 w-4 text-blue-500" />
-                              <Badge variant="outline" className="text-xs mt-1">
+                            <div className="flex items-center gap-2 sm:flex-col sm:gap-1 sm:px-4">
+                              <Link2 className={`h-4 w-4 ${tone.info}`} />
+                              <Badge variant="outline" className="text-xs">
                                 {match.confidenceScore}%
                               </Badge>
                             </div>
@@ -493,9 +492,9 @@ export function ReconciliationWorkspace({
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 {match.bookItem.type === 'invoice' ? (
-                                  <FileText className="h-4 w-4 text-green-500" />
+                                  <FileText className={`h-4 w-4 shrink-0 ${tone.positive}`} />
                                 ) : (
-                                  <Receipt className="h-4 w-4 text-red-500" />
+                                  <Receipt className={`h-4 w-4 shrink-0 ${tone.negative}`} />
                                 )}
                                 <span className="font-medium truncate">
                                   {match.bookItem.description}
@@ -505,10 +504,11 @@ export function ReconciliationWorkspace({
                                 {formatDate(match.bookItem.date)} • {formatCurrency(match.bookItem.amount)}
                               </div>
                             </div>
+                            </div>
                           </div>
 
                           {/* Match reasons */}
-                          <div className="mt-2 flex items-center gap-2 pl-8">
+                          <div className="mt-2 flex flex-wrap items-center gap-2 pl-8">
                             {match.matchReasons.map((reason, i) => (
                               <Badge key={i} variant="secondary" className="text-xs">
                                 {reason}
@@ -524,7 +524,7 @@ export function ReconciliationWorkspace({
             )}
 
             {/* Side-by-side view */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {/* Bank Transactions */}
               <Card>
                 <CardHeader className="pb-3">
@@ -534,7 +534,7 @@ export function ReconciliationWorkspace({
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ScrollArea className="h-[400px]">
+                  <ScrollArea className="h-[400px] [&>[data-radix-scroll-area-viewport]>div]:!block">
                     <div className="space-y-2">
                       {filteredBankTx.map(tx => (
                         <div
@@ -542,22 +542,18 @@ export function ReconciliationWorkspace({
                           onClick={() => !tx.isReconciled && setSelectedBankTx(
                             selectedBankTx === tx.id ? null : tx.id
                           )}
-                          className={`p-3 rounded-lg border transition-colors ${
-                            tx.isReconciled
-                              ? 'bg-green-50 border-green-200 opacity-75'
-                              : selectedBankTx === tx.id
-                              ? 'bg-blue-50 border-blue-300 cursor-pointer'
-                              : 'bg-white border-gray-200 hover:border-gray-300 cursor-pointer'
-                          }`}
+                          className={`p-3 rounded-lg border transition-colors ${tx.isReconciled ? '' : 'cursor-pointer '}${rowTone(
+                            tx.isReconciled ? 'reconciled' : selectedBankTx === tx.id ? 'selected' : 'idle'
+                          )}`}
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-3">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="font-medium truncate text-sm">
                                   {tx.description}
                                 </span>
                                 {tx.isReconciled && (
-                                  <CheckCircle2 className="h-3 w-3 text-green-600 flex-shrink-0" />
+                                  <CheckCircle2 className={`h-3 w-3 flex-shrink-0 ${tone.positive}`} />
                                 )}
                               </div>
                               <div className="text-xs text-muted-foreground mt-1">
@@ -566,7 +562,7 @@ export function ReconciliationWorkspace({
                               </div>
                             </div>
                             <div className={`font-semibold text-sm ${
-                              tx.type === 'credit' ? 'text-green-600' : 'text-red-600'
+                              tx.type === 'credit' ? tone.positive : tone.negative
                             }`}>
                               {tx.type === 'credit' ? '+' : '-'}{formatCurrency(tx.amount)}
                             </div>
@@ -592,7 +588,7 @@ export function ReconciliationWorkspace({
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <ScrollArea className="h-[400px]">
+                  <ScrollArea className="h-[400px] [&>[data-radix-scroll-area-viewport]>div]:!block">
                     <div className="space-y-2">
                       {filteredBookEntries.map(entry => (
                         <div
@@ -600,29 +596,25 @@ export function ReconciliationWorkspace({
                           onClick={() => !entry.isReconciled && setSelectedBookEntry(
                             selectedBookEntry === entry.id ? null : entry.id
                           )}
-                          className={`p-3 rounded-lg border transition-colors ${
-                            entry.isReconciled
-                              ? 'bg-green-50 border-green-200 opacity-75'
-                              : selectedBookEntry === entry.id
-                              ? 'bg-blue-50 border-blue-300 cursor-pointer'
-                              : 'bg-white border-gray-200 hover:border-gray-300 cursor-pointer'
-                          }`}
+                          className={`p-3 rounded-lg border transition-colors ${entry.isReconciled ? '' : 'cursor-pointer '}${rowTone(
+                            entry.isReconciled ? 'reconciled' : selectedBookEntry === entry.id ? 'selected' : 'idle'
+                          )}`}
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-3">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 {entry.type === 'invoice' ? (
-                                  <FileText className="h-3 w-3 text-green-500 flex-shrink-0" />
+                                  <FileText className={`h-3 w-3 flex-shrink-0 ${tone.positive}`} />
                                 ) : entry.type === 'expense' ? (
-                                  <Receipt className="h-3 w-3 text-red-500 flex-shrink-0" />
+                                  <Receipt className={`h-3 w-3 flex-shrink-0 ${tone.negative}`} />
                                 ) : (
-                                  <DollarSign className="h-3 w-3 text-blue-500 flex-shrink-0" />
+                                  <DollarSign className={`h-3 w-3 flex-shrink-0 ${tone.info}`} />
                                 )}
                                 <span className="font-medium truncate text-sm">
                                   {entry.description}
                                 </span>
                                 {entry.isReconciled && (
-                                  <CheckCircle2 className="h-3 w-3 text-green-600 flex-shrink-0" />
+                                  <CheckCircle2 className={`h-3 w-3 flex-shrink-0 ${tone.positive}`} />
                                 )}
                               </div>
                               <div className="text-xs text-muted-foreground mt-1">
@@ -631,7 +623,7 @@ export function ReconciliationWorkspace({
                               </div>
                             </div>
                             <div className={`font-semibold text-sm ${
-                              entry.type === 'invoice' || entry.type === 'payment' ? 'text-green-600' : 'text-red-600'
+                              entry.type === 'invoice' || entry.type === 'payment' ? tone.positive : tone.negative
                             }`}>
                               {formatCurrency(entry.amount)}
                             </div>
@@ -651,9 +643,9 @@ export function ReconciliationWorkspace({
 
             {/* Manual Match Action */}
             {(selectedBankTx || selectedBookEntry) && (
-              <Card className="bg-slate-50">
+              <Card className="bg-muted">
                 <CardContent className="p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-4">
                       <span className="text-sm text-muted-foreground">
                         {selectedBankTx && selectedBookEntry
@@ -663,7 +655,7 @@ export function ReconciliationWorkspace({
                           : 'Select a bank transaction to match with'}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -694,7 +686,7 @@ export function ReconciliationWorkspace({
           <TabsContent value="adjustments">
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <CardTitle>Reconciliation Adjustments</CardTitle>
                     <CardDescription>
@@ -715,14 +707,14 @@ export function ReconciliationWorkspace({
                         <h4 className="font-medium mb-2">Deposits in Transit</h4>
                         <div className="space-y-2">
                           {summary.outstandingDeposits.map(adj => (
-                            <div key={adj.id} className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
+                            <div key={adj.id} className={`flex items-center justify-between gap-3 p-3 rounded-lg ${tone.positiveSurface}`}>
                               <div>
                                 <p className="font-medium">{adj.description}</p>
                                 {adj.referenceNumber && (
                                   <p className="text-sm text-muted-foreground">Ref: {adj.referenceNumber}</p>
                                 )}
                               </div>
-                              <span className="font-semibold text-green-600">
+                              <span className={`font-semibold ${tone.positive}`}>
                                 +{formatCurrency(adj.amount)}
                               </span>
                             </div>
@@ -736,14 +728,14 @@ export function ReconciliationWorkspace({
                         <h4 className="font-medium mb-2">Outstanding Checks</h4>
                         <div className="space-y-2">
                           {summary.outstandingChecks.map(adj => (
-                            <div key={adj.id} className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
+                            <div key={adj.id} className={`flex items-center justify-between gap-3 p-3 rounded-lg ${tone.negativeSurface}`}>
                               <div>
                                 <p className="font-medium">{adj.description}</p>
                                 {adj.referenceNumber && (
                                   <p className="text-sm text-muted-foreground">Check #: {adj.referenceNumber}</p>
                                 )}
                               </div>
-                              <span className="font-semibold text-red-600">
+                              <span className={`font-semibold ${tone.negative}`}>
                                 -{formatCurrency(adj.amount)}
                               </span>
                             </div>
@@ -757,7 +749,7 @@ export function ReconciliationWorkspace({
                         <h4 className="font-medium mb-2">Other Adjustments</h4>
                         <div className="space-y-2">
                           {summary.otherAdjustments.map(adj => (
-                            <div key={adj.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
+                            <div key={adj.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-muted">
                               <div>
                                 <p className="font-medium">{adj.description}</p>
                                 <p className="text-sm text-muted-foreground capitalize">

@@ -44,6 +44,7 @@ import { ReconciliationSession } from '@/types/reconciliation';
 
 import { ReconciliationSetupDialog } from '@/components/reconciliation/ReconciliationSetupDialog';
 import { ReconciliationWorkspace } from '@/components/reconciliation/ReconciliationWorkspace';
+import { tone } from '@/components/reconciliation/tones';
 import { TransactionFeed } from '@/features/reconciliation/components/TransactionFeed';
 import { MatchingRules } from '@/features/reconciliation/components/MatchingRules';
 
@@ -147,21 +148,21 @@ export default function ReconciliationPage() {
     switch (status) {
       case 'in_progress':
         return (
-          <Badge className="bg-amber-100 text-amber-700 gap-1">
+          <Badge className={`${tone.warningBadge} gap-1`}>
             <Clock className="h-3 w-3" />
             In Progress
           </Badge>
         );
       case 'completed':
         return (
-          <Badge className="bg-emerald-100 text-emerald-700 gap-1">
+          <Badge className={`${tone.positiveBadge} gap-1`}>
             <CheckCircle2 className="h-3 w-3" />
             Completed
           </Badge>
         );
       case 'locked':
         return (
-          <Badge className="bg-slate-100 text-slate-700 gap-1">
+          <Badge className={`${tone.neutralBadge} gap-1`}>
             <Lock className="h-3 w-3" />
             Locked
           </Badge>
@@ -225,11 +226,11 @@ export default function ReconciliationPage() {
         <>
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-4">
-                  <Building2 className="h-5 w-5 text-muted-foreground" />
+                  <Building2 className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <Select value={selectedAccountId} onValueChange={setSelectedAccountId}>
-                    <SelectTrigger className="w-[300px]">
+                    <SelectTrigger className="w-full sm:w-[300px]">
                       <SelectValue placeholder="Select bank account" />
                     </SelectTrigger>
                     <SelectContent>
@@ -284,16 +285,16 @@ export default function ReconciliationPage() {
                     onClick={() => handleOpenSession(session)}
                   >
                     <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                         <div className="space-y-1">
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <Calendar className="h-4 w-4 text-muted-foreground" />
                             <span className="font-medium">
                               {formatDate(session.statementStartDate)} - {formatDate(session.statementEndDate)}
                             </span>
                             {getStatusBadge(session.status)}
                           </div>
-                          <div className="flex items-center gap-6 text-sm text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
                             <span>
                               Opening: {formatCurrency(session.statementOpeningBalance)}
                             </span>
@@ -309,14 +310,14 @@ export default function ReconciliationPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-wrap items-center gap-4">
                           {session.status === 'in_progress' && session.unmatchedBankCount > 0 && (
-                            <Badge variant="outline" className="text-amber-600 border-amber-600">
+                            <Badge variant="outline" className="border-amber-600 text-amber-800 dark:border-amber-500 dark:text-amber-300">
                               {session.unmatchedBankCount} unmatched
                             </Badge>
                           )}
                           {session.difference !== 0 && session.status !== 'completed' && (
-                            <span className="text-red-600 font-medium">
+                            <span className={`font-medium ${tone.negative}`}>
                               Diff: {formatCurrency(session.difference)}
                             </span>
                           )}

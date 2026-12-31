@@ -33,6 +33,7 @@ import { toast } from 'sonner';
 import { reconciliationService } from '@/services/reconciliationService';
 import { BankAccount } from '@/types/bankTransaction';
 import { ReconciliationSession, ReconciliationSetup } from '@/types/reconciliation';
+import { tone } from './tones';
 
 interface ReconciliationSetupDialogProps {
   open: boolean;
@@ -234,15 +235,15 @@ export function ReconciliationSetupDialog({
 
             {/* Calculated Net Change */}
             {openingBalance && closingBalance && (
-              <div className="rounded-lg bg-slate-50 p-4 space-y-2">
+              <div className="rounded-lg bg-muted p-4 space-y-2">
                 <p className="text-sm font-medium">Statement Summary</p>
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-muted-foreground">Net Change:</span>
                     <span className={`ml-2 font-semibold ${
                       parseFloat(closingBalance) - parseFloat(openingBalance) >= 0
-                        ? 'text-green-600'
-                        : 'text-red-600'
+                        ? tone.positive
+                        : tone.negative
                     }`}>
                       ${(parseFloat(closingBalance) - parseFloat(openingBalance)).toFixed(2)}
                     </span>
