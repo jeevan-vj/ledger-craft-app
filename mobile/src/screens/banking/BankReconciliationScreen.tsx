@@ -69,7 +69,7 @@ export default function BankReconciliationScreen() {
   </View>;
 
   return <ScreenRoot><FlatList
-    style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}
+    keyboardShouldPersistTaps="handled" style={{ backgroundColor: theme.colors.background }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}
     data={feed.data?.transactions ?? []} keyExtractor={(item) => item.id} ListHeaderComponent={header}
     refreshing={feed.isFetching} onRefresh={() => feed.refetch()}
     ListEmptyComponent={feed.isLoading ? <ActivityIndicator color={theme.colors.accentText} style={styles.state} /> : feed.error ? <EmptyState icon="alert-circle" title="Could not load transactions" description={feed.error.message} actionLabel="Try again" onAction={() => feed.refetch()} /> : <EmptyState icon="check-circle" title="No transactions in this view" description="Try another status, account, date range, or search." />}
