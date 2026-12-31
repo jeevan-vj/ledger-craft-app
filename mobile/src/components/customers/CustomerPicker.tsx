@@ -9,7 +9,6 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { customerService, Customer } from '@/services/customerService';
@@ -156,7 +155,7 @@ export function CustomerPicker({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.flex} behavior="padding">
           <View style={styles.header}>
             <View style={styles.headerRow}>
               <Text style={styles.title}>{showCreateForm ? 'New customer' : 'Select customer'}</Text>

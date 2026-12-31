@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { reportsApi } from '@/features/reports/api/reportsApi';
 import React from 'react';
-import { Text as MockReceiptText } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text as MockReceiptText } from 'react-native';
 import { act, fireEvent, render as testingRender, waitFor } from '@testing-library/react-native';
 import ExpenseCreateScreen from './ExpenseCreateScreen';
 import { expenseService } from '@/services/expenseService';
@@ -22,6 +22,12 @@ describe('mobile expense accounting', () => {
   it('defaults to the NZ business calendar day across UTC midnight when settings are unavailable',async()=>{
     jest.useFakeTimers({doNotFake:['setTimeout','setInterval','setImmediate','clearTimeout','clearInterval','clearImmediate','nextTick','queueMicrotask','performance']});jest.setSystemTime(new Date('2026-11-06T12:30:00Z'));
     const screen=render(<ExpenseCreateScreen/>);expect(screen.getByDisplayValue('2026-11-07')).toBeTruthy();
+  });
+  it('leaves the keyboard to the tab layout on Android',async()=>{
+    const originalOS=Platform.OS;Object.defineProperty(Platform,'OS',{configurable:true,value:'android'});
+    try{const screen=render(<ExpenseCreateScreen/>);await screen.findByPlaceholderText('YYYY-MM-DD');
+      expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBeUndefined();
+    }finally{Object.defineProperty(Platform,'OS',{configurable:true,value:originalOS});}
   });
   it('uses the configured company timezone',async()=>{
     jest.useFakeTimers({doNotFake:['setTimeout','setInterval','setImmediate','clearTimeout','clearInterval','clearImmediate','nextTick','queueMicrotask','performance']});jest.setSystemTime(new Date('2026-11-07T04:30:00Z'));

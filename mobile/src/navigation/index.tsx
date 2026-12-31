@@ -22,6 +22,7 @@ import { RootStackParamList } from './types';
 import { useAuth, useStore } from '@/store';
 import AuthNavigator from './AuthNavigator';
 import AppNavigator from './AppNavigator';
+import { keyboardLayout } from './keyboardLayout';
 import { createDetailHeaderOptions, createFormHeaderOptions, createNavigationTheme } from '@/theme/navigation';
 import { useTheme } from '@/theme';
 import { rootNavigatorOptions } from '@/utils/navigationAnimations';
@@ -136,12 +137,13 @@ export default function RootNavigator() {
         />
         <Stack.Screen
           name="PublicQuote"
+          layout={keyboardLayout}
           component={PublicQuoteScreen}
           options={{ headerShown: false, animation: 'slide_from_right' }}
         />
         {user && hasCompletedOnboarding ? <>
           <Stack.Screen name="ImportCapture" component={ImportCaptureScreen} options={{ ...createFormHeaderOptions(theme.colors), title: 'Import document' }} />
-          <Stack.Screen name="ImportReview" component={ImportReviewScreen} options={{ ...createDetailHeaderOptions(theme.colors), title: 'Review import' }} />
+          <Stack.Screen name="ImportReview" layout={keyboardLayout} component={ImportReviewScreen} options={{ ...createDetailHeaderOptions(theme.colors), title: 'Review import' }} />
           <Stack.Screen name="ImportOriginal" component={ImportOriginalScreen} options={{ ...createDetailHeaderOptions(theme.colors), title: 'Original document' }} />
         </> : null}
         {!user ? (

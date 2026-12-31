@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -75,7 +74,7 @@ export function PaymentReversalModal({ visible, payment, onClose, onSubmit }: Re
       presentationStyle="pageSheet"
       onRequestClose={() => { if (!submitting) onClose(); }}
     >
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.container} behavior="padding">
         <View style={[styles.header, { paddingTop: insets.top || space.lg }]}>
           <AppPressable
             accessibilityRole="button"

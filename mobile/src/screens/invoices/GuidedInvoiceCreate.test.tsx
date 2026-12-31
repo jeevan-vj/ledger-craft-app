@@ -130,7 +130,7 @@ describe('GuidedInvoiceCreate', () => {
     try {
       const screen = renderCreate();
       await screen.findByText('Who is this invoice for?');
-      // Android adjustResize already removes the keyboard height. Subtracting it
+      // The Android tab layout already removes the keyboard height. Subtracting it
       // again leaves the Amount field below a collapsed scroll viewport.
       expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBeUndefined();
     } finally {

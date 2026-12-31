@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createPaymentRequestSchema } from '@ledgercraft/contracts';
 import { pendingMutation } from '@/features/accounting/pendingMutation';
 import * as SecureStore from 'expo-secure-store';
-import { Modal } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { AuthApiError } from '@/features/auth/api/http';
@@ -67,6 +67,16 @@ describe('PaymentCaptureModal', () => {
   it('defaults the amount to the exact balance due', () => {
     const { getByLabelText } = renderModal();
     expect(getByLabelText('Payment amount').props.value).toBe('50.00');
+  });
+
+  it('keeps Reference and Notes above the keyboard on Android', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      expect(renderModal().UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBe('padding');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
   });
 
   it('rejects an amount above the balance before calling the server', () => {

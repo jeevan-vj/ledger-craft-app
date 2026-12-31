@@ -207,7 +207,7 @@ export default function PaymentCaptureModal({ visible, ownerId, invoice, onSubmi
         onClose();
       }}
     >
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.container} behavior="padding">
         <View style={[styles.header, { paddingTop: Platform.OS === 'ios' ? space.lg : insets.top || space.lg }]}>
           <AppPressable
             onPress={onClose}

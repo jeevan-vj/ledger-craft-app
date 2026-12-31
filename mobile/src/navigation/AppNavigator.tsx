@@ -12,6 +12,7 @@ import { createNativeStackNavigator, type NativeStackHeaderProps } from '@react-
 import type { SFSymbol } from 'sf-symbols-typescript';
 import type { AppleIcon } from 'react-native-bottom-tabs';
 import type { CustomerStackParamList, HomeStackParamList, InvoiceStackParamList, MainTabParamList, MoreStackParamList } from './types';
+import { keyboardLayout } from './keyboardLayout';
 import { SellNavigator } from './SellNavigator';
 import { useQuickSaleEnabled } from '@/features/sales/quickSalePreference';
 import { createDetailHeaderOptions, createFormHeaderOptions, createListHeaderOptions } from '@/theme/navigation';
@@ -148,6 +149,7 @@ export default function AppNavigator() {
   const { enabled: quickSaleEnabled } = useQuickSaleEnabled();
   return <Tab.Navigator
     labeled hapticFeedbackEnabled
+    screenLayout={keyboardLayout}
     tabBarActiveTintColor={theme.colors.accentText}
     tabBarInactiveTintColor={theme.colors.textSecondary}
     activeIndicatorColor={theme.colors.accentFill}

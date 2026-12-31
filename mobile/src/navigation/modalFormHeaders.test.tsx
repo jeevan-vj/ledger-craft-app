@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform } from 'react-native';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
@@ -19,10 +19,18 @@ jest.mock('@bottom-tabs/react-navigation', () => {
   return {
     createNativeBottomTabNavigator: () => {
       const Tab = createBottomTabNavigator();
-      const Navigator = ({ children }: { children: React.ReactNode }) =>
-        createElement(Tab.Navigator, { screenOptions: { headerShown: false }, tabBar: () => null, children });
+      const Navigator = ({ children, screenLayout }: Pick<React.ComponentProps<typeof Tab.Navigator>, 'children' | 'screenLayout'>) =>
+        createElement(Tab.Navigator, { screenOptions: { headerShown: false }, tabBar: () => null, screenLayout, children });
       return { ...Tab, Navigator };
     },
+  };
+});
+jest.mock('./keyboardLayout', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    keyboardLayout: ({ children }: { children: React.ReactNode }) =>
+      createElement(View, { testID: 'keyboard-layout', style: { flex: 1 } }, children),
   };
 });
 jest.mock('@react-native-async-storage/async-storage', () => jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'));
@@ -141,6 +149,16 @@ describe('form screens presented as iOS modals', () => {
     expect(ui.getByText('Design work')).toBeTruthy();
     // The form loads its invoice once per mount.
     expect(invoicesApi.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the keyboard to the tab layout on Android, so Edit invoice does not subtract it twice', async () => {
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    const { ui, crashes } = openInvoicesTabAt({ name: 'InvoiceEdit', params: { invoiceId: 'inv-1' } });
+    await settle();
+
+    expect(crashes).toEqual([]);
+    expect(ui.getByTestId('keyboard-layout')).toContainElement(ui.getByLabelText('Update'));
+    expect(ui.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBeUndefined();
   });
 
   it('keeps the native header buttons on New invoice', async () => {

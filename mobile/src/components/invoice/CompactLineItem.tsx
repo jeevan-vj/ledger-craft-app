@@ -4,6 +4,7 @@ import {
   Text,
   TouchableOpacity,
   Modal,
+  ScrollView,
   StyleSheet,
   Platform,
 } from 'react-native';
@@ -18,6 +19,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { ModernInput } from '@/components/ui/ModernInput';
+import { SheetKeyboardView } from '@/components/ui/SheetKeyboardView';
 import type { LineItem } from '@/types/invoice';
 import { formatLineQuantity } from '@/utils/invoiceLineDisplay';
 import { radius } from '@/theme/tokens';
@@ -138,103 +140,105 @@ export function CompactLineItem({
         transparent
         onRequestClose={() => setShowEditModal(false)}
       >
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity
-            style={styles.modalBackdrop}
-            activeOpacity={1}
-            onPress={() => setShowEditModal(false)}
-          />
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Line Item</Text>
-              <TouchableOpacity
-                onPress={() => setShowEditModal(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Close line item editor"
-                style={styles.closeHit}
-              >
-                <Text style={styles.closeButton}>Close</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalBody}>
-              <TouchableOpacity
-                style={styles.itemSelectorButton}
-                onPress={handleItemSelect}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel={item.description ? `Catalog item, ${item.description}` : 'Select from catalog'}
-              >
-                <Text style={styles.itemSelectorLabel}>
-                  {item.description || 'Select from catalog'}
-                </Text>
-                <Feather name="chevron-right" size={18} color={palette.textTertiary} />
-              </TouchableOpacity>
-
-              <ModernInput
-                label="Description"
-                value={item.description}
-                onChangeText={(text) => onUpdate(index, 'description', text)}
-                placeholder="Enter custom description"
-              />
-
-              <View style={styles.row}>
-                <View style={styles.quarterWidth}>
-                  <ModernInput
-                    label="Quantity"
-                    value={String(item.quantity)}
-                    onChangeText={(text) => onUpdate(index, 'quantity', Number(text) || 0)}
-                    keyboardType="numeric"
-                    placeholder="1"
-                  />
-                </View>
-                <View style={styles.halfWidth}>
-                  <ModernInput
-                    label="Rate"
-                    value={String(item.rate)}
-                    onChangeText={(text) => onUpdate(index, 'rate', Number(text) || 0)}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                  />
-                </View>
+        <SheetKeyboardView>
+          <View style={styles.modalOverlay}>
+            <TouchableOpacity
+              style={styles.modalBackdrop}
+              activeOpacity={1}
+              onPress={() => setShowEditModal(false)}
+            />
+            <View style={styles.modalContent}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Edit Line Item</Text>
+                <TouchableOpacity
+                  onPress={() => setShowEditModal(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close line item editor"
+                  style={styles.closeHit}
+                >
+                  <Text style={styles.closeButton}>Close</Text>
+                </TouchableOpacity>
               </View>
 
-              <ModernInput
-                label="Unit (optional)"
-                value={item.unit || ''}
-                onChangeText={(text) => onUpdate(index, 'unit', text)}
-                placeholder="e.g., hours, items"
-              />
+              <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
+                <TouchableOpacity
+                  style={styles.itemSelectorButton}
+                  onPress={handleItemSelect}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.description ? `Catalog item, ${item.description}` : 'Select from catalog'}
+                >
+                  <Text style={styles.itemSelectorLabel}>
+                    {item.description || 'Select from catalog'}
+                  </Text>
+                  <Feather name="chevron-right" size={18} color={palette.textTertiary} />
+                </TouchableOpacity>
 
-              <View style={styles.row}>
-                <View style={styles.halfWidth}>
-                  <ModernInput label="Discount %" value={item.discountValue == null ? '' : String(item.discountValue)} onChangeText={(text) => {
-                    onUpdate(index, 'discountType', 'percent');
-                    onUpdate(index, 'discountValue', text === '' ? null : Number(text) || 0);
-                  }} keyboardType="decimal-pad" placeholder="0" />
+                <ModernInput
+                  label="Description"
+                  value={item.description}
+                  onChangeText={(text) => onUpdate(index, 'description', text)}
+                  placeholder="Enter custom description"
+                />
+
+                <View style={styles.row}>
+                  <View style={styles.quarterWidth}>
+                    <ModernInput
+                      label="Quantity"
+                      value={String(item.quantity)}
+                      onChangeText={(text) => onUpdate(index, 'quantity', Number(text) || 0)}
+                      keyboardType="numeric"
+                      placeholder="1"
+                    />
+                  </View>
+                  <View style={styles.halfWidth}>
+                    <ModernInput
+                      label="Rate"
+                      value={String(item.rate)}
+                      onChangeText={(text) => onUpdate(index, 'rate', Number(text) || 0)}
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                    />
+                  </View>
                 </View>
-                <View style={styles.halfWidth}>
-                  <ModernInput label="Tax %" value={item.taxes?.[0] ? String(item.taxes[0].rate) : ''} onChangeText={(text) => onUpdate(index, 'taxes', text === '' ? [] : [{ id: 'line-tax', name: 'Tax', rate: Number(text) || 0 }])} keyboardType="decimal-pad" placeholder="Default" />
+
+                <ModernInput
+                  label="Unit (optional)"
+                  value={item.unit || ''}
+                  onChangeText={(text) => onUpdate(index, 'unit', text)}
+                  placeholder="e.g., hours, items"
+                />
+
+                <View style={styles.row}>
+                  <View style={styles.halfWidth}>
+                    <ModernInput label="Discount %" value={item.discountValue == null ? '' : String(item.discountValue)} onChangeText={(text) => {
+                      onUpdate(index, 'discountType', 'percent');
+                      onUpdate(index, 'discountValue', text === '' ? null : Number(text) || 0);
+                    }} keyboardType="decimal-pad" placeholder="0" />
+                  </View>
+                  <View style={styles.halfWidth}>
+                    <ModernInput label="Tax %" value={item.taxes?.[0] ? String(item.taxes[0].rate) : ''} onChangeText={(text) => onUpdate(index, 'taxes', text === '' ? [] : [{ id: 'line-tax', name: 'Tax', rate: Number(text) || 0 }])} keyboardType="decimal-pad" placeholder="Default" />
+                  </View>
                 </View>
-              </View>
 
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Total</Text>
-                <Text style={styles.totalValue}>{formatCurrency(item.total)}</Text>
-              </View>
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Total</Text>
+                  <Text style={styles.totalValue}>{formatCurrency(item.total)}</Text>
+                </View>
 
-              <TouchableOpacity
-                style={styles.doneButton}
-                onPress={() => setShowEditModal(false)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Done editing line item"
-              >
-                <Text style={styles.doneButtonText}>Done</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.doneButton}
+                  onPress={() => setShowEditModal(false)}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Done editing line item"
+                >
+                  <Text style={styles.doneButtonText}>Done</Text>
+                </TouchableOpacity>
+              </ScrollView>
             </View>
           </View>
-        </View>
+        </SheetKeyboardView>
       </Modal>
     </View>
   );
@@ -363,6 +367,10 @@ const createStyles = ({ colors: palette, type }: ReturnType<typeof useTheme>) =>
     fontSize: 17,
     color: palette.accentText,
     fontWeight: '600',
+  },
+  modalScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   modalBody: {
     paddingHorizontal: 20,
