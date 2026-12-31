@@ -20,6 +20,7 @@ import { bankAccounts } from '../../db/schema/bank';
 import { billAttachments, billHistory, billLines, billPayments, bills, vendors } from '../../db/schema/purchases';
 import { decimal, roundMoney } from '../invoices/money';
 import type { SettlementSnapshot } from '../currency/settlement.service';
+import { organisationToday } from '../accounting/organisation-date';
 
 type OrganisationContext = { organisationId: string; userId: string };
 
@@ -170,7 +171,7 @@ async function toBillDto(tx: Database, row: typeof bills.$inferSelect): Promise<
       .orderBy(desc(billHistory.createdAt)),
   ]);
   if (!vendor) throw new Error('Bill vendor missing');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await organisationToday(tx, row.organisationId);
   const displayStatus = row.lifecycleStatus === 'void' ? 'cancelled'
     : row.lifecycleStatus === 'draft' ? 'draft'
       : row.paymentStatus === 'paid' ? 'paid'

@@ -11,6 +11,7 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client';
 import { gstReturnAuditEvents, taxConfigurations, taxReturns } from '../../db/schema/tax';
 import { roundMoney } from '../invoices/money';
+import { organisationToday } from '../accounting/organisation-date';
 
 function toConfigDto(row: typeof taxConfigurations.$inferSelect): TaxConfigurationDto {
   return taxConfigurationSchema.parse({
@@ -86,7 +87,7 @@ export async function insertDefaultConfig(
       taxName: input.taxName ?? 'GST',
       appliesToServices: input.appliesToServices ?? true,
       appliesToGoods: input.appliesToGoods ?? true,
-      effectiveFrom: input.effectiveFrom ?? new Date().toISOString().slice(0, 10),
+      effectiveFrom: input.effectiveFrom ?? await organisationToday(tx, ctx.organisationId),
       effectiveTo: input.effectiveTo ?? null,
       isActive: input.isActive ?? true,
     })

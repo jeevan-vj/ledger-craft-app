@@ -18,6 +18,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { JournalPostingLines } from '@/components/journals/JournalPostingLines';
 import { journalDebitTotal, journalEntriesCsv, journalPostingLines } from '@/features/journals/journalPresentation';
 import { decimal, moneyToCents, roundMoney } from '../../api/src/modules/invoices/money';
+import { localIsoDate } from '@/utils/localDate';
 
 interface JournalEntryFormData {
   description: string;
@@ -49,30 +50,30 @@ export default function JournalEntriesPage() {
     switch (period) {
       case 'current_month':
         return {
-          startDate: startOfMonth(now).toISOString().split('T')[0],
-          endDate: endOfMonth(now).toISOString().split('T')[0]
+          startDate: localIsoDate(startOfMonth(now)),
+          endDate: localIsoDate(endOfMonth(now))
         };
       case 'last_month': {
         const lastMonth = subMonths(now, 1);
         return {
-          startDate: startOfMonth(lastMonth).toISOString().split('T')[0],
-          endDate: endOfMonth(lastMonth).toISOString().split('T')[0]
+          startDate: localIsoDate(startOfMonth(lastMonth)),
+          endDate: localIsoDate(endOfMonth(lastMonth))
         };
       }
       case 'current_quarter':
         return {
-          startDate: startOfQuarter(now).toISOString().split('T')[0],
-          endDate: endOfQuarter(now).toISOString().split('T')[0]
+          startDate: localIsoDate(startOfQuarter(now)),
+          endDate: localIsoDate(endOfQuarter(now))
         };
       case 'current_year':
         return {
-          startDate: startOfYear(now).toISOString().split('T')[0],
-          endDate: endOfYear(now).toISOString().split('T')[0]
+          startDate: localIsoDate(startOfYear(now)),
+          endDate: localIsoDate(endOfYear(now))
         };
       default:
         return {
-          startDate: startOfMonth(now).toISOString().split('T')[0],
-          endDate: endOfMonth(now).toISOString().split('T')[0]
+          startDate: localIsoDate(startOfMonth(now)),
+          endDate: localIsoDate(endOfMonth(now))
         };
     }
   };
@@ -630,7 +631,7 @@ function JournalEntryForm({
   const [formData, setFormData] = useState<JournalEntryFormData>({
     description: '',
     referenceNumber: '',
-    entryDate: new Date().toISOString().split('T')[0],
+    entryDate: localIsoDate(),
     debitAccountId: '',
     creditAccountId: '',
     amount: 0,

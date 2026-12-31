@@ -15,22 +15,15 @@ import type { Database } from '../../db/client';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as repo from './dashboard.repository';
 import { buildReport, buildReports } from './dashboard.reports';
+import { organisationToday } from '../accounting/organisation-date';
 
 const widgetKinds = dashboardWidgetKindSchema.options;
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function yearStart() {
-  return `${today().slice(0, 4)}-01-01`;
-}
-
-function defaultInput(): SaveDashboardLayoutRequest {
+function defaultInput(today: string): SaveDashboardLayoutRequest {
   return {
     name: 'My dashboard',
     isDefault: true,
-    filters: { from: yearStart(), to: today(), comparison: 'previous_period' },
+    filters: { from: `${today.slice(0, 4)}-01-01`, to: today, comparison: 'previous_period' },
     widgets: widgetKinds.map((kind, order) => ({
       kind,
       order,
@@ -47,7 +40,7 @@ export async function getDashboardForUser(db: Database, userId: string, requeste
       ? await repo.getLayout(tx, ctx, requested.layoutId)
       : layouts.find((candidate) => candidate.isDefault) ?? layouts[0];
     if (requested.layoutId && !layout) throw new HTTPException(404, { message: 'Dashboard layout not found' });
-    layout ??= await repo.upsertLayout(tx, ctx, defaultInput());
+    layout ??= await repo.upsertLayout(tx, ctx, defaultInput(await organisationToday(tx, ctx.organisationId)));
     if (!layout) throw new Error('Failed to create default dashboard');
     const filters = reportFiltersSchema.parse({
       from: requested.from ?? layout.filters.from,

@@ -12,10 +12,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Eye, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { localIsoDate } from '@/utils/localDate';
 
 interface DialogProps { open: boolean; onOpenChange: (open: boolean) => void; accounts: BankAccount[]; onSaved: () => Promise<void>; }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localIsoDate();
 
 export function BankTransactionDialog({ open, onOpenChange, accounts, onSaved, transaction }: DialogProps & { transaction?: BankTransactionDto | null }) {
   const [accountId, setAccountId] = useState(''); const [date, setDate] = useState(today); const [description, setDescription] = useState('');

@@ -1,4 +1,5 @@
 import { CSVColumnMapping, ImportedTransaction } from '../types/bankTransaction';
+import { localIsoDate } from '@/utils/localDate';
 
 export interface CSVParseResult {
   success: boolean;
@@ -238,7 +239,9 @@ function parseDate(dateStr: string, format?: string): string {
       if (isNaN(date.getTime())) {
         throw new Error('Invalid date');
       }
-      return date.toISOString().split('T')[0];
+      // An ISO value already names its day. Anything else parses as local midnight, so read the
+      // local day back: going through UTC moves every New Zealand transaction a day early.
+      return /^\d{4}-\d{2}-\d{2}/.test(cleanDate) ? cleanDate.slice(0, 10) : localIsoDate(date);
     }
     
     // Validate date components
