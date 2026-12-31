@@ -20,7 +20,9 @@ async function tryToFile(screen: ReturnType<typeof show>) {
   fireEvent(screen.getByLabelText('Confirm this return was filed externally in myIR'), 'valueChange', true);
   fireEvent.press(screen.getByText('Record external filing'));
 }
-beforeEach(() => jest.resetAllMocks());
+// Reset only this file's API mocks. resetAllMocks also clears React Native's own native-component
+// mock, and Switch then loads as undefined.
+beforeEach(() => [...Object.values(gstReviewApi), ...Object.values(gstWorkspaceApi)].forEach((mock) => jest.mocked(mock as jest.Mock).mockReset()));
 
 it('leaves filing as it was while review is off', async () => {
   jest.mocked(gstReviewApi.review).mockResolvedValue(review({ required: false, canSend: false }));
