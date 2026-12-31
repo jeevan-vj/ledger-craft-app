@@ -33,6 +33,27 @@ describe('EAS Update release configuration', () => {
   it('keeps static and dynamic release versions and build numbers aligned', () => {
     expect(exp.version).toBe(staticConfig.version);
     expect(exp.ios.buildNumber).toBe(staticConfig.ios.buildNumber);
+    expect(exp.android.versionCode).toBe(staticConfig.android.versionCode);
+  });
+
+  it('takes the Android version code from app.json, the file EAS auto-increments', () => {
+    jest.isolateModules(() => {
+      jest.doMock('../app.json', () => ({
+        expo: { ...staticConfig, android: { ...staticConfig.android, versionCode: 41 } },
+      }));
+      expect(require('../app.config.js').expo.android.versionCode).toBe(41);
+    });
+    jest.dontMock('../app.json');
+  });
+
+  it.each([['app.config.js', exp], ['app.json', staticConfig]])('keeps restricted Android permissions out of %s', (_name, config) => {
+    // Google Play limits READ_MEDIA_IMAGES to apps that need constant photo access; the system
+    // photo picker does not need it. SYSTEM_ALERT_WINDOW comes from the Expo template.
+    expect(config.android.permissions).not.toContain('READ_MEDIA_IMAGES');
+    expect(config.android.blockedPermissions).toEqual(expect.arrayContaining([
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+    ]));
   });
 
   it.each(['preview', 'production'])('isolates the %s release channel and environment', (profile) => {

@@ -9,7 +9,7 @@ import 'react-native-css-interop/dist/runtime/components';
 import BusinessSettingsScreen from './BusinessSettingsScreen';
 import { businessProfileService, type BusinessProfile } from '@/services/businessProfileService';
 import { DEFAULT_THEME, PRESET_THEMES } from '@/types/onboarding';
-import { darkPalette } from '@/theme/tokens';
+import { darkPalette, space } from '@/theme/tokens';
 
 jest.mock('@/services/businessProfileService', () => ({
   businessProfileService: {
@@ -30,11 +30,12 @@ jest.mock('@react-navigation/elements', () => ({
   useHeaderHeight: () => 96,
 }));
 
+let mockTabBarClearance = 56;
 jest.mock('@/hooks/useTabScreenInsets', () => ({
   useTabScreenInsets: () => ({
     safeArea: { top: 47, bottom: 34, left: 0, right: 0 },
     tabBarHeight: 56,
-    tabBarClearance: 56,
+    tabBarClearance: mockTabBarClearance,
     bottomPadding: 90,
   }),
 }));
@@ -303,5 +304,16 @@ describe('Business settings profile', () => {
     const keyboard = view.UNSAFE_getByType(KeyboardAvoidingView);
     expect(keyboard.props.keyboardVerticalOffset).toBe(96);
     expect(keyboard.props.behavior).toBe(Platform.OS === 'ios' ? 'padding' : undefined);
+  });
+
+  it('keeps the Save button off the tab bar when the bar reserves no space, as on Android', async () => {
+    mockTabBarClearance = 0;
+    try {
+      const view = render(<BusinessSettingsScreen />);
+      const bar = await view.findByTestId('business-settings-save-bar');
+      expect(flatStyle(bar.props.style).paddingBottom).toBe(space.lg);
+    } finally {
+      mockTabBarClearance = 56;
+    }
   });
 });
