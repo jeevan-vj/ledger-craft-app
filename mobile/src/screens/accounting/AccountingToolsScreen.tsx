@@ -16,6 +16,7 @@ import { FxRevaluationPanel } from '@/components/accounting/FxRevaluationPanel';
 import { AccountingPeriodPanel } from '@/components/accounting/AccountingPeriodPanel';
 import { ChartAccountsPanel } from '@/components/accounting/ChartAccountsPanel';
 import { LedgerAuditPanel } from '@/components/accounting/LedgerAuditPanel';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 export default function AccountingToolsScreen() {
   const [periodOpen, setPeriodOpen] = useState(false);
@@ -26,7 +27,7 @@ export default function AccountingToolsScreen() {
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
   const [loading, setLoading] = useState(true); const [loadError, setLoadError] = useState('');
   const [mode, setMode] = useState<'opening' | 'journal'>('opening');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(localIsoDate(new Date()));
   const [debit, setDebit] = useState(''); const [credit, setCredit] = useState('');
   const [amount, setAmount] = useState('0.00'); const [reference, setReference] = useState('');
   const [description, setDescription] = useState(''); const [reviewed, setReviewed] = useState(false);

@@ -26,7 +26,7 @@ import { Customer as CustomerType } from '@/services/customerService';
 import { ItemPicker } from '@/components/items/ItemPicker';
 import { Item } from '@/services/itemService';
 import { businessProfileService } from '@/services/businessProfileService';
-import { businessRequiresZeroRatedChoice, newInvoiceDefaults } from '@/features/invoices/firstInvoiceModel';
+import { businessRequiresZeroRatedChoice, defaultInvoiceDates, newInvoiceDefaults } from '@/features/invoices/firstInvoiceModel';
 import { priceLineItems, taxCodedLineItems } from '@/features/invoices/invoiceLinesModel';
 import GuidedInvoiceCreate from '@/screens/invoices/GuidedInvoiceCreate';
 import { formatMoney } from '@/utils/money';
@@ -70,10 +70,8 @@ function InvoiceEditor() {
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerType | null>(null);
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [dueDate, setDueDate] = useState(
-    new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-  );
+  const [date, setDate] = useState(() => defaultInvoiceDates().date);
+  const [dueDate, setDueDate] = useState(() => defaultInvoiceDates().dueDate);
   const [currency, setCurrency] = useState('NZD');
   const [notes, setNotes] = useState('');
   const [terms, setTerms] = useState('');

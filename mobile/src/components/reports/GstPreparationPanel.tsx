@@ -12,6 +12,7 @@ import { GstAdjustmentForm } from './GstAdjustmentForm';
 import { GstMyIrSheet } from './GstMyIrSheet';
 import { GstReviewSection } from './GstReviewSection';
 import { space } from '@/theme/tokens';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const requiresAdjustmentReview = (figures: GstPreparationResponse) => [figures.totalSales, figures.totalPurchases, figures.gstOnSales, figures.gstOnPurchases].some((value) => value.startsWith('-') && /[1-9]/.test(value));
@@ -25,7 +26,7 @@ function matchesSavedSnapshot(saved: TaxReturnDto, figures: GstPreparationRespon
 
 export function GstPreparationPanel({ initialFrom, initialTo, registeredBasis, onSaved }: { initialFrom?: string; initialTo?: string; registeredBasis?: GstPreparationResponse['basis']; onSaved?: () => void } = {}) {
   const theme = useTheme();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate(new Date());
   const [from, setFrom] = useState(initialFrom ?? `${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(initialTo ?? today);
   const [basis, setBasis] = useState<GstPreparationResponse['basis']>(registeredBasis ?? 'invoice');

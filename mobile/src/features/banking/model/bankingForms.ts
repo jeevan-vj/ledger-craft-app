@@ -1,4 +1,5 @@
 import type { BankTransactionDto, BankTransactionWriteRequest, BankTransferWriteRequest } from '../api/bankingApi';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 const positiveDecimal = /^\d+(?:\.\d+)?$/;
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
@@ -24,12 +25,12 @@ export interface TransferDraft {
 }
 
 export const emptyTransactionDraft = (): TransactionDraft => ({
-  transactionDate: new Date().toISOString().slice(0, 10), description: '', amount: '', type: 'debit',
+  transactionDate: localIsoDate(new Date()), description: '', amount: '', type: 'debit',
   category: '', counterparty: '', reference: '', notes: '',
 });
 
 export const emptyTransferDraft = (): TransferDraft => ({
-  destinationAccountId: '', transactionDate: new Date().toISOString().slice(0, 10), amount: '',
+  destinationAccountId: '', transactionDate: localIsoDate(new Date()), amount: '',
   description: 'Account transfer', reference: '',
 });
 

@@ -6,9 +6,10 @@ import { settlementMatchingApi } from '@/features/banking/api/settlementMatching
 import { StatementSummaryPanel } from './StatementSummaryPanel';
 import { FilterPills, GroupedSection, ListRow, ModernButton, ModernInput } from '@/components/ui';
 import { useTheme, space } from '@/theme';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 export function StatementWorkspacePanel({ bankAccountId, canWrite }: { bankAccountId: string; canWrite: boolean }) {
-  const theme = useTheme(); const client = useQueryClient(); const today = new Date().toISOString().slice(0,10);
+  const theme = useTheme(); const client = useQueryClient(); const today = localIsoDate(new Date());
   const createKey = useRef(`statement-mobile-${Date.now()}-${Math.random().toString(36).slice(2)}`); const adjustmentKey = useRef(`adjustment-mobile-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [creating, setCreating] = useState(false); const [error, setError] = useState('');
   const [start, setStart] = useState(`${today.slice(0,7)}-01`); const [end, setEnd] = useState(today); const [opening, setOpening] = useState(''); const [closing, setClosing] = useState('');
