@@ -27,6 +27,7 @@ import {
 import { ReconciliationSummary } from '@/types/reconciliation';
 import { csvRow } from '@/lib/csv';
 import { ReconciliationWarnings } from './ReconciliationWarnings';
+import { tone } from './tones';
 
 interface ReconciliationReportProps {
   summary: ReconciliationSummary;
@@ -112,14 +113,14 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
       {/* Header Card */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-center gap-4">
-              <div className="p-3 rounded-lg bg-blue-100">
-                <FileText className="h-6 w-6 text-blue-600" />
+              <div className={`p-3 rounded-lg ${tone.infoSurface}`}>
+                <FileText className={`h-6 w-6 ${tone.info}`} />
               </div>
               <div>
                 <CardTitle className="text-xl">Bank Reconciliation Statement</CardTitle>
-                <CardDescription className="flex items-center gap-4 mt-1">
+                <CardDescription className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="flex items-center gap-1">
                     <Building2 className="h-4 w-4" />
                     {summary.bankAccountName} - {summary.bankName}
@@ -149,8 +150,8 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {/* Bank Side */}
         <Card>
-          <CardHeader className="bg-blue-50 border-b">
-            <CardTitle className="text-lg text-blue-700">Bank Balance Reconciliation</CardTitle>
+          <CardHeader className={`border-b ${tone.infoSurface}`}>
+            <CardTitle className={`text-lg ${tone.info}`}>Bank Balance Reconciliation</CardTitle>
           </CardHeader>
           <CardContent className="p-6 space-y-4">
             {/* Statement Balance */}
@@ -164,19 +165,19 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
             {/* Deposits in Transit */}
             {summary.outstandingDeposits.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-green-700">Add: Deposits in Transit</p>
+                <p className={`text-sm font-medium ${tone.positive}`}>Add: Deposits in Transit</p>
                 {summary.outstandingDeposits.map(deposit => (
                   <div key={deposit.id} className="flex justify-between items-center text-sm pl-4">
                     <span className="text-muted-foreground">
                       {deposit.description}
                       {deposit.referenceNumber && ` (${deposit.referenceNumber})`}
                     </span>
-                    <span className="text-green-600">+{formatCurrency(deposit.amount)}</span>
+                    <span className={tone.positive}>+{formatCurrency(deposit.amount)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between items-center pl-4 font-medium">
                   <span>Total Deposits in Transit</span>
-                  <span className="text-green-600">+{formatCurrency(summary.totalOutstandingDeposits)}</span>
+                  <span className={tone.positive}>+{formatCurrency(summary.totalOutstandingDeposits)}</span>
                 </div>
               </div>
             )}
@@ -184,19 +185,19 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
             {/* Outstanding Checks */}
             {summary.outstandingChecks.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-red-700">Less: Outstanding Checks</p>
+                <p className={`text-sm font-medium ${tone.negative}`}>Less: Outstanding Checks</p>
                 {summary.outstandingChecks.map(check => (
                   <div key={check.id} className="flex justify-between items-center text-sm pl-4">
                     <span className="text-muted-foreground">
                       {check.description}
                       {check.referenceNumber && ` (Check #${check.referenceNumber})`}
                     </span>
-                    <span className="text-red-600">-{formatCurrency(check.amount)}</span>
+                    <span className={tone.negative}>-{formatCurrency(check.amount)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between items-center pl-4 font-medium">
                   <span>Total Outstanding Checks</span>
-                  <span className="text-red-600">-{formatCurrency(summary.totalOutstandingChecks)}</span>
+                  <span className={tone.negative}>-{formatCurrency(summary.totalOutstandingChecks)}</span>
                 </div>
               </div>
             )}
@@ -208,7 +209,7 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
             {/* Adjusted Bank Balance */}
             <div className="flex justify-between items-center pt-2">
               <span className="text-lg font-bold">Adjusted Bank Balance</span>
-              <span className="text-xl font-bold text-blue-600">
+              <span className={`text-xl font-bold ${tone.info}`}>
                 {formatCurrency(summary.adjustedBankBalance)}
               </span>
             </div>
@@ -217,8 +218,8 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
 
         {/* Book Side */}
         <Card>
-          <CardHeader className="bg-green-50 border-b">
-            <CardTitle className="text-lg text-green-700">Book Balance Reconciliation</CardTitle>
+          <CardHeader className={`border-b ${tone.positiveSurface}`}>
+            <CardTitle className={`text-lg ${tone.positive}`}>Book Balance Reconciliation</CardTitle>
           </CardHeader>
           <CardContent className="p-6 space-y-4">
             {/* Book Balance */}
@@ -236,7 +237,7 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
             {/* Adjusted Book Balance */}
             <div className="flex justify-between items-center pt-2">
               <span className="text-lg font-bold">Adjusted Book Balance</span>
-              <span className="text-xl font-bold text-green-600">
+              <span className={`text-xl font-bold ${tone.positive}`}>
                 {formatCurrency(summary.adjustedBookBalance)}
               </span>
             </div>
@@ -245,17 +246,17 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
       </div>
 
       {/* Final Status */}
-      <Card className={summary.isReconciled ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50'}>
+      <Card className={summary.isReconciled ? `border-green-300 dark:border-green-900 ${tone.positiveSurface}` : `border-red-300 dark:border-red-900 ${tone.negativeSurface}`}>
         <CardContent className="p-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
               {summary.isReconciled ? (
-                <CheckCircle2 className="h-8 w-8 text-green-600" />
+                <CheckCircle2 className={`h-8 w-8 shrink-0 ${tone.positive}`} />
               ) : (
-                <XCircle className="h-8 w-8 text-red-600" />
+                <XCircle className={`h-8 w-8 shrink-0 ${tone.negative}`} />
               )}
               <div>
-                <h3 className={`text-xl font-bold ${summary.isReconciled ? 'text-green-700' : 'text-red-700'}`}>
+                <h3 className={`text-xl font-bold ${summary.isReconciled ? tone.positive : tone.negative}`}>
                   {summary.isReconciled ? 'Reconciliation Complete' : 'Reconciliation Incomplete'}
                 </h3>
                 <p className="text-sm text-muted-foreground">
@@ -267,10 +268,10 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
                 </p>
               </div>
             </div>
-            <div className="text-right">
+            <div className="sm:text-right">
               <p className="text-sm text-muted-foreground">Difference</p>
               <p className={`text-2xl font-bold ${
-                summary.finalDifference === 0 ? 'text-green-600' : 'text-red-600'
+                summary.finalDifference === 0 ? tone.positive : tone.negative
               }`}>
                 {formatCurrency(summary.finalDifference)}
               </p>
@@ -285,7 +286,7 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
           <CardTitle className="text-base">Reconciliation Summary</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-4 text-sm">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
             <div className="space-y-2">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Statement Period</span>
@@ -313,7 +314,7 @@ export function ReconciliationReport({ summary }: ReconciliationReportProps) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Status</span>
-                <Badge className={summary.isReconciled ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}>
+                <Badge className={summary.isReconciled ? tone.positiveBadge : tone.negativeBadge}>
                   {summary.isReconciled ? 'Reconciled' : 'Unreconciled'}
                 </Badge>
               </div>
