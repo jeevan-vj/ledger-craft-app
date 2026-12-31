@@ -250,6 +250,9 @@ export function ReconciliationWorkspace({
   const totalItems = bankTransactions.length;
   const reconciledItems = bankTransactions.filter(tx => tx.isReconciled).length;
   const progress = totalItems > 0 ? (reconciledItems / totalItems) * 100 : 0;
+  const adjustmentCount = summary
+    ? summary.outstandingDeposits.length + summary.outstandingChecks.length + summary.otherAdjustments.length
+    : 0;
 
   if (loading) {
     return (
@@ -366,7 +369,7 @@ export function ReconciliationWorkspace({
             </TabsTrigger>
             <TabsTrigger value="adjustments" className="gap-2">
               <Plus className="h-4 w-4" />
-              Adjustments ({summary?.outstandingDeposits.length || 0 + (summary?.outstandingChecks.length || 0)})
+              Adjustments ({adjustmentCount})
             </TabsTrigger>
             <TabsTrigger value="report" className="gap-2">
               <FileText className="h-4 w-4" />

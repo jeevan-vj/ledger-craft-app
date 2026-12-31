@@ -47,3 +47,14 @@ it('uses surfaces that follow the theme for the page, rows, selection and sugges
   expect(screen.getByText('Matched line')).toBeInTheDocument();
   expect(lightOnlySurfaces(container)).toEqual([]);
 });
+
+it('counts deposits, checks and other adjustments on the Adjustments tab', async () => {
+  const adjustment = (id: string) => ({ id, description: id, amount: 1, adjustmentType: 'bank_error' });
+  service.generateSummary.mockResolvedValue({
+    session, bookBalance: 115, adjustedBankBalance: 115, finalDifference: 0, isReconciled: false,
+    outstandingDeposits: [adjustment('d1')], outstandingChecks: [adjustment('c1'), adjustment('c2')],
+    otherAdjustments: [adjustment('o1')], warnings: [],
+  });
+  render(<ReconciliationWorkspace session={session} bankAccountId="bank" onClose={vi.fn()} onSessionUpdate={vi.fn()} />);
+  expect(await screen.findByRole('tab', { name: 'Adjustments (4)' })).toBeInTheDocument();
+});
