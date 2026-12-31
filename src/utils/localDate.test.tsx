@@ -7,12 +7,12 @@ import { BankTransferDialog, BankTransactionDialog } from '@/components/bank-acc
 import { ReconciliationSetupDialog } from '@/components/reconciliation/ReconciliationSetupDialog';
 import JournalEntriesPage from '@/pages/JournalEntriesPage';
 import { parseCSVTransactions } from '@/services/csvTransactionParser';
-import { supabaseDataService } from '@/services/supabaseDataService';
 
+const { getJournalEntries } = vi.hoisted(() => ({ getJournalEntries: vi.fn(async (..._range: unknown[]) => []) }));
 vi.mock('@/context/StableAuthContext', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/components/layout/PageHeader', () => ({ PageHeader: () => null }));
-vi.mock('@/services/supabaseDataService', () => ({ supabaseDataService: { getAccounts: vi.fn(async () => []), getJournalEntries: vi.fn(async () => []) } }));
+vi.mock('@/services/supabaseDataService', () => ({ supabaseDataService: { getAccounts: vi.fn(async () => []), getJournalEntries } }));
 
 // 9:30 am on 1 October in New Zealand, still 30 September in UTC. GitHub runs in UTC, where the
 // two days never differ, so the time zone is set here.
@@ -47,8 +47,8 @@ it('sets a new reconciliation to the whole local month', () => {
 
 it('lists this month of journals from the 1st to the last day', async () => {
   render(<JournalEntriesPage />);
-  await waitFor(() => expect(supabaseDataService.getJournalEntries).toHaveBeenCalled());
-  expect(vi.mocked(supabaseDataService.getJournalEntries).mock.calls[0]).toEqual(expect.arrayContaining(['2026-10-01', '2026-10-31']));
+  await waitFor(() => expect(getJournalEntries).toHaveBeenCalled());
+  expect(getJournalEntries.mock.calls[0]).toEqual(expect.arrayContaining(['2026-10-01', '2026-10-31']));
 });
 
 it.each([

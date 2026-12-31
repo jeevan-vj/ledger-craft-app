@@ -19,7 +19,7 @@ it('takes today from the business time zone, not UTC', async () => withTestDb(as
       const response = await app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       const text = await response.text();
       expect(response.status, `${method} ${path}: ${text}`).toBeLessThan(300);
-      return (text ? JSON.parse(text) : undefined) as Record<string, any>;
+      return (text ? JSON.parse(text) : undefined) as { id: string; layout: { filters: unknown }; effectiveFrom: string; displayStatus: string };
     };
 
     // Dashboard and tax defaults.
