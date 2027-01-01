@@ -13,6 +13,7 @@ import { HTTPException } from 'hono/http-exception';
 import { apiError } from '../../http-error';
 import { hasActiveCreditNotes } from '../credit-notes/credit-notes.repository';
 import type { Database } from '../../db/client';
+import { organisationToday } from '../accounting/organisation-date';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as profileRepo from '../business-profile/business-profile.repository';
 import * as customersRepo from '../customers/customers.repository';
@@ -66,7 +67,7 @@ export async function peekNextInvoiceNumber(db: Database, userId: string): Promi
       invoiceNumber: formatInvoiceNumber(
         profile?.invoiceNumberFormat ?? 'INV-{YYYY}-{SEQ}',
         sequence,
-        new Date(),
+        new Date(await organisationToday(tx, ctx.organisationId)),
       ),
     };
   });

@@ -7,17 +7,12 @@ import {
 } from '@ledgercraft/contracts';
 import { HTTPException } from 'hono/http-exception';
 import type { Database } from '../../db/client';
+import { organisationToday } from '../accounting/organisation-date';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as customersRepo from '../customers/customers.repository';
 import * as invoicesRepo from '../invoices/invoices.repository';
 import * as paymentsRepo from '../payments/payments.repository';
 import * as repo from './receipts.repository';
-
-function receiptNumber(now: Date, sequence: number): string {
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-  return `REC-${year}${month}-${String(sequence).padStart(4, '0')}`;
-}
 
 export async function listReceiptsForUser(
   db: Database,
@@ -54,14 +49,13 @@ export async function createReceiptInTx(
   if (!invoice) throw new HTTPException(404, { message: 'Invoice not found' });
 
   const customer = await customersRepo.getCustomer(tx, ctx.organisationId, invoice.customerId);
-  const now = new Date();
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const sequence = (await repo.countReceiptsInMonth(tx, ctx.organisationId, monthStart, nextMonth)) + 1;
+  const [year, month] = (await organisationToday(tx, ctx.organisationId)).split('-');
+  const prefix = `REC-${year}${month}-`;
+  const sequence = (await repo.lastReceiptSequence(tx, ctx.organisationId, prefix)) + 1;
 
   return repo.insertReceipt(tx, ctx, {
     paymentId: payment.id,
-    receiptNumber: receiptNumber(now, sequence),
+    receiptNumber: `${prefix}${String(sequence).padStart(4, '0')}`,
     receiptData: {
       paymentId: payment.id,
       invoiceId: invoice.id,

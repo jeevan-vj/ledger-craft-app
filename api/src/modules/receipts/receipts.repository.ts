@@ -3,7 +3,7 @@ import {
   type PaymentReceiptDto,
   type PaymentReceiptListQuery,
 } from '@ledgercraft/contracts';
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, like, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client';
 import { receipts } from '../../db/schema/receipts';
 
@@ -62,23 +62,13 @@ export async function getReceiptByPayment(
   return row ? toDto(row) : undefined;
 }
 
-export async function countReceiptsInMonth(
-  tx: Database,
-  organisationId: string,
-  monthStart: Date,
-  nextMonth: Date,
-): Promise<number> {
+/** Highest sequence already issued under `prefix`. Nothing in the database stops a repeated number. */
+export async function lastReceiptSequence(tx: Database, organisationId: string, prefix: string): Promise<number> {
   const rows = await tx
-    .select({ id: receipts.id })
+    .select({ receiptNumber: receipts.receiptNumber })
     .from(receipts)
-    .where(
-      and(
-        eq(receipts.organisationId, organisationId),
-        gte(receipts.createdAt, monthStart),
-        lt(receipts.createdAt, nextMonth),
-      ),
-    );
-  return rows.length;
+    .where(and(eq(receipts.organisationId, organisationId), like(receipts.receiptNumber, `${prefix}%`)));
+  return rows.reduce((last, row) => Math.max(last, Number(row.receiptNumber.slice(prefix.length)) || 0), 0);
 }
 
 export async function insertReceipt(
