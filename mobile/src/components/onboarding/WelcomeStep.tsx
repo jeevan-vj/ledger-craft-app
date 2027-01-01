@@ -32,7 +32,7 @@ export default function WelcomeStep({
   };
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.inputContainer}>
         <Text style={styles.label}>
           Business name <Text style={styles.required}>*</Text>
