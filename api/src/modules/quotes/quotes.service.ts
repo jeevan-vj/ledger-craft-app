@@ -12,6 +12,7 @@ import { quoteListResponseSchema, quoteSchema } from '@ledgercraft/contracts';
 import { HTTPException } from 'hono/http-exception';
 import { apiError } from '../../http-error';
 import type { Database } from '../../db/client';
+import { organisationToday } from '../accounting/organisation-date';
 import { withOrganisationTx } from '../auth/bind-organisation';
 import * as profileRepo from '../business-profile/business-profile.repository';
 import * as customersRepo from '../customers/customers.repository';
@@ -139,7 +140,7 @@ export async function peekNextQuoteNumber(db: Database, userId: string): Promise
       quoteNumber: formatInvoiceNumber(
         profile?.quoteNumberFormat || 'QUO-{YYYY}-{SEQ}',
         profile?.quoteNumberSequence ?? 1,
-        new Date(),
+        new Date(await organisationToday(tx, ctx.organisationId)),
       ),
     };
   });
