@@ -102,7 +102,7 @@ export default function BillDetailScreen() {
   ]);
 
   return (
-    <ScrollView style={styles.container} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={styles.vendor}>{item.vendorName}</Text>
         <Text style={styles.total} selectable>{formatMoney(item.total, item.currency)}</Text>
