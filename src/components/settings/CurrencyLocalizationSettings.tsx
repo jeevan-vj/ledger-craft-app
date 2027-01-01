@@ -7,13 +7,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { FxRevaluationPanel } from '@/components/accounting/FxRevaluationPanel';
 import { Label } from '@/components/ui/label';
+import { localIsoDate } from '@/utils/localDate';
 
 export function CurrencyLocalizationSettings() {
   const [data, setData] = useState<CurrencySettingsDto | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [rate, setRate] = useState({ currencyCode: 'USD', effectiveDate: new Date().toISOString().slice(0, 10), rate: '' });
+  const [rate, setRate] = useState({ currencyCode: 'USD', effectiveDate: localIsoDate(), rate: '' });
   useEffect(() => { currencyApi.get().then(setData).catch((value) => setError(value instanceof Error ? value.message : 'Could not load settings')).finally(() => setBusy(false)); }, []);
   const base = data?.currencies.find((item) => item.code === data.localization.baseCurrency);
   const preview = useMemo(() => data && base ? formatCanonicalMoney('1234567.895', base, data.localization.numberFormat) : '', [data, base]);
@@ -40,7 +41,7 @@ export function CurrencyLocalizationSettings() {
         <Field label="Number format"><select className="h-10 w-full rounded-md border bg-background px-3" value={data.localization.numberFormat} onChange={(e) => update('numberFormat', e.target.value as typeof data.localization.numberFormat)}>{['1,234.56','1.234,56','1 234,56'].map((item) => <option key={item}>{item}</option>)}</select></Field>
         <Field label="Financial year month"><Input type="number" min={1} max={12} value={data.localization.financialYearStartMonth} onChange={(e) => update('financialYearStartMonth', Number(e.target.value))} /></Field>
         <Field label="Financial year day"><Input type="number" min={1} max={31} value={data.localization.financialYearStartDay} onChange={(e) => update('financialYearStartDay', Number(e.target.value))} /></Field>
-        <div className="sm:col-span-2 rounded-xl bg-muted p-4 text-sm"><strong>Preview:</strong> {preview} · {financialYearForDate(new Date().toISOString().slice(0,10), data.localization.financialYearStartMonth, data.localization.financialYearStartDay).label}</div>
+        <div className="sm:col-span-2 rounded-xl bg-muted p-4 text-sm"><strong>Preview:</strong> {preview} · {financialYearForDate(localIsoDate(), data.localization.financialYearStartMonth, data.localization.financialYearStartDay).label}</div>
         <div className="sm:col-span-2 flex items-center gap-3"><Button type="button" onClick={save} disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save regional settings</Button>{saved && <span className="flex items-center gap-1 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />Saved</span>}</div>
       </CardContent></Card>
       <Card><CardHeader><CardTitle>Currency catalogue</CardTitle><CardDescription>Precision is locked once a currency is used. The base currency cannot be disabled.</CardDescription></CardHeader><CardContent className="space-y-2">{data.currencies.map((item) => <div key={item.code} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 rounded-xl border p-3"><div><strong>{item.code}</strong><p className="text-sm text-muted-foreground">{item.name} · {item.precision} decimals · {item.symbol} {item.symbolPosition}</p></div><span className="text-xs font-medium">{item.isBase ? 'BASE' : item.enabled ? 'ENABLED' : 'OFF'}</span>{!item.isBase && <Button type="button" variant="outline" size="sm" onClick={async () => setData(await currencyApi.saveCurrency({ ...item, enabled: !item.enabled }))}>{item.enabled ? 'Disable' : 'Enable'}</Button>}</div>)}</CardContent></Card>

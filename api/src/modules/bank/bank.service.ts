@@ -43,6 +43,7 @@ import { BANK_HOLDING_ACCOUNT, bankLedgerAccount, postBalancedEntry, reversePost
 import { recalculateInvoicePayments } from '../payments/payments.service';
 import { recalculateBillPayments } from '../purchases/purchases.repository';
 import { suggestionsForTransactionInTx } from '../reconciliation/suggestions.service';
+import { organisationToday } from '../accounting/organisation-date';
 
 async function postBankTransaction(
   tx: Database,
@@ -261,7 +262,7 @@ export async function deleteBankTransactionForUser(db: Database, userId: string,
     const account = await repo.getAccount(tx, ctx.organisationId, existing.bankAccountId);
     if (!account) throw new HTTPException(409, { message: 'Bank account not found' });
     const balance = reverseAmount(account.currentBalance, existing.type, existing.amount);
-    await reversePosting(tx, ctx, { referenceType: 'bank_transaction', referenceId: id, reversalType: 'bank_transaction_reversal', date: new Date().toISOString().slice(0, 10), description: `Reverse ${existing.description}` });
+    await reversePosting(tx, ctx, { referenceType: 'bank_transaction', referenceId: id, reversalType: 'bank_transaction_reversal', date: await organisationToday(tx, ctx.organisationId), description: `Reverse ${existing.description}` });
     if (!(await repo.deleteManualTransaction(tx, ctx.organisationId, id))) {
       throw new HTTPException(409, { message: 'Bank transaction could not be deleted' });
     }

@@ -19,6 +19,7 @@ import { AccountingPeriodsPanel } from '@/components/accounting/AccountingPeriod
 import { OpeningBalancesPanel, type OpeningLine } from '@/components/accounting/OpeningBalancesPanel';
 import { LedgerAuditPanel } from '@/components/accounting/LedgerAuditPanel';
 import { ledgerQueryKeys } from '@/features/app-data/useLedgerQueries';
+import { localIsoDate } from '@/utils/localDate';
 
 const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
   { value: 'bank', label: 'Bank' }, { value: 'cash', label: 'Cash' },
@@ -27,7 +28,7 @@ const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
 ];
 type AccountForm = { name: string; type: AccountType; currency: string; openingBalance: string; accountNumber: string; accountClass: string };
 const emptyAccount = (currency: string): AccountForm => ({ name: '', type: 'bank', currency, openingBalance: '0', accountNumber: '', accountClass: 'asset' });
-const date = new Date().toISOString().slice(0, 10);
+const date = localIsoDate();
 const balanceText = (amount: string) => {
   const [whole, fraction = '00'] = amount.split('.');
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + fraction.padEnd(2, '0');

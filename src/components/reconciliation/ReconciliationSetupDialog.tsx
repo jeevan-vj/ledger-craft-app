@@ -34,6 +34,7 @@ import { reconciliationService } from '@/services/reconciliationService';
 import { BankAccount } from '@/types/bankTransaction';
 import { ReconciliationSession, ReconciliationSetup } from '@/types/reconciliation';
 import { tone } from './tones';
+import { localIsoDate } from '@/utils/localDate';
 
 interface ReconciliationSetupDialogProps {
   open: boolean;
@@ -73,8 +74,8 @@ export function ReconciliationSetupDialog({
       const now = new Date();
       const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      setStatementStartDate(firstOfMonth.toISOString().split('T')[0]);
-      setStatementEndDate(lastOfMonth.toISOString().split('T')[0]);
+      setStatementStartDate(localIsoDate(firstOfMonth));
+      setStatementEndDate(localIsoDate(lastOfMonth));
     }
   }, [open, bankAccountId]);
 

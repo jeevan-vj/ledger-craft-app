@@ -20,6 +20,7 @@ import { businessProfileApi } from '@/features/business-profile/api/businessProf
 import type { BusinessProfile } from '@/types';
 import { UnpostedAllocation } from './UnpostedAllocation';
 import { calculateAmountLeft, canSettleGst, gstInside, hasUnpostedAllocation, isGstReturnAccount, needsGstChoice, type GstChoice } from './reconciliationMath';
+import { localIsoDate } from '@/utils/localDate';
 
 type DocumentType = 'invoice' | 'bill';
 type Allocation = { documentType: DocumentType; documentId: string; label: string; amount: string; balanceDue: string };
@@ -248,7 +249,7 @@ export function MatchPanel({ transaction, bankAccounts, open, onOpenChange, onCh
   const undo = async () => {
     setSaving(true);
     try {
-      await bankReconciliationApi.undo(transaction.id, { reason: undoReason, reversalDate: new Date().toISOString().slice(0, 10) });
+      await bankReconciliationApi.undo(transaction.id, { reason: undoReason, reversalDate: localIsoDate() });
       toast.success('Reconciliation undone');
       await onChanged();
       onOpenChange(false);

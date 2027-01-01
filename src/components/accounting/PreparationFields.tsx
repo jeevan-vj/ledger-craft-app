@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { localIsoDate } from '@/utils/localDate';
 
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => localIsoDate();
 export function exactMoney(value: string): string {
   const match = /^(-?\d+)(?:\.(\d{0,2}))?$/.exec(value.trim());
   if (!match) throw new Error('Enter a decimal amount with no more than two decimal places.');

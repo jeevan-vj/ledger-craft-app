@@ -96,7 +96,7 @@ export async function duplicateInvoiceForUser(db: Database, userId: string, id: 
       }
     }
     const source = requireInvoice(await repo.getInvoice(tx, ctx.organisationId, id));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await organisationToday(tx, ctx.organisationId);
     const duplicate = await createInvoiceInTx(tx, ctx, {
       customerId: source.customerId, date: today, dueDate: today,
       notes: source.notes, terms: source.terms, currency: source.currency,
