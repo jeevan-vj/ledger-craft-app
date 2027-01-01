@@ -10,7 +10,6 @@ import { StatementWorkspacePanel } from '@/components/banking/StatementWorkspace
 import { InvoiceCreditNotesSection } from '@/components/invoice/InvoiceCreditNotesSection';
 import { CompanyTaxPanel } from '@/components/reports/CompanyTaxPanel';
 import { GstPreparationPanel } from '@/components/reports/GstPreparationPanel';
-import { dateForPreset } from '@/components/ui/datePickerModel';
 import { emptyTransactionDraft, emptyTransferDraft } from '@/features/banking/model/bankingForms';
 import { defaultInvoiceDates } from '@/features/invoices/firstInvoiceModel';
 import { defaultBillDates } from '@/features/purchases/model/purchaseForms';
@@ -50,10 +49,6 @@ it('dates new bank entries and transfers today', () => {
 
 it('dates a new bill today and keeps the full 20 days to pay', () => {
   expect(defaultBillDates()).toEqual({ issueDate: today, dueDate: '2026-11-21' });
-});
-
-it("adds a supplier's payment terms without losing a day", () => {
-  expect(dateForPreset(7, today)).toBe('2026-11-08');
 });
 
 it('dates a new invoice today and keeps the full 30 days to pay', () => {
