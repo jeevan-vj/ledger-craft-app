@@ -16,6 +16,7 @@ import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppPressable } from '@/components/ui/AppPressable';
+import { SheetKeyboardView } from '@/components/ui/SheetKeyboardView';
 import { QuoteEmailSheet } from '@/components/quotes/QuoteEmailSheet';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GroupedSection } from '@/components/ui/GroupedSection';
@@ -307,16 +308,18 @@ function ResponseSheet({
   const styles = createStyles(theme);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.sheetBackdrop}>
-        <View style={styles.sheet}>
-          <Text style={theme.type.headline}>{title}</Text>
-          <Text style={styles.meta}>Name is optional for a response you record yourself.</Text>
-          <TextInput value={name} onChangeText={onChangeName} placeholder="Name" placeholderTextColor={theme.colors.textTertiary} style={styles.input} accessibilityLabel="Response name" />
-          <TextInput value={note} onChangeText={onChangeNote} placeholder="Note" placeholderTextColor={theme.colors.textTertiary} style={[styles.input, styles.noteInput]} accessibilityLabel="Response note" multiline />
-          <ModernButton fullWidth onPress={onSubmit}>Save</ModernButton>
-          <ModernButton fullWidth variant="ghost" onPress={onClose}>Cancel</ModernButton>
+      <SheetKeyboardView>
+        <View style={styles.sheetBackdrop}>
+          <View style={styles.sheet}>
+            <Text style={theme.type.headline}>{title}</Text>
+            <Text style={styles.meta}>Name is optional for a response you record yourself.</Text>
+            <TextInput value={name} onChangeText={onChangeName} placeholder="Name" placeholderTextColor={theme.colors.textTertiary} style={styles.input} accessibilityLabel="Response name" />
+            <TextInput value={note} onChangeText={onChangeNote} placeholder="Note" placeholderTextColor={theme.colors.textTertiary} style={[styles.input, styles.noteInput]} accessibilityLabel="Response note" multiline />
+            <ModernButton fullWidth onPress={onSubmit}>Save</ModernButton>
+            <ModernButton fullWidth variant="ghost" onPress={onClose}>Cancel</ModernButton>
+          </View>
         </View>
-      </View>
+      </SheetKeyboardView>
     </Modal>
   );
 }

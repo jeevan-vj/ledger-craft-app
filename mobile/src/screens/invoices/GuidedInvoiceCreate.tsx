@@ -312,7 +312,7 @@ export default function GuidedInvoiceCreate({ requestedCustomerId }: GuidedInvoi
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      // Android's adjustResize already reserves the keyboard height.
+      // On Android, keyboardLayout already reserves the keyboard height.
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
     >

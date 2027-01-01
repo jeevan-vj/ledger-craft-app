@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { BankAccountDto, BillDto, RecordBillPaymentRequest } from '@/features/purchases/api/purchasesApi';
 import { SettlementRatePicker } from '@/components/currency/SettlementRatePicker';
@@ -74,7 +74,7 @@ export function BillPaymentSheet({ bill, ownerId, attemptRevision, bankAccounts,
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.container} behavior="padding">
           <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <View style={styles.heading}>
               <Text style={styles.title}>Record payment</Text>

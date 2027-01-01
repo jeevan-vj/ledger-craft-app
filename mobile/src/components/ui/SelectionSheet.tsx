@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { control, hairline, radius, space } from '@/theme/tokens';
+import { SheetKeyboardView } from '@/components/ui/SheetKeyboardView';
 import { selectionHaptic } from '@/utils/haptics';
 import { useTheme } from '@/theme';
 
@@ -55,58 +56,60 @@ export function SelectionSheet({
   const styles = createStyles(theme);
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-        <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title} accessibilityRole="header">{title}</Text>
-            <TouchableOpacity
-              onPress={onClose}
-              style={styles.doneButton}
-              accessibilityRole="button"
-              accessibilityLabel={`Close ${title.toLowerCase()}`}
-            >
-              <Text style={styles.doneText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.searchField}>
-            <Feather name="search" size={18} color={palette.textTertiary} />
-            <TextInput
-              placeholder={searchPlaceholder}
-              value={searchQuery}
-              onChangeText={onSearchChange}
-              style={styles.searchInput}
-              placeholderTextColor={palette.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              clearButtonMode="while-editing"
-              accessibilityLabel={searchPlaceholder}
-            />
-          </View>
-        </View>
-
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
-          {loading ? (
-            <View style={styles.state}>
-              <ActivityIndicator size="large" color={palette.accentForeground} />
+      <SheetKeyboardView>
+        <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+          <View style={styles.header}>
+            <View style={styles.titleRow}>
+              <Text style={styles.title} accessibilityRole="header">{title}</Text>
+              <TouchableOpacity
+                onPress={onClose}
+                style={styles.doneButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Close ${title.toLowerCase()}`}
+              >
+                <Text style={styles.doneText}>Done</Text>
+              </TouchableOpacity>
             </View>
-          ) : (
-            <>
-              <View style={styles.group}>{children}</View>
-              {empty ? (
-                <View style={styles.state}>
-                  <Text style={styles.emptyTitle}>{emptyTitle}</Text>
-                  {emptyDescription ? <Text style={styles.emptyDescription}>{emptyDescription}</Text> : null}
-                </View>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
-      </SafeAreaView>
+            <View style={styles.searchField}>
+              <Feather name="search" size={18} color={palette.textTertiary} />
+              <TextInput
+                placeholder={searchPlaceholder}
+                value={searchQuery}
+                onChangeText={onSearchChange}
+                style={styles.searchInput}
+                placeholderTextColor={palette.textTertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                clearButtonMode="while-editing"
+                accessibilityLabel={searchPlaceholder}
+              />
+            </View>
+          </View>
+
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
+            {loading ? (
+              <View style={styles.state}>
+                <ActivityIndicator size="large" color={palette.accentForeground} />
+              </View>
+            ) : (
+              <>
+                <View style={styles.group}>{children}</View>
+                {empty ? (
+                  <View style={styles.state}>
+                    <Text style={styles.emptyTitle}>{emptyTitle}</Text>
+                    {emptyDescription ? <Text style={styles.emptyDescription}>{emptyDescription}</Text> : null}
+                  </View>
+                ) : null}
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </SheetKeyboardView>
     </Modal>
   );
 }

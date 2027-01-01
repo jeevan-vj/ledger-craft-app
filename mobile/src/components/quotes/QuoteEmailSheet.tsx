@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { onlineManager } from '@tanstack/react-query';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { quotesApi } from '@/features/quotes/api/quotesApi';
@@ -50,7 +50,7 @@ export function QuoteEmailSheet({ quote, onClose, onSent }: QuoteEmailSheetProps
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
         <ScrollView style={styles.sheet} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={theme.type.headline}>Email {label} {quote.quoteNumber}</Text>
           <Text style={styles.meta}>Your customer gets the total and a link to view, download, accept, or decline. Replies go to your business email.</Text>

@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { itemService, Item, ItemCategory } from '@/services/itemService';
@@ -185,7 +184,7 @@ export function ItemPicker({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.flex} behavior="padding">
           <View style={styles.header}>
             <View style={styles.headerRow}>
               <Text style={styles.title}>{showCreateForm ? 'New item' : 'Select item'}</Text>

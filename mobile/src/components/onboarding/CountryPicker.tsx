@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { COUNTRIES } from '@/types/onboarding';
+import { SheetKeyboardView } from '@/components/ui/SheetKeyboardView';
 import { radius, space } from '@/theme/tokens';
 import { useTheme } from '@/theme';
 import { AppPressable } from '@/components/ui/AppPressable';
@@ -34,48 +35,50 @@ export default function CountryPicker({ visible, onSelect, onClose, selectedCoun
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-      <SafeAreaView style={styles.screen}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Business country</Text>
-          <AppPressable onPress={close} style={styles.close} accessibilityRole="button" accessibilityLabel="Close country selection">
-            <Feather name="x" size={21} color={theme.colors.text} />
-          </AppPressable>
-        </View>
-        <View style={styles.search}>
-          <Feather name="search" size={18} color={theme.colors.textSecondary} />
-          <TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search countries"
-            placeholderTextColor={theme.colors.textTertiary} style={styles.searchInput} autoCapitalize="none"
-            autoCorrect={false} accessibilityLabel="Search countries" />
-        </View>
-        <FlatList
-          data={filteredCountries}
-          keyExtractor={(item) => item}
-          contentContainerStyle={styles.list}
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={(
-            <View style={styles.empty}>
-              <Feather name="search" size={26} color={theme.colors.textTertiary} />
-              <Text style={styles.emptyTitle}>No countries found</Text>
-              <Text style={styles.emptyBody}>Try a different country name.</Text>
-            </View>
-          )}
-          renderItem={({ item }) => {
-            const selected = selectedCountry === item;
-            return (
-              <AppPressable
-                onPress={() => { onSelect(item); close(); }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-              >
-                <Text style={[styles.rowText, selected && styles.rowTextSelected]}>{item}</Text>
-                {selected ? <Feather name="check" size={20} color={theme.colors.accentText} /> : null}
-              </AppPressable>
-            );
-          }}
-        />
-      </SafeAreaView>
+      <SheetKeyboardView>
+        <SafeAreaView style={styles.screen}>
+          <View style={styles.header}>
+            <Text style={styles.title}>Business country</Text>
+            <AppPressable onPress={close} style={styles.close} accessibilityRole="button" accessibilityLabel="Close country selection">
+              <Feather name="x" size={21} color={theme.colors.text} />
+            </AppPressable>
+          </View>
+          <View style={styles.search}>
+            <Feather name="search" size={18} color={theme.colors.textSecondary} />
+            <TextInput value={searchQuery} onChangeText={setSearchQuery} placeholder="Search countries"
+              placeholderTextColor={theme.colors.textTertiary} style={styles.searchInput} autoCapitalize="none"
+              autoCorrect={false} accessibilityLabel="Search countries" />
+          </View>
+          <FlatList
+            data={filteredCountries}
+            keyExtractor={(item) => item}
+            contentContainerStyle={styles.list}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={(
+              <View style={styles.empty}>
+                <Feather name="search" size={26} color={theme.colors.textTertiary} />
+                <Text style={styles.emptyTitle}>No countries found</Text>
+                <Text style={styles.emptyBody}>Try a different country name.</Text>
+              </View>
+            )}
+            renderItem={({ item }) => {
+              const selected = selectedCountry === item;
+              return (
+                <AppPressable
+                  onPress={() => { onSelect(item); close(); }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                >
+                  <Text style={[styles.rowText, selected && styles.rowTextSelected]}>{item}</Text>
+                  {selected ? <Feather name="check" size={20} color={theme.colors.accentText} /> : null}
+                </AppPressable>
+              );
+            }}
+          />
+        </SafeAreaView>
+      </SheetKeyboardView>
     </Modal>
   );
 }

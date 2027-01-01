@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { reportsApi } from '@/features/reports/api/reportsApi';
 import React from 'react';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import { fireEvent, render as testingRender, waitFor } from '@testing-library/react-native';
 import ExpenseEditScreen from './ExpenseEditScreen';
 import { expenseService } from '@/services/expenseService';
@@ -26,6 +27,15 @@ it('uses the NZ business day only for a missing legacy date and preserves stored
  jest.useFakeTimers({doNotFake:['setTimeout','setInterval','setImmediate','clearTimeout','clearInterval','clearImmediate','nextTick','queueMicrotask','performance']});jest.setSystemTime(new Date('2026-11-06T12:30:00Z'));
  jest.mocked(expenseService.fetchExpenseById).mockResolvedValue({id:'expense-1',description:'Undated legacy cost',amount:115,taxAmount:15,status:'pending',expenseDate:'',currency:'NZD'} as never);
  const screen=render(<ExpenseEditScreen/>);await screen.findByDisplayValue('2026-11-07');
+});
+
+it('leaves the keyboard to the tab layout on Android',async()=>{
+  const originalOS=Platform.OS;Object.defineProperty(Platform,'OS',{configurable:true,value:'android'});
+  try{
+    jest.mocked(expenseService.fetchExpenseById).mockResolvedValue({id:'expense-1',description:'Office supplies',amount:115,taxAmount:15,status:'pending',expenseDate:'2026-11-06',currency:'NZD'} as never);
+    const screen=render(<ExpenseEditScreen/>);await screen.findByDisplayValue('2026-11-06');
+    expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBeUndefined();
+  }finally{Object.defineProperty(Platform,'OS',{configurable:true,value:originalOS});}
 });
 
 it('approves an expense without adding GST again to the already gross stored amount', async () => {
