@@ -14,6 +14,7 @@ import { bankFeeEligible, calculateAmountLeft, canSettleGst, cents, gstInside, i
 import type { MoreStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { radius, space } from '@/theme/tokens';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 type Navigation = NativeStackNavigationProp<MoreStackParamList, 'BankReconciliationMatch'>;
 type Route = RouteProp<MoreStackParamList, 'BankReconciliationMatch'>;
@@ -39,7 +40,7 @@ export default function BankReconciliationMatchScreen() {
   const accept = useMutation({ networkMode: 'always', mutationFn: (input: AcceptReconciliationRequest) => bankingApi.acceptSuggestion(transactionId, input), onSuccess: async () => { await refresh(); navigation.goBack(); } });
   const personal = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.markPersonal(transactionId), onSuccess: async () => { await refresh(); navigation.goBack(); } });
   const settleGst = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.settleGst(transactionId), onSuccess: async () => { await refresh(); navigation.goBack(); } });
-  const undo = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.undoReconciliation(transactionId, { reason: 'Reopened from mobile bank reconciliation', reversalDate: new Date().toISOString().slice(0, 10) }), onSuccess: refresh });
+  const undo = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.undoReconciliation(transactionId, { reason: 'Reopened from mobile bank reconciliation', reversalDate: localIsoDate(new Date()) }), onSuccess: refresh });
   const clearAllocations = useMutation({ networkMode: 'always', mutationFn: () => bankingApi.clearAllocations(transactionId), onSuccess: async () => { await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['banking', 'reconciliation-documents'] })]); } });
   const addDocument = (documentId: string) => {
     const document = documents.data?.find((item) => item.id === documentId); if (!document || allocations.some((item) => item.documentId === documentId)) return;

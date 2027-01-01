@@ -5,6 +5,7 @@ import { accountingApi } from '@/features/accounting/accountingApi';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { useTheme, space } from '@/theme';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 export function LedgerAuditPanel() {
   const theme = useTheme();
@@ -12,7 +13,7 @@ export function LedgerAuditPanel() {
   const [selected, setSelected] = useState<string[]>([]);
   const [receipts, setReceipts] = useState<string[]>([]);
   const [reviewed, setReviewed] = useState(false);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(localIsoDate(new Date()));
   const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   async function load() { setBusy(true); setError(''); setSuccess(''); setSelected([]); setReceipts([]); setReviewed(false); try { setAudit(await accountingApi.audit()); } catch (caught) { setAudit(undefined); setError(caught instanceof Error ? caught.message : 'Ledger audit unavailable.'); } finally { setBusy(false); } }
   async function apply() {

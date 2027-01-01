@@ -6,11 +6,12 @@ import { ModernButton } from '@/components/ui/ModernButton';
 import { gstPreparationApi } from '@/features/reports/api/gstPreparationApi';
 import { useTheme, space } from '@/theme';
 import { formatMoney } from '@/utils/money';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 type Adjustment = CompanyIncomeTaxPreparationRequest['adjustments'][number];
 export function CompanyTaxPanel() {
   const theme = useTheme();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate(new Date());
   const [from, setFrom] = useState(`${today.slice(0, 4)}-01-01`);
   const [to, setTo] = useState(today);
   const [confirmed, setConfirmed] = useState(false);

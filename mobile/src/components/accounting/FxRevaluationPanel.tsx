@@ -7,11 +7,12 @@ import { ModernButton } from '@/components/ui/ModernButton';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { formatMoney } from '@/utils/money';
 import { useTheme, space } from '@/theme';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 export function FxRevaluationPanel() {
   const theme = useTheme();
   const [open, setOpen] = useState(false); const [rates, setRates] = useState<MobileCurrencySettings['rates']>([]); const [ids, setIds] = useState<string[]>([]);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10)); const [reason, setReason] = useState(''); const [confirmed, setConfirmed] = useState(false);
+  const [date, setDate] = useState(localIsoDate(new Date())); const [reason, setReason] = useState(''); const [confirmed, setConfirmed] = useState(false);
   const [preview, setPreview] = useState<FxRevaluationResponse>(); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   const invalidate = () => { setPreview(undefined); setConfirmed(false); setSuccess(''); setError(''); };
   async function load() { setOpen(true); setBusy(true); setError(''); try { setRates(await fxRevaluationApi.rates()); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Reviewed exchange rates unavailable.'); } finally { setBusy(false); } }

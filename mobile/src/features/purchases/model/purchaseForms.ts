@@ -1,5 +1,6 @@
 import DecimalJs from 'decimal.js';
 import type { BillLineInput } from '@/features/purchases/api/purchasesApi';
+import { dateForPreset, localIsoDate } from '@/components/ui/datePickerModel';
 
 export interface BillPaymentDraft {
   bankAccountId: string;
@@ -10,6 +11,12 @@ export interface BillPaymentDraft {
 
 export function isBillDateRangeValid(issueDate: string, dueDate: string) {
   return Boolean(issueDate && dueDate && dueDate >= issueDate);
+}
+
+/** Both dates are the user's calendar days. Passing through UTC loses a day in New Zealand. */
+export function defaultBillDates(now = new Date()) {
+  const issueDate = localIsoDate(now);
+  return { issueDate, dueDate: dateForPreset(20, issueDate) };
 }
 
 export function moveDueDateForward(issueDate: string, dueDate: string) {

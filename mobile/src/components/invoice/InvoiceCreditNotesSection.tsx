@@ -12,13 +12,14 @@ import type { PendingMutation } from '@/features/accounting/pendingMutation';
 import { formatMoney } from '@/utils/money';
 import type { Invoice } from '@/types/invoice';
 import { useTheme, space } from '@/theme';
+import { localIsoDate } from '@/components/ui/datePickerModel';
 
 export function InvoiceCreditNotesSection({ invoice, ownerId, canWrite, onChanged }: { invoice: Invoice; ownerId: string; canWrite: boolean; onChanged: () => void }) {
   const canIssue = canWrite && ['sent', 'paid', 'overdue'].includes(invoice.status);
   const theme = useTheme(); const actionInFlight = useRef(false);
   const [pendingOperation, setPendingOperation] = useState<PendingMutation<CreditOperation> | null>(null);
   const [open, setOpen] = useState(false); const [credits, setCredits] = useState<CreditNoteDto[]>([]); const [banks, setBanks] = useState<BankAccountDto[]>([]);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10)); const [reason, setReason] = useState(''); const [description, setDescription] = useState(''); const [amount, setAmount] = useState('0.00'); const [taxRate, setTaxRate] = useState('15');
+  const [date, setDate] = useState(localIsoDate(new Date())); const [reason, setReason] = useState(''); const [description, setDescription] = useState(''); const [amount, setAmount] = useState('0.00'); const [taxRate, setTaxRate] = useState('15');
   const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false); const [loaded, setLoaded] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   const [refundId, setRefundId] = useState<string>(); const [refundAmount, setRefundAmount] = useState('0.00'); const [bankId, setBankId] = useState(''); const [exchangeRateId, setExchangeRateId] = useState<string>();
   const activeInvoice = useRef(`${ownerId}:${invoice.id}`); activeInvoice.current = `${ownerId}:${invoice.id}`;

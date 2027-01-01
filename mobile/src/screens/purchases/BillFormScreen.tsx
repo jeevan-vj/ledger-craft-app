@@ -22,9 +22,10 @@ import { ListRow } from '@/components/ui/ListRow';
 import { ModernButton } from '@/components/ui/ModernButton';
 import { ModernInput } from '@/components/ui/ModernInput';
 import { SelectionRow, SelectionSheet } from '@/components/ui/SelectionSheet';
+import { dateForPreset } from '@/components/ui/datePickerModel';
 import { SmartDatePicker } from '@/components/ui/SmartDatePicker';
 import { purchasesApi, type BillLineInput, type BillWriteRequest } from '@/features/purchases/api/purchasesApi';
-import { calculateBillDraftTotals, hasBillFormChanged, isBillDateRangeValid, moveDueDateForward } from '@/features/purchases/model/purchaseForms';
+import { calculateBillDraftTotals, defaultBillDates, hasBillFormChanged, isBillDateRangeValid, moveDueDateForward } from '@/features/purchases/model/purchaseForms';
 import type { PurchaseStackParamList } from '@/navigation/types';
 import { control, radius, space } from '@/theme/tokens';
 import { formatMoney } from '@/utils/money';
@@ -33,15 +34,9 @@ import { useTheme } from '@/theme';
 
 type Navigation = NativeStackNavigationProp<PurchaseStackParamList, 'BillCreate'>;
 type Route = RouteProp<PurchaseStackParamList, 'BillCreate' | 'BillEdit'>;
-const today = () => new Date().toISOString().slice(0, 10);
-const plusDays = (date: string, days: number) => {
-  const value = new Date(`${date}T12:00:00`);
-  value.setDate(value.getDate() + days);
-  return value.toISOString().slice(0, 10);
-};
 const emptyLine = (): BillLineInput => ({ description: '', quantity: '1', unitPrice: '', taxRate: '15', accountId: null });
 const emptyBill = (): BillWriteRequest => ({
-  vendorId: '', vendorReference: null, issueDate: today(), dueDate: plusDays(today(), 20), currency: 'NZD', taxInclusive: true, notes: null, lines: [emptyLine()],
+  vendorId: '', vendorReference: null, ...defaultBillDates(), currency: 'NZD', taxInclusive: true, notes: null, lines: [emptyLine()],
 });
 
 export default function BillFormScreen() {
@@ -197,7 +192,7 @@ export default function BillFormScreen() {
           setForm((current) => ({
             ...current,
             vendorId: vendor.id,
-            dueDate: plusDays(current.issueDate, vendor.paymentTermDays),
+            dueDate: dateForPreset(vendor.paymentTermDays, current.issueDate),
             lines: current.lines.map((line) => ({
               ...line,
               accountId: line.accountId ?? vendor.defaultAccountId,
@@ -208,7 +203,7 @@ export default function BillFormScreen() {
         }} />)}
         <VendorCreateForm onCreated={(vendor) => {
           queryClient.setQueryData(['purchases', 'vendors'], [...(vendors.data ?? []), vendor]);
-          setForm((current) => ({ ...current, vendorId: vendor.id, dueDate: plusDays(current.issueDate, vendor.paymentTermDays) }));
+          setForm((current) => ({ ...current, vendorId: vendor.id, dueDate: dateForPreset(vendor.paymentTermDays, current.issueDate) }));
           setVendorPicker(false);
         }} />
       </SelectionSheet>
