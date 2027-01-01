@@ -63,6 +63,12 @@ it.each([
   expect(result.transactions[0].date).toBe(expected);
 });
 
+it.each(['2026-02-30', '02/30/2026'])('names the row of an impossible statement date %s', async (value) => {
+  const result = await parseCSVTransactions(`Date,Description,Amount\n${value},Coffee,-4.50`, { date: 'Date', description: 'Description', amount: 'Amount' });
+  expect(result.transactions).toEqual([]);
+  expect(JSON.stringify(result.errors)).toContain(value);
+});
+
 // Nothing imports these leftovers from the old backend, apart from each other, or the live app
 // never reaches the code in question. Do not add to this list.
 const legacy = [
@@ -71,7 +77,7 @@ const legacy = [
   'services/simpleTaxService.ts', 'services/supabaseDataService.ts', 'utils/paymentDiagnostics.ts', 'utils/taxDataExample.ts',
 ];
 
-it('takes no other calendar date from the UTC clock', () => {
+it('finds no other new Date().toISOString() day outside the old backend', () => {
   const root = join(process.cwd(), 'src');
   const offenders = readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((file) => /\.tsx?$/.test(file) && !/__tests__|\.test\./.test(file))
